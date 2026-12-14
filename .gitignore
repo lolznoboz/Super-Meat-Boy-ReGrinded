@@ -1,0 +1,19 @@
+# Build output
+build/
+out/
+.vs/
+*.user
+
+# Never commit game files: the reconstruction reads them from your own copy.
+*.dat
+*.exe
+*.dll
+*.pdb
+*.smbl
+*.am
+*.tp
+*.itx
+*.wav
+*.png
+*.fnt
+SuperMeatBoy.exe.c

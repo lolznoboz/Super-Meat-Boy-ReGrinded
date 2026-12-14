@@ -1,0 +1,66 @@
+# Ghidra export map (SuperMeatBoy.exe.c)
+
+Where things are in the PC export. Line numbers refer to
+`Game/SuperMeatBoy.exe.c` and are approximate. `tools/inventory.py` lists
+every function with its line range and a guessed source file
+(`docs/inventory.csv`, summary in `docs/inventory_summary.md`).
+
+## The binary
+
+- `SuperMeatBoy.exe`: PE32 (x86), image base 0x400000, MSVC 2013 linker
+  (12.0), built 2018-10-22. PDB path:
+  `C:\Users\blit\Desktop\CurrentProjects\super_meat_boy_windows\SuperMeatBoyProject\System\SuperMeatBoy_Release.pdb`.
+- Imports: d3d9, d3dx9_43, XINPUT9_1_0, DINPUT8, WINMM, steam_api, plus
+  WS2_32/WLDAP32/CRYPT32/Normaliz (a statically linked HTTP library,
+  probably libcurl).
+- Statically linked: MSVC CRT and STL, ConcRT, Crypto++ (ECDSA, AES,
+  SHA), stb_vorbis (`Src\stb_vorbis.cpp`). These are not reconstructed;
+  `inventory.py` tags the named ones as `lib`. Many unnamed `FUN_` entries
+  in the high address range are library code too.
+- Game classes live in namespace `SMB_1` (RTTI names, about 120 classes:
+  `GSuperMeatBoy`, `MeatBoyCharactor`, `DefaultMeatBoy`, `SMBPalette`,
+  `TileLevelLayer`, `SMBMenu`, bosses, characters, UI, Flash-style menu
+  classes `FlashMovieClip` etc.). The engine is the "Tommunism engine"
+  (`TommunismEngineError`).
+
+## Original source files
+
+Assert and allocation calls pass `__FILE__`, which gives the original file
+names. Engine files are `Src\*.cpp`, game files `SuperMeatBoy\Src\*.cpp`.
+`src/engine/` and `src/game/` use the same names.
+
+## Engine helpers
+
+| function | meaning |
+|---|---|
+| `FUN_005cd5b6(expr, file, line)` (line ~339946) | assert (wide strings) |
+| `FUN_0044ad40(size, file, line)` (line ~52433) | tracked `new` |
+| `FUN_0044c800(log, fmt, ...)` | log printf (`DAT_00711788` is the engine log) |
+| `FUN_0044c890(engineLog, gameLog)` | opens `UserData/TommunismEngine.log` and `UserData/SMBLog.log` |
+| `FUN_00458f70(name)` | opens a `.dat` archive (`gamedata.dat` -> `DAT_00711e08`, `gameaudio.dat` -> `DAT_00711e04`) |
+| `Src\Win32\File.cpp` functions (`0044db40`-`004596f0`) | file stream: open, read, seek |
+
+## Boot
+
+| function | meaning |
+|---|---|
+| `entry` (line ~344190) | CRT startup, calls WinMain |
+| `FUN_004f1c00` (main.cpp, line ~173750) | game main: loads `locdb.txt`, opens the logs |
+| `FUN_004f6cd0` (Engine.cpp, line ~178300) | engine init: "Creating Window", resource pool, shaders, opens the two archives, `locdb.txt` |
+| `FUN_00467060` (SuperMeatBoy.cpp) | reads `UserData/savegame.dat` |
+
+## Next targets
+
+1. Boot path: `entry` -> WinMain -> `FUN_004f1c00` -> `FUN_004f6cd0`, with
+   Log and File. Check: our build writes the same `TommunismEngine.log`.
+2. D3D9 graphics (`D3DGraphics.cpp`, `Texture.cpp`, `Shader.cpp`) to the title screen.
+3. Level load (`LevelBase.cpp`, `SMBPalette.cpp`) and `MeatBoyCharactor.cpp`
+   / `DefaultMeatBoy.cpp` physics.
+
+## Notes on the export
+
+- Unlike the 360 export, string literals appear inline and SMB_1 vftables
+  are named, so constructors can be matched to classes directly.
+- The export has no addresses for functions Ghidra named (library code).
+  `tools/ghidra/ExportFunctions.java` writes a full address/name/size list
+  from the Ghidra project if we need it.

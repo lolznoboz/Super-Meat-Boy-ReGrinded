@@ -1,0 +1,50 @@
+// .tp texture package and _coords.itx sprite atlas.
+//
+// .tp layout (little-endian):
+//   u32 count
+//   count x { u32 offset; u32 size; u8 pad[9]; }   // 17 bytes, pad is junk
+//   PNG files at the given absolute offsets
+//
+// .itx layout: optional "10XI" magic (menus/intros), then an array of
+// 20-byte sprite rects:
+//   { f32 u, v, w, h; f32 rotation; }   // UV units (0..1), rotation is 0 or
+//                                        // pi/2 when the packer rotated it
+#pragma once
+
+#include "../core/Types.h"
+#include <string>
+#include <vector>
+
+namespace smb {
+
+struct TextureEntry
+{
+    u32 offset;
+    u32 size;
+    u8  pad[9];
+    // From the PNG IHDR (0 if not a PNG):
+    u32 width, height;
+    u8  bitDepth, colorType;
+};
+
+struct TexturePackage
+{
+    std::vector<u8> blob;                 // whole file
+    std::vector<TextureEntry> entries;
+
+    const u8* imageData(size_t i) const { return &blob[entries[i].offset]; }
+    size_t    imageSize(size_t i) const { return entries[i].size; }
+};
+
+bool loadTexturePackage(const std::vector<u8>& data, TexturePackage& out, std::string* error = NULL);
+
+struct AtlasRect
+{
+    f32 u, v, w, h;
+    f32 rotation;    // radians
+    bool rotated() const { return rotation > 0.7853982f; }
+};
+
+bool loadTextureAtlas(const std::vector<u8>& data, std::vector<AtlasRect>& out, std::string* error = NULL);
+
+} // namespace smb
