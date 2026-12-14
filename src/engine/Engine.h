@@ -3,6 +3,7 @@
 
 #include <windows.h>
 #include <stdint.h>
+#include <string>
 
 class GameInterface;
 
@@ -28,6 +29,9 @@ enum DetailLevel
     DETAIL_ULTRALOW = 8,
 };
 extern int g_detailLevel;
+
+// 0x00453d80: "pc", "pc_med" or "pc_low" (by g_detailLevel) + `path`.
+std::string PlatformPath(const char* path);
 
 class Engine
 {

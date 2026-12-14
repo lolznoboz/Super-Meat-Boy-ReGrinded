@@ -1,6 +1,7 @@
 // Src\Engine.cpp: engine start-up, main loop and shutdown.
 #include "Engine.h"
 #include "FontEmitter.h"
+#include "RenderLayer.h"
 #include "D3DGraphics.h"
 #include "Graphics.h"
 #include "ResourcePool.h"
@@ -28,6 +29,17 @@
 
 Engine* g_engine = nullptr;            // DAT_0070bf28
 int g_detailLevel = DETAIL_HIGH;       // DAT_00711ed4
+
+// 0x00453d80
+std::string PlatformPath(const char* path)
+{
+    const char* folder = "pc";
+    if (g_detailLevel == DETAIL_LOW || g_detailLevel == DETAIL_ULTRALOW)
+        folder = "pc_low";
+    else if (g_detailLevel == DETAIL_MED)
+        folder = "pc_med";
+    return std::string(folder) + path;
+}
 int g_restartRequested = 0;            // DAT_0070bee4
 int g_ignoreFragCache = 0;             // DAT_006fa104
 const char* g_versionString = "1.2.5";
@@ -270,10 +282,10 @@ Engine::Engine(const EngineParams& params)
         CreateGraphics();
     }
 
-    // 0x00505330 (UIBase init): creates the UI render layer (TODO,
-    // 0x004f3de0 / 0x004f3f50) and loads the font. 0x00520f90,
-    // 0x00506540 (input, 0x38 bytes) and 0x0051a9c0 (0x34 bytes): TODO.
-    UIBase_LoadFont();
+    // 0x00505330: creates the UI render layer and loads the font.
+    // 0x00520f90, 0x00506540 (input, 0x38 bytes) and 0x0051a9c0
+    // (0x34 bytes): TODO.
+    SMB_1::UIBase_Init();
     Log::Unindent(g_engineLog);
     // 0x00512b90 (4 bytes), 0x004f2af0, 0x004f2320, 0x00458ea0, 0x00505040: TODO
     g_startTime = timeGetTime();

@@ -60,3 +60,34 @@ SMB_1::Texture* Texture_Create(TextureDesc& desc);
 
 // 0x00628f30
 D3DTexture* D3DTexture_Create(TextureDesc& desc);
+
+namespace SMB_1 {
+
+// One sprite in a texture atlas (_coords.itx): a rectangle in texture
+// coordinates, and 0 or pi/2 if the packer rotated the sprite.
+struct AtlasRect   // 0x14 bytes
+{
+    float u, v, w, h;
+    float rotation;
+};
+
+// A texture plus its _coords.itx sprite list (0x10 bytes, 0x00516300).
+// The file is an optional "10XI" magic, then AtlasRects to the end.
+class TextureAtlas
+{
+public:
+    TextureAtlas(Texture* texture, const char* coordsPath);
+    ~TextureAtlas();
+
+    int              Count() const     { return m_count; }
+    const AtlasRect& Rect(int i) const { return m_rects[i]; }
+    Texture*         GetTexture() const { return m_texture; }
+
+private:
+    AtlasRect* m_rects = nullptr;   // +0x00
+    int        m_count = 0;         // +0x04
+    uint32_t   m_magic = 0;         // +0x08 "10XI" or 0
+    Texture*   m_texture = nullptr; // +0x0c
+};
+
+} // namespace SMB_1

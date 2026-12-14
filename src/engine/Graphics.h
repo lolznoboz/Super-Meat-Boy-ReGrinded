@@ -45,6 +45,7 @@ public:
     void DisableFog();                                            // 0x004f2320
     Matrix44& EditMatrix(int index);                              // 0x004f2690
     void SetMatrixMode(int mode);                                 // 0x004f2ce0
+    void SetViewportMode(int mode) { m_viewportMode = mode; }     // 0x004f2680
     void SetPixelConstant(int reg, const float* value);           // 0x004f2d00 -> 0x006289d0
     void Draw(VertexStream* stream, void* indices);               // 0x004f2390
 

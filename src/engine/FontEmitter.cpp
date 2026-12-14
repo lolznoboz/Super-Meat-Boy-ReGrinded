@@ -5,6 +5,7 @@
 #include "Texture.h"
 #include "Win32/File.h"
 
+#include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
@@ -76,6 +77,49 @@ void TextEmitterFont::ReleasePages()
         delete m_pages[i];   // 0x00508e30
         m_pages[i] = nullptr;
     }
+}
+
+// 0x004f4a50
+FontEmitter::FontEmitter(const char* fontPath, TextEmitterFont* font)
+{
+    m_color[0] = m_color[1] = m_color[2] = 0.0f;
+    m_color[3] = 1.0f;
+    m_scale[0] = m_scale[1] = 1.0f;
+    for (int& c : m_pageCapacity)
+        c = 4;
+    if (font) {
+        m_font = font;   // shared; the original does not take a reference here
+    } else {
+        assert(fontPath && "Font not specified in font emitter creation");
+        m_font = new TextEmitterFont(fontPath);   // 0x00508790(0x44, 1)
+    }
+    // 0x004f5010 creates the page vertex buffers; it is also registered
+    // as the device-created callback, with 0x004f53b0 as the released one.
+    // TODO: rebuild with Layout().
+}
+
+FontEmitter::~FontEmitter()
+{
+    free(m_text);
+}
+
+// 0x004f67d0
+void FontEmitter::SetText(const wchar_t* text)
+{
+    int length = (int)wcslen(text);
+    if (m_capacity < length + 2) {
+        m_text = (wchar_t*)realloc(m_text, (length + 2) * sizeof(wchar_t));
+        m_capacity = length + 2;
+    }
+    memcpy(m_text, text, (length + 1) * sizeof(wchar_t));
+    m_length = length;
+    Layout();
+}
+
+// 0x004f54c0
+void FontEmitter::Layout()
+{
+    // TODO: glyph quads per page, line breaks, kerning, alignment.
 }
 
 } // namespace SMB_1

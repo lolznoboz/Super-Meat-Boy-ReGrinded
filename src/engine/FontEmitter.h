@@ -7,7 +7,10 @@
 // callback and released by the device-released one.
 #pragma once
 
+#include "RenderLayer.h"
+
 #include <stdint.h>
+#include <wchar.h>
 
 namespace SMB_1 {
 
@@ -53,6 +56,41 @@ private:
     uint16_t       m_numGlyphs = 0;       // +0x24
     char           m_folder[0x20] = {};   // +0x28 std::string "resources/Fonts/"
     Texture**      m_pages = nullptr;     // +0x40
+};
+
+// A piece of text drawn with a TextEmitterFont (0x8c bytes). It lives in
+// a render layer like any other object.
+class FontEmitter : public RenderLayerObject
+{
+public:
+    // 0x004f4a50: uses `font`, or loads the font file at `fontPath` if
+    // `font` is NULL.
+    FontEmitter(const char* fontPath, TextEmitterFont* font);
+    ~FontEmitter() override;
+
+    // 0x004f67d0: copies the text and lays it out again.
+    void SetText(const wchar_t* text);
+    const wchar_t* Text() const { return m_text ? m_text : L""; }
+
+    // 0x004f54c0: builds one quad per glyph into a vertex buffer per font
+    // page. TODO: not rebuilt yet; this milestone stops at the text.
+    void Layout();
+
+    TextEmitterFont* m_font = nullptr;   // +0x10
+    wchar_t*  m_text = nullptr;          // +0x14
+    int       m_length = 0;              // +0x18
+    int       m_capacity = 0;            // +0x1c
+    int       m_unk20 = 0;               // +0x20
+    float     m_color[4];                // +0x24 black (DAT_006f8e0c)
+    float     m_unk34 = 0, m_unk38 = 0;  // +0x34
+    float     m_scale[2];                // +0x3c 1, 1
+    int       m_alignment = 0;           // +0x44 0 centre?, 1 left, 2 right (from _l_ftex / _r_ftex)
+    float     m_maxGlyphHeight = 0;      // +0x48
+    int       m_multiline = 0;           // +0x4c
+    void*     m_pageBuffers = nullptr;   // +0x50 one vertex buffer per page
+    int       m_pageCapacity[10];        // +0x54 4 each
+    float     m_width = 0, m_height = 0; // +0x7c
+    float     m_unk84 = 1.0f, m_unk88 = 1.0f; // +0x84
 };
 
 } // namespace SMB_1

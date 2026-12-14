@@ -102,13 +102,47 @@ come from the device caps, shaders compile with D3DCompile (d3dcompiler_47,
 part of Windows) and images load through WIC. These are marked "D3DX
 replacement" in the code.
 
+## Game start, loader and animation libraries
+
+| Address | Function | File |
+|---|---|---|
+| `0x00467060` | `GSuperMeatBoy::Init` (start only: button map, viewport mode, Reg0 profile settings, cutscene manager) | `src/game/SuperMeatBoy.cpp` |
+| `0x00467a60` | `LoadButtonMap` (buttonmap.cfg) | `src/game/SuperMeatBoy.cpp` |
+| `0x00466900` | gamepad button number from a config value | `src/game/SuperMeatBoy.cpp` |
+| `0x00455fe0` | error message box (non-fatal) | `src/game/SuperMeatBoy.cpp` |
+| `0x004637f0` | `GSMBCutSceneManager` constructor (loading screen part) | `src/game/CutSceneManager.cpp` |
+| `0x00503c90` | set a text field from a localized string | `src/game/CutSceneManager.cpp` |
+| `0x00511620` `0x00512480` `0x00511f50` `0x00512020` `0x00511960` `0x005129f0` | `PropertiesFile` load, block parse, find block, find value, clear, remove char | `src/engine/PropertiesFile.cpp` |
+| `0x004f6b40`, table `0x006f8e70` | key code from name, key names | `src/engine/Keyboard.cpp` |
+| `0x00510850` `0x00510690` `0x00510940` `0x00510af0` `0x00510ff0` | Loader: new group, start job, job record, thread proc, wait for group | `src/engine/Loader.cpp` |
+| `0x0051b770` `0x0051b9e0` `0x0051ba20` | `TexturePackage` create, delete, create texture by id | `src/engine/TexturePackage.cpp` |
+| `0x00516300` | `TextureAtlas` (texture + `_coords.itx`) | `src/engine/Texture.cpp` |
+| `0x004f3de0` `0x004f3f50` `0x004f4550` `0x004f4010` `0x004f4880` | `RenderLayer` constructor, add layer, remove layer, add object, swap layers | `src/engine/RenderLayer.cpp` |
+| `0x00505330` | `UIBase_Init` (UI layer + font) | `src/engine/RenderLayer.cpp` |
+| `0x004f4a50` `0x004f67d0` | `FontEmitter` constructor, `SetText` (layout `0x004f54c0` TODO) | `src/engine/FontEmitter.cpp` |
+| `0x004fd200` | `FlashLibrary` constructor (.am loader) | `src/engine/Animation.cpp` |
+| `0x005005f0` `0x005005c0` `0x00500990` | texture atlas job, device created / released | `src/engine/Animation.cpp` |
+| `0x00501800` `0x00501a60` `0x00501320` `0x005016b0` | find movie clip, find text field, marker symbol, entry by index | `src/engine/Animation.cpp` |
+| `0x004fe900` `0x004fed40` | `FlashEditableTextField`, `FlashTextField` constructors | `src/engine/Animation.cpp` |
+| `0x00500260` `0x00502050` | load sound (existence only; cue TODO), new cue sets | `src/engine/Animation.cpp` |
+| `0x00453d80` | `PlatformPath` ("pc" / "pc_med" / "pc_low" + path) | `src/engine/Engine.cpp` |
+
+The loader thread runs at the lowest priority, so where its "Creating
+Texture Package" / "Deleting texture package" lines fall in the engine log
+changes from run to run (in the original log the loading.tp job finishes
+some 1,800 lines later).
+
 ## Next targets
 
 1. ~~Boot path~~ (done, see above).
 2. D3D9 graphics: device, GPUState, shader assembly and compiling, vertex
-   buffers, PNG textures, render test and the EFIGS font are done. Next:
-   input and buttonmap.cfg (`FUN_00506540`), the UI render layer, text
-   drawing, animation libraries (`loading.am`), then the title screen.
+   buffers, PNG textures, render test and the EFIGS font are done.
+   buttonmap.cfg, render layers, the loader, texture packages and .am
+   loading are done. Next: drawing the layers (render loop), text layout
+   (`0x004f54c0`), animation playback and drawing, so the loading screen
+   shows; then characters (`0x004dee80`, "Loading Character"), audio cues
+   (`0x004fab20`) and the title screen. Engine input object
+   (`0x00506540`) is still TODO.
 3. Level load (`LevelBase.cpp`, `SMBPalette.cpp`) and `MeatBoyCharactor.cpp`
    / `DefaultMeatBoy.cpp` physics.
 

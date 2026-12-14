@@ -12,10 +12,10 @@ Attribution evidence: none 11140, between 726, callers 291, file 181, vtable 68.
 | Src\\Win32\\File.cpp | 0044db40-004596f0 | 56 | 2041 | 5 |
 | Src\\Engine.cpp | 00453020-005d5e0c | 24 | 1820 | 11 |
 | Src\\D3DGraphics.cpp | 00455ef0-00628740 | 18 | 903 | 8 |
-| SuperMeatBoy\\Src\\SuperMeatBoy.cpp | 00455fe0-00512bd0 | 17 | 1062 | 0 |
+| SuperMeatBoy\\Src\\SuperMeatBoy.cpp | 00455fe0-00512bd0 | 17 | 1062 | 4 |
 | Src\\Win32\\WinUserProfile.cpp | 004564c0-004564f0 | 2 | 24 | 0 |
 | SuperMeatBoy\\Src\\SMBPalette.cpp | 00458db0-0051cd10 | 76 | 5210 | 0 |
-| SuperMeatBoy\\Src\\SMBCutSceneManager.cpp | 004637f0-004637f0 | 1 | 90 | 0 |
+| SuperMeatBoy\\Src\\SMBCutSceneManager.cpp | 004637f0-004637f0 | 1 | 90 | 1 |
 | SuperMeatBoy\\Src\\Lighting2D.cpp | 0046f040-0046f040 | 1 | 8 | 0 |
 | SuperMeatBoy\\Src\\SMBChapter.cpp | 0046f400-004cb2d0 | 77 | 5247 | 0 |
 | SuperMeatBoy\\Src\\SMBMenu.cpp | 00470630-004d1450 | 105 | 4826 | 0 |
@@ -44,28 +44,28 @@ Attribution evidence: none 11140, between 726, callers 291, file 181, vtable 68.
 | SuperMeatBoy\\Src\\HospitalBoss.cpp | 004eee10-004ef010 | 2 | 118 | 0 |
 | SuperMeatBoy\\Src\\RaptureBoss.cpp | 004efb20-004efdf0 | 3 | 155 | 0 |
 | SuperMeatBoy\\Src\\SMBBoss.cpp | 004f13c0-004f1600 | 5 | 235 | 0 |
-| Src\\Graphics.cpp | 004f2060-00628610 | 13 | 329 | 6 |
-| Src\\RenderLayer.cpp | 004f3de0-004f4630 | 14 | 475 | 0 |
+| Src\\Graphics.cpp | 004f2060-00628610 | 13 | 329 | 7 |
+| Src\\RenderLayer.cpp | 004f3de0-004f4630 | 14 | 475 | 4 |
 | Src\\LevelBase.cpp | 004f40b0-00513c90 | 65 | 2782 | 0 |
-| Src\\FontEmitter.cpp | 004f4a50-004f5120 | 5 | 375 | 2 |
+| Src\\FontEmitter.cpp | 004f4a50-004f5120 | 5 | 375 | 3 |
 | Src\\Input.cpp | 004f6850-0052f480 | 5 | 106 | 0 |
 | Src\\Keyboard.cpp | 004f6a60-004f6a60 | 1 | 9 | 0 |
 | Src\\Audio.cpp | 004f9c80-005305e0 | 31 | 904 | 0 |
 | Src\\WaveFile.cpp | 004fad50-00530690 | 13 | 615 | 0 |
-| Src\\Animation.cpp | 004fcf50-0051d880 | 88 | 3872 | 0 |
+| Src\\Animation.cpp | 004fcf50-0051d880 | 88 | 3872 | 12 |
 | Src\\Joystick.cpp | 00504c80-00504cc0 | 2 | 18 | 0 |
-| Src\\UIBase.cpp | 00505130-00505330 | 2 | 98 | 1 |
+| Src\\UIBase.cpp | 00505130-00505330 | 2 | 98 | 2 |
 | Src\\UIForm.cpp | 005054e0-005061e0 | 18 | 577 | 0 |
 | Src\\GraphicsSettings.cpp | 00506420-005205e0 | 2 | 268 | 0 |
 | Src\\UILabel.cpp | 00507330-005074f0 | 5 | 110 | 0 |
 | Src\\XAudioWin.cpp | 00508290-00530ad0 | 11 | 558 | 0 |
-| Src\\Loader.cpp | 00510940-00510940 | 1 | 57 | 0 |
-| Src\\PropertiesFile.cpp | 00511620-00511620 | 1 | 110 | 0 |
+| Src\\Loader.cpp | 00510940-00510940 | 1 | 57 | 1 |
+| Src\\PropertiesFile.cpp | 00511620-00511620 | 1 | 110 | 1 |
 | Src\\VertexBuffer.cpp | 00515bf0-00515d70 | 4 | 98 | 1 |
-| Src\\Texture.cpp | 00516300-005170a0 | 13 | 489 | 1 |
+| Src\\Texture.cpp | 00516300-005170a0 | 13 | 489 | 2 |
 | Src\\AudioEffects.cpp | 00517340-00517520 | 2 | 62 | 0 |
 | Src\\Bounds.cpp | 005191d0-0051a3b0 | 9 | 430 | 0 |
-| Src\\TexturePackage.cpp | 0051ba20-0051ba20 | 1 | 35 | 0 |
+| Src\\TexturePackage.cpp | 0051ba20-0051ba20 | 1 | 35 | 1 |
 | Src\\Mouse.cpp | 0051d540-0051d540 | 1 | 9 | 0 |
 | Src\\UIDropDown.cpp | 0051f060-0051f3c0 | 5 | 220 | 0 |
 | Src\\UIFrame.cpp | 0051fb00-0051fd10 | 3 | 114 | 0 |
@@ -78,4 +78,4 @@ Attribution evidence: none 11140, between 726, callers 291, file 181, vtable 68.
 | Src\\D3DVertexDeclaration.cpp | 00629330-006294d0 | 4 | 87 | 1 |
 | Src\\D3DVertexShader.cpp | 00629830-00629830 | 1 | 9 | 0 |
 | Src\\D3DPixelShader.cpp | 00629b80-00629b80 | 1 | 9 | 0 |
-| (unassigned) |  | 11140 | 328484 | 46 |
+| (unassigned) |  | 11140 | 328484 | 62 |

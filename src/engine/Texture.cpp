@@ -36,7 +36,7 @@ Texture::~Texture()
 // coordinates are 0..1 either way.) Returns the texture and the image size.
 static IDirect3DTexture9* LoadImageTexture(const void* data, uint32_t size, uint32_t& width, uint32_t& height)
 {
-    static bool comStarted = false;
+    static thread_local bool comStarted = false;   // textures also load on loader threads
     if (!comStarted) {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         comStarted = true;
@@ -167,3 +167,37 @@ SMB_1::Texture* Texture_Create(TextureDesc& desc)
     Log_Printf(g_engineLog, "Finished Creating Texture");
     return tex;
 }
+
+namespace SMB_1 {
+
+// 0x00516300
+TextureAtlas::TextureAtlas(Texture* texture, const char* coordsPath)
+    : m_texture(texture)
+{
+    FileDesc desc;
+    desc.path = coordsPath;
+    File file(desc);
+    uint32_t bytes = file.Size();
+    file.ReadValue(m_magic);
+    if (m_magic == 0x49583031) {   // "10XI"
+        bytes -= 4;
+    } else {
+        m_magic = 0;
+        file.Seek(0);
+    }
+    m_count = (int)(bytes / sizeof(AtlasRect));
+    m_rects = new AtlasRect[m_count];
+    for (int i = 0; i < m_count; ++i)
+        file.Read(&m_rects[i], sizeof(AtlasRect));
+    // The original then takes a reference on the texture (vtable slot 1)
+    // and the loading job drops its own one (0x00508e30), so the atlas
+    // ends up the only owner. Reference counting is not rebuilt yet.
+}
+
+TextureAtlas::~TextureAtlas()
+{
+    delete[] m_rects;
+    delete m_texture;
+}
+
+} // namespace SMB_1

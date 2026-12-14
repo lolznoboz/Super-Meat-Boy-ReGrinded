@@ -43,15 +43,22 @@ target_link_libraries(smbcheck smbdata)
 add_executable(SuperMeatBoy WIN32
     src/game/main.cpp
     src/game/SuperMeatBoy.cpp
+    src/game/CutSceneManager.cpp
+    src/engine/Animation.cpp
     src/engine/D3DGraphics.cpp
     src/engine/Engine.cpp
     src/engine/FilePackage.cpp
     src/engine/FontEmitter.cpp
     src/engine/Graphics.cpp
+    src/engine/Keyboard.cpp
+    src/engine/Loader.cpp
+    src/engine/PropertiesFile.cpp
+    src/engine/RenderLayer.cpp
     src/engine/ResourcePool.cpp
     src/engine/ShaderFragments.cpp
     src/engine/ShaderLibrary.cpp
     src/engine/Texture.cpp
+    src/engine/TexturePackage.cpp
     src/engine/VertexBuffer.cpp
     src/engine/GameLocalizedText.cpp
     src/engine/Log.cpp

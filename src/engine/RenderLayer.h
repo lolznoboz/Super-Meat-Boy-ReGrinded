@@ -1,0 +1,66 @@
+// Render layers (Src\RenderLayer.cpp).
+//
+// The engine draws a list of RenderLayers in order; each layer holds a
+// list of RenderLayerObjects (the game itself, menus, text, animation
+// instances, ...). The UI layer (g_uiLayer) is kept last: adding any
+// other layer swaps it into the UI layer's place.
+#pragma once
+
+#include "GPUState.h"
+#include <windows.h>
+
+namespace SMB_1 {
+
+class RenderLayer;
+
+// RenderLayerObject: vtable + 3 links (0x10 bytes).
+class RenderLayerObject
+{
+public:
+    virtual ~RenderLayerObject() {}
+    // TODO: name the other vtable slots (update, draw, ...).
+
+    RenderLayerObject* m_next = nullptr;   // +0x04
+    RenderLayerObject* m_prev = nullptr;   // +0x08
+    RenderLayer*       m_layer = nullptr;  // +0x0c
+};
+
+// 0x384 bytes.
+class RenderLayer
+{
+public:
+    // 0x004f3de0
+    RenderLayer();
+    virtual ~RenderLayer();
+
+    // 0x004f4010: appends `obj`, taking it out of its old layer first.
+    void AddObject(RenderLayerObject* obj);
+    // 0x004f4630
+    void RemoveObject(RenderLayerObject* obj);
+
+    RenderLayerObject* m_first = nullptr;  // +0x04
+    RenderLayerObject* m_last = nullptr;   // +0x08
+    int                m_unk0c = 0;        // +0x0c
+    GPUState           m_state;            // +0x10 reset by 0x004f1e70
+    RenderLayer*       m_nextLayer = nullptr; // +0x34c
+    RenderLayer*       m_prevLayer = nullptr; // +0x350
+    CRITICAL_SECTION   m_lock;             // +0x354
+    float              m_color[4];         // +0x36c white (DAT_006f8d8c)
+    int                m_unk37c = 0;       // +0x37c
+    int                m_enabled = 1;      // +0x380 (name guessed)
+};
+
+// 0x004f3f50: appends `layer` to the layer list (no-op if already there),
+// then swaps it with g_uiLayer so the UI stays last.
+void RenderLayer_Add(RenderLayer* layer);
+// 0x004f4550
+void RenderLayer_Remove(RenderLayer* layer);
+
+RenderLayer* RenderLayer_First();   // DAT_0070b660
+
+// 0x00505330: creates and adds g_uiLayer, loads the font (0x00505130).
+void UIBase_Init();
+
+extern RenderLayer* g_uiLayer;   // DAT_0070c104
+
+} // namespace SMB_1
