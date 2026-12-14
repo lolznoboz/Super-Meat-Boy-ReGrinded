@@ -4,6 +4,7 @@
 #pragma once
 
 #include "engine/RenderLayer.h"
+#include <stdint.h>
 
 namespace SMB_1 {
 
@@ -24,6 +25,33 @@ enum MenuState
     MENU_MAIN = 0xf,            // the main menu ("mainmenu1" and the version)
     MENU_TITLE_BACK = 0x10,     // back to "press start" ("titleback")
 };
+
+// One main menu item (0x14 bytes, built by 0x004ca6f0). The item is an
+// element of the "mainmenu1" clip; selecting it swaps the element to the
+// highlighted clip.
+struct MainMenuItem
+{
+    int            clip = -1;           // +0x00 "t_starttext" etc.
+    int            clipSelected = -1;   // +0x04 "t_starttext2" etc.
+    float          y = 0.0f;            // +0x08 the element's y in the file
+    FlashElement*  element = nullptr;   // +0x0c
+    FlashTextField* text = nullptr;     // +0x10 "starttext" etc.
+};
+
+// The main menu items, in the order they are listed (+0x5c0 indexes them).
+enum MainMenuChoice
+{
+    MAINMENU_START = 0,
+    MAINMENU_LEADERBOARDS = 1,
+    MAINMENU_STATS = 2,
+    MAINMENU_REPLAYS = 3,
+    MAINMENU_HELP = 4,
+    MAINMENU_UNLOCK = 5,   // the demo's "unlock full game"; skipped otherwise
+    MAINMENU_EXIT = 6,
+    MAINMENU_COUNT = 7,
+};
+
+class UILabel;
 
 class GSMBMenu : public RenderLayer
 {
@@ -51,6 +79,21 @@ public:
     void ShowMainMenu(int keepState);
     // 0x004c1410: start was pressed on the title.
     void StartPressed();
+
+    // 0x004c0bc0: select on the main menu.
+    void MainMenuSelect();
+    // 0x004c2230 / 0x004c0e70: the next / previous item, wrapping.
+    void MainMenuDown();
+    void MainMenuUp();
+    // 0x004caf60: the items' texts in the current language; moves "exit"
+    // up into the unlock item's place outside the demo.
+    void RefreshMainMenuText();
+
+private:
+    void BuildMainMenuItem(int index, FlashLibrary* library, class FlashMovieClip* clip,
+                           MainMenuItem* items);
+
+public:
 
     int m_state = MENU_NONE;   // +0x8e0
 
@@ -81,11 +124,17 @@ public:
     FlashLibraryInstance* m_startOut = nullptr;             // +0x5b8
     FlashLibraryInstance* m_titleOut = nullptr;             // +0x5bc
     int                   m_mainSelection = 0;              // +0x5c0
+    MainMenuItem          m_mainItems[MAINMENU_COUNT];      // +0x5cc
+    MainMenuItem          m_pauseCopyItems[5];              // +0x6e4 the first five, copied (TODO: what uses them)
     FlashElement*         m_mainMenuButtonB = nullptr;      // +0x7fc "buttonb" in mainmenu1
+    uint16_t              m_unk1038 = 0;                    // +0x1038
     class AudioCue*       m_worldMusic = nullptr;           // +0x874 audio/smbworldloop.wav
 };
 
 extern GSMBMenu* g_menu;   // DAT_0070ac90
-extern class AudioCue* g_titleMusic;   // DAT_0070ac9c audio/smbtitleloop.wav
+extern class AudioCue* g_titleMusic;
+extern UILabel* g_versionLabel;      // DAT_0070aca0 "version 1.2.5"
+extern int g_isDemo;                 // DAT_007117a0 (0x004539c0 reads it)
+extern int g_menuStartsLevel;        // DAT_0070aca8   // DAT_0070ac9c audio/smbtitleloop.wav
 
 } // namespace SMB_1

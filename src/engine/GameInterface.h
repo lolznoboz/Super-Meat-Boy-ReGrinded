@@ -11,6 +11,9 @@ public:
     virtual void Slot2() {}          // TODO
     virtual void Init() = 0;         // slot 3 (+0x0c): called at the end of Engine::Engine
 
+    // slot 5 (0x00508410): asks the engine to close the game.
+    void RequestQuit() { m_unk04 = 1; }
+
     int m_unk04 = 0;                 // +0x04 in the interface: 1 = quit requested
     bool QuitRequested() const { return m_unk04 == 1; }
 };

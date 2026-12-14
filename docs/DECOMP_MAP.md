@@ -239,6 +239,12 @@ game and shows the intro player (state 3).
 | `0x004c8110` | title "start" frame drawn under the intro | `SMBMenu.cpp` |
 | `0x004cc260` / `0x004c1e40` / `0x004cc780` / `0x004c1410` | show title / hide title / show main menu / start pressed | `SMBMenu.cpp` |
 | `0x00506540`, `0x0052f230`, `0x0052ecc0`, `0x004f6850` | input module, DirectInput keyboard and its poll | `src/engine/Input.cpp` |
+| `0x004cc780` | show the main menu: key bindings, restart, item texts | `SMBMenu.cpp` |
+| `0x004ca6f0` | builds one main menu item (element of "mainmenu1", names at `0x006848d0`) | `SMBMenu.cpp` |
+| `0x004caf60` | main menu texts; "exit" moves into the unlock item's place outside the demo | `SMBMenu.cpp` |
+| `0x004c2230` / `0x004c0e70` / `0x004c0bc0` | main menu down / up / select | `SMBMenu.cpp` |
+| `0x00507330`, `0x005075d0` | UILabel (the "version 1.2.5" label) | `src/engine/UILabel.cpp` |
+| `0x004f85f0` / `0x004f9340` / `0x004f8470` | loading thread: keeps a cutscene drawing while Init loads | `src/engine/Engine.cpp` |
 | `0x004ff110` | FlashLibrary destructor ("Destroying Library") | `src/engine/Animation.cpp` |
 
 The export cuts functions short at a `free` it believes never returns
@@ -256,9 +262,10 @@ disassembly when a function seems to stop early.
    Audio cue loading and character loading are done (the log matches the
    original through the 62 characters). The startup objects, the intro
    player and the title screen are done: the save notice, both intros and
-   "press start" play, and space / enter go on to the main menu's first
-   frame. Next: the main menu itself (items, selection, version label),
-   profiles and savegame.dat, the pads, audio playback (music), and the
+   "press start" play, and the main menu works with the keyboard (moving,
+   the version label, exit; start plays "titleout"). Next: what start
+   leads to (0x004cc9c0: chapter select / world map), the other menu
+   screens, the exit confirmation box, profiles and savegame.dat, the pads, audio playback (music), and the
    clip lookups of the editor, portal, pause and leaderboard screens.
 3. Level load (`LevelBase.cpp`, `SMBPalette.cpp`) and `MeatBoyCharactor.cpp`
    / `DefaultMeatBoy.cpp` physics.

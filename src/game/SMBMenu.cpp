@@ -13,11 +13,17 @@
 #include "engine/Graphics.h"
 #include "engine/Keyboard.h"
 #include "engine/Log.h"
+#include "engine/UILabel.h"
+#include "engine/Window.h"
 
 #include <stdio.h>
 
 namespace SMB_1 {
 
+UILabel* g_versionLabel = nullptr;
+int g_isDemo = 0;
+int g_menuStartsLevel = 0;
+int g_menuInputLock = 0;      // DAT_0070ad00
 GSMBMenu* g_menu = nullptr;   // DAT_0070ac90
 AudioCue* g_titleMusic = nullptr;   // DAT_0070ac9c
 
@@ -149,18 +155,30 @@ GSMBMenu::GSMBMenu()
     m_start = m_titleLibrary->FindMovieClip("start");
     m_startOut = m_titleLibrary->FindMovieClip("startout");
     m_titleOut = m_titleLibrary->FindMovieClip("titleout");
-    // TODO: a UILabel (0x00507330, DAT_0070aca0) with "version 1.2.5" at
-    // (-0.48 x window width, -0.465 x window height), drawn on the main
-    // menu.
+    g_versionLabel = new UILabel(&g_defaultLabelStyle);
+    // The original formats "version %s" with the version string into a
+    // shared buffer (0x0044b7e0) and widens it (0x0044bc70).
+    g_versionLabel->SetText(L"version 1.2.5");
+    g_versionLabel->SetAlignment(1);
+    g_versionLabel->SetPosition((float)g_window->Width() * -0.48f,
+                                (float)g_window->Height() * 0.93f * -0.5f);
+    g_versionLabel->Show();
 
     // From here the export loses the constructor (it takes a free for a
     // function that does not return); the rest is from the disassembly,
     // 0x004bf3bf to 0x004bf689.
     if (FlashTextField* text = m_titleLibrary->FindTextField("startbutton"))
         text->SetText(LocalizedText_Get(0x16));
-    // TODO: 0x004ca6f0 x7 builds the main menu's items (+0x5cc, 0x14 bytes
-    // each, from the names at 0x006848d0) and copies them to +0x6e4.
-    FlashMovieClip* mainClip = (FlashMovieClip*)m_titleLibrary->Entry(m_mainMenu->m_entry);
+    FlashMovieClip* mainClip = (FlashMovieClip*)m_titleLibrary->Entry(m_mainMenu->m_entry);   // 0x005016b0
+    static const int kBuildOrder[MAINMENU_COUNT] = { 0, 1, 4, 6, 2, 3, 5 };
+    for (int i : kBuildOrder)
+        BuildMainMenuItem(i, m_titleLibrary, mainClip, m_mainItems);
+    m_mainItems[0].element->m_entry = m_mainItems[0].clipSelected;
+    for (int i = 0; i < 5; ++i)
+        m_pauseCopyItems[i] = m_mainItems[i];
+    m_pauseCopyItems[0].element->m_entry = m_pauseCopyItems[0].clipSelected;
+    // TODO: two more item arrays (+0x748 and +0x770) are copied from other
+    // menus here.
     m_mainMenuButtonB = mainClip->FindElement(m_titleLibrary->FindClipIndex("buttonb"));
     AudioCueDesc world;
     world.flags = AUDIOCUE_MUSIC | AUDIOCUE_LOOP;
@@ -171,6 +189,27 @@ GSMBMenu::GSMBMenu()
     title.path = "audio/smbtitleloop.wav";
     g_titleMusic = AudioCue::Create(title);
     g_menu = this;
+}
+
+// 0x004ca6f0: item `index` of the main menu, from the names at 0x006848d0.
+void GSMBMenu::BuildMainMenuItem(int index, FlashLibrary* library, FlashMovieClip* clip,
+                                 MainMenuItem* items)
+{
+    static const char* const kNames[MAINMENU_COUNT][3] = {
+        { "t_starttext2", "t_starttext", "starttext" },
+        { "t_leadertext2", "t_leadertext", "leadertext" },
+        { "t_stats2", "t_stats", "stats" },
+        { "t_replays2", "t_replays", "replays" },
+        { "t_helptext2", "t_helptext", "helptext" },
+        { "t_unlock2", "t_unlock", "unlock" },
+        { "t_returntext2", "t_returntext", "returntext" },
+    };
+    MainMenuItem& item = items[index];
+    item.clip = library->FindClipIndex(kNames[index][1]);
+    item.clipSelected = library->FindClipIndex(kNames[index][0]);
+    item.element = clip->FindElement(item.clip);
+    item.y = item.element->m_position[1];
+    item.text = library->FindTextField(kNames[index][2]);
 }
 
 // The menu screens all draw on the 853 x 480 camera.
@@ -213,8 +252,12 @@ void GSMBMenu::Render()
             m_startOut->Render();
         else if (m_state == MENU_TITLE_OUT)
             m_titleOut->Render();
-        else if (m_state == MENU_MAIN)
-            m_mainMenu->Render();   // TODO: then the version label
+        else if (m_state == MENU_MAIN) {
+            m_mainMenu->Render();
+            g_versionLabel->SetPosition((float)g_window->Width() * -0.48f,
+                                        (float)g_window->Height() * 0.93f * -0.5f);
+            g_versionLabel->Draw();
+        }
         else
             m_titleBack->Render();
         break;
@@ -237,7 +280,8 @@ void GSMBMenu::Update()
             g_game->ChangeState(GAMESTATE_MAINMENU);
         break;
     case MENU_TITLE_OUT:
-        // TODO: 0x004cc9c0 (what follows the title).
+        // TODO: 0x004cc9c0 starts the game (the chapter select, state 10,
+        // or the level the menu was asked to start) once "titleout" ends.
         break;
     default:
         break;
@@ -284,18 +328,145 @@ void GSMBMenu::HideTitle()
     // TODO: the pad bindings (0x00504c80).
 }
 
+// 0x004c9690 / 0x004c9850 / 0x004c9730: the main menu's keys.
+static void OnMainMenuSelectKey(KeyState* key, void*)
+{
+    if (key && key->state == KEYSTATE_PRESSED)
+        g_menu->MainMenuSelect();
+}
+static void OnMainMenuDownKey(KeyState* key, void*)
+{
+    if (key && key->state == KEYSTATE_PRESSED)
+        g_menu->MainMenuDown();
+}
+static void OnMainMenuUpKey(KeyState* key, void*)
+{
+    if (key && key->state == KEYSTATE_PRESSED)
+        g_menu->MainMenuUp();
+}
+
 // 0x004cc780
 void GSMBMenu::ShowMainMenu(int keepState)
 {
-    // TODO: 0x00453cf0; DAT_0070ad00 = 0.
+    // TODO: 0x00453cf0
+    g_menuInputLock = 0;   // DAT_0070ad00
     if (keepState == 0) {
         m_state = MENU_MAIN;
         RenderLayer_Add(this);
+        m_unk1038 = 0;
     }
-    // TODO: the main menu's key bindings (0x004c9690 select, 0x004c9850
-    // down, 0x004c9730 up), music, 0x004caf60 and the rich presence.
-    if (keepState == 0)
+    if (g_keyboard) {
+        g_keyboard->SetCallback(0x76, OnMainMenuSelectKey, nullptr);   // space
+        g_keyboard->SetCallback(0x6c, OnMainMenuSelectKey, nullptr);   // enter
+        g_keyboard->SetCallback(0x1f, OnMainMenuDownKey, nullptr);     // down
+        g_keyboard->SetCallback(0x7f, OnMainMenuUpKey, nullptr);       // up
+    }
+    // TODO: the same on each pad (0x00504c80 / 0x00504cc0).
+    if (keepState == 0) {
         m_mainMenu->Restart();
+        // TODO: the title music (0x004fbd00) unless music is playing
+        // (0x004fb900).
+        RefreshMainMenuText();
+        // TODO: the rich presence (0x00456f40, and 0x00456f70 when a
+        // level start is pending).
+    }
+}
+
+// 0x004caf60
+void GSMBMenu::RefreshMainMenuText()
+{
+    static const int kTextRows[MAINMENU_COUNT] = { 0x47, 0x1d, 0x1f, 0x1e, 0x21, -1, 0x5c };
+    for (int i = 0; i < MAINMENU_COUNT; ++i) {
+        if (kTextRows[i] >= 0 && m_mainItems[i].text)
+            m_mainItems[i].text->SetText(LocalizedText_Get(kTextRows[i]));
+    }
+    if (g_isDemo == 1) {
+        m_mainItems[MAINMENU_EXIT].element->m_position[1] = m_mainItems[MAINMENU_EXIT].y;
+        if (m_mainItems[MAINMENU_UNLOCK].text)
+            m_mainItems[MAINMENU_UNLOCK].text->SetText(LocalizedText_Get(0x48));
+    } else {
+        // No unlock item: "exit" takes its place.
+        m_mainItems[MAINMENU_EXIT].element->m_position[1] = m_mainItems[MAINMENU_UNLOCK].y;
+        if (m_mainItems[MAINMENU_UNLOCK].text)
+            m_mainItems[MAINMENU_UNLOCK].text->SetText(L"");
+    }
+    if (FlashTextField* text = m_titleLibrary->FindTextField("cancel"))
+        text->SetText(L"");
+    if (FlashTextField* text = m_titleLibrary->FindTextField("select"))
+        text->SetText(LocalizedText_Get(0xb7));
+    m_mainMenuButtonB->m_entry = -1;   // no "back" button on the main menu
+}
+
+// 0x004c2230
+void GSMBMenu::MainMenuDown()
+{
+    if (m_state != MENU_MAIN)
+        return;
+    int previous = m_mainSelection;
+    ++m_mainSelection;
+    if (m_mainSelection == MAINMENU_UNLOCK && g_isDemo == 0)
+        ++m_mainSelection;
+    if (m_mainSelection == MAINMENU_COUNT)
+        m_mainSelection = 0;
+    m_mainItems[previous].element->m_entry = m_mainItems[previous].clip;
+    m_mainItems[m_mainSelection].element->m_entry = m_mainItems[m_mainSelection].clipSelected;
+}
+
+// 0x004c0e70
+void GSMBMenu::MainMenuUp()
+{
+    if (m_state != MENU_MAIN)
+        return;
+    int previous = m_mainSelection;
+    --m_mainSelection;
+    if (m_mainSelection == MAINMENU_UNLOCK && g_isDemo == 0)
+        --m_mainSelection;
+    if (m_mainSelection == -1)
+        m_mainSelection = MAINMENU_COUNT - 1;
+    m_mainItems[previous].element->m_entry = m_mainItems[previous].clip;
+    m_mainItems[m_mainSelection].element->m_entry = m_mainItems[m_mainSelection].clipSelected;
+}
+
+// 0x004c0bc0
+void GSMBMenu::MainMenuSelect()
+{
+    if (m_state != MENU_MAIN)
+        return;
+    switch (m_mainSelection) {
+    case MAINMENU_START:
+        g_menuStartsLevel = 0;
+        m_state = MENU_TITLE_OUT;   // "titleout", then the game (TODO)
+        break;
+    case MAINMENU_LEADERBOARDS:
+        // TODO: 0x004cbbb0 opens the leaderboards.
+        Log_Printf(g_engineLog, "TODO: leaderboards");
+        break;
+    case MAINMENU_STATS:
+        // TODO: 0x004cc630 opens the stats.
+        Log_Printf(g_engineLog, "TODO: stats");
+        break;
+    case MAINMENU_REPLAYS:
+        // TODO: 0x004cc1e0(0) opens the replays (0x004cc8f0 in the demo).
+        Log_Printf(g_engineLog, "TODO: replays");
+        break;
+    case MAINMENU_HELP:
+        // TODO: 0x004cc650 opens how to play.
+        Log_Printf(g_engineLog, "TODO: help");
+        break;
+    case MAINMENU_UNLOCK:
+        // 0x004539f0: the demo's unlock (clears the demo flag and
+        // reloads, 0x004669c0, TODO).
+        g_isDemo = 0;
+        break;
+    case MAINMENU_EXIT:
+        // The original asks first (0x004cbaa0: a message box with rows
+        // 0xb8 / 0xb9 and the yes / no rows 4 / 5) and quits on yes
+        // (0x004c8e70). The message box is TODO, so this quits at once.
+        g_game->RequestQuit();
+        break;
+    default:
+        break;
+    }
 }
 
 // 0x004c1410

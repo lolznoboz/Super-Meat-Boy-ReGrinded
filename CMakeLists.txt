@@ -60,6 +60,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Graphics.cpp
     src/engine/Keyboard.cpp
     src/engine/Input.cpp
+    src/engine/UILabel.cpp
     src/engine/Loader.cpp
     src/engine/PropertiesFile.cpp
     src/engine/RenderLayer.cpp
