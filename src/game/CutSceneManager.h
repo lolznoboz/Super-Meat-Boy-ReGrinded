@@ -10,9 +10,37 @@ class FlashLibrary;
 class FlashLibraryInstance;
 class FlashTextField;
 
+// What PlayCutScene is given (0x2c bytes on the caller's stack).
+struct CutSceneDesc
+{
+    float                 width = 640.0f;      // [0] (replaced by 853 x 480)
+    float                 height = 480.0f;     // [1]
+    int                   fullSize = 1;        // [2]
+    FlashLibraryInstance* clip = nullptr;      // [3] NULL: just call onFinished
+    void (*onFinished)(void* arg, int skipped, int forced) = nullptr;   // [4]
+    void*                 arg = nullptr;       // [5]
+    int  (*skipPressed)(void* arg) = nullptr;  // [6] polled each frame
+    void*                 skipArg = nullptr;   // [7]
+    int                   loadingText = 0;     // [8] 1: show "loading" text, draw from a thread while loading
+    int                   showLayers = 1;      // [9] 1: keep the game layers drawn (0x00467ff0), 0: hide them (0x00467ed0)
+    int                   clearScreen = 1;     // [10] clear to black first
+};
+
 class GSMBCutSceneManager : public RenderLayer
 {
 public:
+    // 0x00463f40: logs "Starting Cut Scene" ... "Finished Starting Cut
+    // Scene".
+    void Play(const CutSceneDesc& desc);
+    // 0x00463cb0 / 0x00464780 (from the game's update): ends the cutscene
+    // when its clip finishes or skip is pressed, logging "CutScene
+    // Finished" and calling onFinished. Returns 1 when it ended.
+    int Update();
+    // 0x00463c70: ends the cutscene now (onFinished(arg, 1, 1)).
+    void Stop();
+    // 0x00463d60: a cutscene is playing (or the engine is loading).
+    bool IsActive() const { return m_cutScenePlaying == 1; }
+
     // 0x004637f0: with loadingScreen == 1, loads <pc>/Menus/loading.am and
     // its "loading" text and clips.
     explicit GSMBCutSceneManager(int loadingScreen);
@@ -33,10 +61,8 @@ private:
 
 public:
 
-    float                 m_unk384 = 1.0f;          // +0x384
-    float                 m_unk388 = 1.0f;          // +0x388
-    int                   m_unk3a8 = 1;             // +0x3a8
-    int                   m_unk3ac = 1;             // +0x3ac
+    CutSceneDesc          m_desc;                   // +0x384 (width +0x384, height +0x388, clip +0x390, ...)
+    int                   m_framesShown = 0;        // +0x3b4
     FlashLibrary*         m_loadingLibrary = nullptr;  // +0x3b8
     FlashTextField*       m_loadingText = nullptr;     // +0x3bc "loading_l_ftex"
     FlashLibraryInstance* m_loading2 = nullptr;        // +0x3c0

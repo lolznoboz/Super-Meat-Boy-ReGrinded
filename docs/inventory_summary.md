@@ -7,7 +7,7 @@ Attribution evidence: none 11140, between 726, callers 291, file 181, vtable 68.
 | source file | address range | functions | export lines | reconstructed |
 |---|---|---|---|---|
 | SuperMeatBoy\\Src\\main.cpp | 00401420-00628980 | 40 | 1961 | 8 |
-| SuperMeatBoy\\Src\\MeatHUD.cpp | 0044ade0-004f9910 | 43 | 1587 | 0 |
+| SuperMeatBoy\\Src\\MeatHUD.cpp | 0044ade0-004f9910 | 43 | 1587 | 6 |
 | Src\\Win32\\TString.cpp | 0044b920-0044b920 | 1 | 7 | 0 |
 | Src\\Win32\\File.cpp | 0044db40-004596f0 | 56 | 2041 | 6 |
 | Src\\Engine.cpp | 00453020-005d5e0c | 24 | 1820 | 11 |
@@ -18,18 +18,18 @@ Attribution evidence: none 11140, between 726, callers 291, file 181, vtable 68.
 | SuperMeatBoy\\Src\\SMBCutSceneManager.cpp | 004637f0-004637f0 | 1 | 90 | 1 |
 | SuperMeatBoy\\Src\\Lighting2D.cpp | 0046f040-0046f040 | 1 | 8 | 0 |
 | SuperMeatBoy\\Src\\SMBChapter.cpp | 0046f400-004cb2d0 | 77 | 5247 | 0 |
-| SuperMeatBoy\\Src\\SMBMenu.cpp | 00470630-004d1450 | 105 | 4826 | 0 |
+| SuperMeatBoy\\Src\\SMBMenu.cpp | 00470630-004d1450 | 105 | 4826 | 3 |
 | SuperMeatBoy\\Src\\SMBChapterData.cpp | 00478f50-0047b8d0 | 35 | 1629 | 0 |
-| SuperMeatBoy\\Src\\SMBPortal.cpp | 0049c8f0-0049cb90 | 2 | 110 | 0 |
-| SuperMeatBoy\\Src\\SMBEditor.cpp | 004a1ab0-0050a6b0 | 11 | 2378 | 0 |
+| SuperMeatBoy\\Src\\SMBPortal.cpp | 0049c8f0-0049cb90 | 2 | 110 | 1 |
+| SuperMeatBoy\\Src\\SMBEditor.cpp | 004a1ab0-0050a6b0 | 11 | 2378 | 2 |
 | SuperMeatBoy\\Src\\SMBReplay.cpp | 004bb660-004bb660 | 1 | 95 | 0 |
 | SuperMeatBoy\\Src\\SMBCreditRoll.cpp | 004bbd50-004bbd50 | 1 | 72 | 0 |
-| SuperMeatBoy\\Src\\SMBInternetChapterSel.cpp | 004bc250-004bc800 | 12 | 378 | 0 |
-| SuperMeatBoy\\Src\\SMBLeaderBoardMenu.cpp | 004bce40-004bd5c0 | 9 | 429 | 0 |
-| SuperMeatBoy\\Src\\SMBPopupMenu.cpp | 004ce490-004d05b0 | 60 | 1691 | 0 |
+| SuperMeatBoy\\Src\\SMBInternetChapterSel.cpp | 004bc250-004bc800 | 12 | 378 | 1 |
+| SuperMeatBoy\\Src\\SMBLeaderBoardMenu.cpp | 004bce40-004bd5c0 | 9 | 429 | 1 |
+| SuperMeatBoy\\Src\\SMBPopupMenu.cpp | 004ce490-004d05b0 | 60 | 1691 | 2 |
 | SuperMeatBoy\\Src\\SMBSelectionMenu.cpp | 004d21a0-004d2480 | 11 | 226 | 0 |
 | SuperMeatBoy\\Src\\SMBSettingsMenu.cpp | 004d27b0-004d2af0 | 11 | 206 | 0 |
-| SuperMeatBoy\\Src\\SMBInstructions.cpp | 004d4530-004d4530 | 1 | 68 | 0 |
+| SuperMeatBoy\\Src\\SMBInstructions.cpp | 004d4530-004d4530 | 1 | 68 | 1 |
 | SuperMeatBoy\\Src\\SMBAnimal.cpp | 004d4c40-004d89e0 | 53 | 2337 | 0 |
 | SuperMeatBoy\\Src\\DefaultMeatBoy.cpp | 004d8ee0-004dbce0 | 10 | 246 | 1 |
 | SuperMeatBoy\\Src\\SMBCharacters.cpp | 004da0a0-004ec2d0 | 59 | 1684 | 3 |
@@ -48,11 +48,11 @@ Attribution evidence: none 11140, between 726, callers 291, file 181, vtable 68.
 | Src\\RenderLayer.cpp | 004f3de0-004f4630 | 14 | 475 | 4 |
 | Src\\LevelBase.cpp | 004f40b0-00513c90 | 65 | 2782 | 0 |
 | Src\\FontEmitter.cpp | 004f4a50-004f5120 | 5 | 375 | 4 |
-| Src\\Input.cpp | 004f6850-0052f480 | 5 | 106 | 0 |
-| Src\\Keyboard.cpp | 004f6a60-004f6a60 | 1 | 9 | 0 |
+| Src\\Input.cpp | 004f6850-0052f480 | 5 | 106 | 2 |
+| Src\\Keyboard.cpp | 004f6a60-004f6a60 | 1 | 9 | 1 |
 | Src\\Audio.cpp | 004f9c80-005305e0 | 31 | 904 | 5 |
 | Src\\WaveFile.cpp | 004fad50-00530690 | 13 | 615 | 5 |
-| Src\\Animation.cpp | 004fcf50-0051d880 | 88 | 3872 | 14 |
+| Src\\Animation.cpp | 004fcf50-0051d880 | 88 | 3872 | 20 |
 | Src\\Joystick.cpp | 00504c80-00504cc0 | 2 | 18 | 0 |
 | Src\\UIBase.cpp | 00505130-00505330 | 2 | 98 | 2 |
 | Src\\UIForm.cpp | 005054e0-005061e0 | 18 | 577 | 0 |
@@ -72,10 +72,10 @@ Attribution evidence: none 11140, between 726, callers 291, file 181, vtable 68.
 | Src\\stb_vorbis.cpp | 005226c0-005ebd80 | 85 | 6317 | 0 |
 | Src\\UIScrollBar.cpp | 0052d020-0052d210 | 3 | 102 | 0 |
 | Src\\Shader.cpp | 0052d6e0-00629a10 | 4 | 223 | 3 |
-| Src\\DIDevices.cpp | 0052f230-0052f230 | 1 | 47 | 0 |
+| Src\\DIDevices.cpp | 0052f230-0052f230 | 1 | 47 | 1 |
 | Src\\D3DVertexBuffer.cpp | 00628d30-00628e30 | 6 | 54 | 0 |
 | Src\\D3DTexture.cpp | 00628f30-006292a0 | 5 | 166 | 1 |
 | Src\\D3DVertexDeclaration.cpp | 00629330-006294d0 | 4 | 87 | 1 |
 | Src\\D3DVertexShader.cpp | 00629830-00629830 | 1 | 9 | 0 |
 | Src\\D3DPixelShader.cpp | 00629b80-00629b80 | 1 | 9 | 0 |
-| (unassigned) |  | 11140 | 328484 | 103 |
+| (unassigned) |  | 11140 | 328484 | 123 |

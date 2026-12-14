@@ -2,6 +2,14 @@
 #include "SuperMeatBoy.h"
 #include "CutSceneManager.h"
 #include "MeatBoyCharactor.h"
+#include "MeatHUD.h"
+#include "SMBEditor.h"
+#include "SMBInstructions.h"
+#include "SMBMenu.h"
+#include "SMBPortal.h"
+#include "engine/Audio.h"
+#include "engine/RenderLayer.h"
+#include "engine/Camera.h"
 #include "engine/Graphics.h"
 #include "engine/Keyboard.h"
 #include "engine/Log.h"
@@ -109,9 +117,29 @@ void LoadButtonMap()
     // Note: a file with no "keyboard" block never reports a bad gamepad block.
 }
 
-// 0x00465480: TODO (only the shell exists so the engine can start)
-GSuperMeatBoy::GSuperMeatBoy(const char* /*commandLine*/)
+GSuperMeatBoy* g_game = nullptr;   // DAT_0070a1a0
+
+// The game's own render layers. Each has its own Render, all TODO; until
+// then they draw nothing.
+class GameLayer : public RenderLayer
 {
+public:
+    void Render() override {}
+};
+static RenderLayer* g_renderSetupLayer = nullptr;   // DAT_0070a1ec RenderSetupLayer (0x004687b0)
+static RenderLayer* g_lightLayer = nullptr;         // DAT_0070a1f0 LightLayer (0x00468610)
+static RenderLayer* g_bossLayer = nullptr;          // DAT_0070a1f4 BossLayer (0x004684d0)
+static RenderLayer* g_animalLayer = nullptr;        // DAT_0070a1f8 AnimalLayer (0x004683e0)
+static RenderLayer* g_resolutionLayer = nullptr;    // DAT_0070a1fc ResolutionLayer (0x00468a70, draws nothing)
+static RenderLayer* g_lastLayer = nullptr;          // DAT_0070a1e8 LastLayer (0x00468590)
+
+// 0x00465480: TODO (only the shell exists so the engine can start; of the
+// command line only "-devmode" is read so far).
+GSuperMeatBoy::GSuperMeatBoy(const char* commandLine)
+{
+    if (commandLine && strstr(commandLine, "-devmode"))
+        m_devMode = 1;
+    g_game = this;
 }
 
 // 0x00467060
@@ -158,9 +186,183 @@ void GSuperMeatBoy::Init()
         LoadCharacterSlot(type, 1, 1);
     }
 
-    // TODO: the rest of 0x00467060: 0x0046c110 (0x220 bytes), the first
-    // player's character, the game render layers (RenderSetup, Light,
-    // Boss, Animal, Resolution, Last), 0x00462360 and the first game state.
+    // TODO: 0x0046c110 (0x220 bytes, +0x350) and its device callbacks;
+    // in dev mode the first player's character.
+
+    m_gameLayer = new GameLayer;   // the level's layer (0x004f4010 adds it as an object)
+    g_renderSetupLayer = new GameLayer;
+    g_lightLayer = new GameLayer;
+    g_bossLayer = new GameLayer;
+    g_animalLayer = new GameLayer;
+    g_resolutionLayer = new GameLayer;
+    RenderLayer_Add(g_renderSetupLayer);
+    RenderLayer_Add(m_gameLayer);
+    // TODO: 0x00462360 (0xd08 bytes, the level and camera, +0x20) and
+    // DAT_0070a268 = (0, 0, -800, 0).
+
+    new SMBEditor();
+    g_editor->m_unkC8 = 0;   // TODO: 1 in dev mode when DAT_0070a208 is set
+    g_beforeIntro = m_devMode == 0 ? 1 : 0;
+    new GMeatHUD();
+    new GSMBMenu();
+    new SMBInstructions();
+    g_lastLayer = new GameLayer;   // colour DAT_006f6778, alpha 1
+    // TODO: in dev mode 0x004ab470 creates an empty 50 x 50 level.
+    g_graphics->SetViewportMode(m_devMode == 1 ? 0 : 1);
+    new SMBPortal();
+    // TODO: device callback 0x00468c70; key 0x45 -> 0x00468110.
+
+    // The first state: the intro player (the level, in dev mode).
+    RenderLayer_Remove(g_cutSceneManager);
+    RenderLayer_Remove(g_resolutionLayer);
+    m_prevState = m_state;
+    if (m_state == GAMESTATE_GAME)
+        HideGame();
+    if (m_devMode == 0) {
+        ShowIntroPlayer();
+        RenderLayer_Add(g_cutSceneManager);
+        RenderLayer_Add(g_resolutionLayer);
+        m_state = GAMESTATE_INTRO;
+    } else {
+        // TODO: 0x00469a30 shows the level.
+        RenderLayer_Add(g_cutSceneManager);
+        RenderLayer_Add(g_resolutionLayer);
+        m_state = GAMESTATE_GAME;
+    }
+    // TODO: 0x00512bd0(DAT_0070a20c); outside dev mode 0x00511180,
+    // 0x00462120, 0x00453cf0, 0x004f8470; DAT_0070a1d8 = 1.
+}
+
+// 0x00467ff0
+void GSuperMeatBoy::ShowGameLayers()
+{
+    if (g_bossLayer) g_bossLayer->m_enabled = 1;
+    if (g_hud) g_hud->m_enabled = 1;
+    if (g_menu) g_menu->m_enabled = 1;
+    if (g_animalLayer) g_animalLayer->m_enabled = 1;
+    // TODO: the level's eight layers (0x0050fb80) when one is loaded.
+}
+
+// 0x00467ed0
+void GSuperMeatBoy::HideGameLayers()
+{
+    if (g_bossLayer) g_bossLayer->m_enabled = 0;
+    if (g_hud) g_hud->m_enabled = 0;
+    if (g_menu) g_menu->m_enabled = 0;
+    if (g_animalLayer) g_animalLayer->m_enabled = 0;
+}
+
+void SetGameLayersVisible(bool visible)
+{
+    if (!g_game)
+        return;
+    if (visible)
+        g_game->ShowGameLayers();
+    else
+        g_game->HideGameLayers();
+}
+
+// 0x00466d40
+void GSuperMeatBoy::HideGame()
+{
+    Log_Printf(g_engineLog, "Hiding The game");
+    Log::Indent(g_engineLog);
+    RenderLayer_Remove(m_gameLayer);
+    RenderLayer_Remove(g_lightLayer);
+    RenderLayer_Remove(g_lastLayer);
+    RenderLayer_Remove(g_bossLayer);
+    RenderLayer_Remove(g_animalLayer);
+    RenderLayer_Remove(g_hud);
+    // TODO: 0x0050d4a0, the character's 0x004e1be0, the game's key and
+    // pad bindings (0x13, 0x61, 0x23; pad 7), 0x004771b0, the sound
+    // position and 0x00458390 (rich presence).
+    Log::Unindent(g_engineLog);
+    Log_Printf(g_engineLog, "Finished Hiding Game");
+}
+
+// 0x00469e90
+void GSuperMeatBoy::ShowIntroPlayer()
+{
+    Log_Printf(g_engineLog, "Showing Intro Player");
+    Log::Indent(g_engineLog);
+    g_hud->ShowIntro();
+    Log::Unindent(g_engineLog);
+    Log_Printf(g_engineLog, "Finished Showing Introplayer");
+}
+
+// 0x00466ed0 (0x00460c10, the HUD's part, is empty)
+void GSuperMeatBoy::HideIntroPlayer()
+{
+    Log_Printf(g_engineLog, "Hiding Intro Player");
+    Log::Indent(g_engineLog);
+    Log::Unindent(g_engineLog);
+    Log_Printf(g_engineLog, "Finished Hiding Intro Player");
+}
+
+// 0x0046a5d0. Only the intro, title and main menu states are rebuilt.
+void GSuperMeatBoy::ChangeState(int state)
+{
+    RenderLayer_Remove(g_cutSceneManager);
+    RenderLayer_Remove(g_resolutionLayer);
+    m_prevState = m_state;
+    // TODO: 0x00466600 when entering states 9, 0xc or 10 from the game.
+    switch (m_state) {
+    case GAMESTATE_GAME:
+    case 8:
+        HideGame();
+        break;
+    case GAMESTATE_INTRO:
+        HideIntroPlayer();
+        break;
+    case GAMESTATE_MAINMENU:
+        // TODO: 0x004c1f20 hides the main menu.
+        break;
+    case GAMESTATE_TITLE:
+        g_menu->HideTitle();
+        break;
+    default:
+        // TODO: 9 (0x00466cf0), 10 (0x00466ff0).
+        break;
+    }
+    switch (state) {
+    case GAMESTATE_INTRO:
+        ShowIntroPlayer();
+        break;
+    case GAMESTATE_MAINMENU:
+        // TODO: 0x00502ae0(0)
+        g_menu->ShowMainMenu(0);
+        break;
+    case GAMESTATE_TITLE:
+        // TODO: DAT_0070a1a4 = 0
+        g_menu->ShowTitle(0);
+        break;
+    default:
+        // TODO: 0 (0x00469a30), 1, 9 (0x004695b0), 10 (0x0046a570), ...
+        break;
+    }
+    RenderLayer_Add(g_cutSceneManager);
+    RenderLayer_Add(g_resolutionLayer);
+    m_state = state;
+}
+
+// 0x0046ab30
+void GSuperMeatBoy::Update()
+{
+    // TODO: the loading check (0x004f8d70), the "return to title" request
+    // (DAT_0070a1a4), the profile sign-in checks and the level timer.
+    g_cutSceneManager->Update();   // 0x00464780
+    switch (m_state) {
+    case GAMESTATE_MAINMENU:
+    case GAMESTATE_TITLE:
+        if (g_menu)
+            g_menu->Update();
+        // TODO: 0x00461cd0
+        break;
+    default:
+        // TODO: the level (0), the editor (1) and the other states.
+        break;
+    }
+    GameCamera().Apply(1);   // 0x00504750(1)
 }
 
 } // namespace SMB_1

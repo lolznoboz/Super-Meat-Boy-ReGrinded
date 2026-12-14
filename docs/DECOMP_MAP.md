@@ -213,6 +213,38 @@ one per character in the original log too.
 Still TODO for characters: the SceneObject2D base, collision shapes
 (`0x00517c80`), input callbacks (`0x004e28e0`), movement and drawing.
 
+## Startup and title screen
+
+After the characters, `GSuperMeatBoy::Init` (`0x00467060`) creates, in
+order: the game's render layers (RenderSetup, Light, Boss, Animal,
+Resolution; Last after the instructions), the editor (`0x004a2d30`:
+`resources/Textures/editoricons.tp` and `editor.am`), the HUD
+(`GMeatHUD`, `0x0045f8c0`), the menu (`GSMBMenu`, `0x004be680`), the
+instructions (`0x004d4530`) and the portal (`0x0049c8f0`), then hides the
+game and shows the intro player (state 3).
+
+| Address | What | Rebuilt in |
+|---|---|---|
+| `0x0045f8c0` | GMeatHUD ctor: save/intro1/intro2 libraries, captions, starts the save notice cutscene, popup/timer/HUD libraries | `src/game/MeatHUD.cpp` |
+| `0x00461590` / `0x00460e10` / `0x00461610` | save notice -> intro 1 -> intro 2 -> free intros + state 0xd | `MeatHUD.cpp` |
+| `0x00461c90` | intro skip: any key (keyboard +8) or pad | `MeatHUD.cpp` |
+| `0x00461010` | HUD render (intro modes 5/6 only) | `MeatHUD.cpp` |
+| `0x00463f40` / `0x00463cb0` / `0x00464780` / `0x00464070` | cutscene play / update / render | `src/game/CutSceneManager.cpp` |
+| `0x00467ff0` / `0x00467ed0` | show / hide the game layers (layer +0x380) | `src/game/SuperMeatBoy.cpp` |
+| `0x0046a5d0` | ChangeState (intro, title 0xd, main menu 0xc) | `SuperMeatBoy.cpp` |
+| `0x0046ab30` | game update (cutscene + menu update only) | `SuperMeatBoy.cpp` |
+| `0x004be680` | GSMBMenu ctor (library loads; the tail after `0x004bf3bf` is only in the disassembly) | `src/game/SMBMenu.cpp` |
+| `0x004c6c30` | menu render, title states 0xb-0x10 | `SMBMenu.cpp` |
+| `0x004cdd00` | menu update (title states) | `SMBMenu.cpp` |
+| `0x004c8110` | title "start" frame drawn under the intro | `SMBMenu.cpp` |
+| `0x004cc260` / `0x004c1e40` / `0x004cc780` / `0x004c1410` | show title / hide title / show main menu / start pressed | `SMBMenu.cpp` |
+| `0x00506540`, `0x0052f230`, `0x0052ecc0`, `0x004f6850` | input module, DirectInput keyboard and its poll | `src/engine/Input.cpp` |
+| `0x004ff110` | FlashLibrary destructor ("Destroying Library") | `src/engine/Animation.cpp` |
+
+The export cuts functions short at a `free` it believes never returns
+(`0x0051b9e0` and the end of `0x004be680` are examples): check the
+disassembly when a function seems to stop early.
+
 ## Next targets
 
 1. ~~Boot path~~ (done, see above).
@@ -222,10 +254,12 @@ Still TODO for characters: the SceneObject2D base, collision shapes
    loading are done. The render loop, text layout and drawing, and
    animation playback and drawing are done (the loading screen draws).
    Audio cue loading and character loading are done (the log matches the
-   original through the 62 characters). Next: the rest of
-   `GSuperMeatBoy::Init` (`0x0046c110`, the game render layers,
-   `0x00462360`) and the title screen. Engine input object
-   (`0x00506540`) and audio playback are still TODO.
+   original through the 62 characters). The startup objects, the intro
+   player and the title screen are done: the save notice, both intros and
+   "press start" play, and space / enter go on to the main menu's first
+   frame. Next: the main menu itself (items, selection, version label),
+   profiles and savegame.dat, the pads, audio playback (music), and the
+   clip lookups of the editor, portal, pause and leaderboard screens.
 3. Level load (`LevelBase.cpp`, `SMBPalette.cpp`) and `MeatBoyCharactor.cpp`
    / `DefaultMeatBoy.cpp` physics.
 

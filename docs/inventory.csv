@@ -1592,7 +1592,7 @@ std::basic_string<>::reserve,,70350-70368,18,lib,,,,
 FUN_0045f820,0045f820,70372-70380,8,game,,,,
 FUN_0045f840,0045f840,70384-70394,10,game,,,,
 FUN_0045f850,0045f850,70398-70410,12,game,,,,
-FUN_0045f8c0,0045f8c0,70414-70782,368,game,SuperMeatBoy\Src\MeatHUD.cpp,file,GMeatHUD,
+FUN_0045f8c0,0045f8c0,70414-70782,368,game,SuperMeatBoy\Src\MeatHUD.cpp,file,GMeatHUD,GMeatHUD::GMeatHUD
 FUN_00460390,00460390,70786-70801,15,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
 FUN_00460410,00460410,70805-70821,16,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
 FUN_00460470,00460470,70825-70926,101,game,SuperMeatBoy\Src\MeatHUD.cpp,between,GMeatHUD,
@@ -1614,23 +1614,23 @@ FUN_00460bb0,00460bb0,71209-71215,6,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
 FUN_00460c00,00460c00,71219-71224,5,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
 FUN_00460c10,00460c10,71228-71232,4,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
 FUN_00460c20,00460c20,71236-71267,31,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
-FUN_00460ce0,00460ce0,71271-71310,39,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
+FUN_00460ce0,00460ce0,71271-71310,39,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,FreeIntroLibraries
 FUN_00460da0,00460da0,71314-71332,18,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
-FUN_00460e10,00460e10,71336-71366,30,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
+FUN_00460e10,00460e10,71336-71366,30,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,OnIntro1Finished
 FUN_00460e80,00460e80,71370-71398,28,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
 FUN_00460ee0,00460ee0,71402-71422,20,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
 FUN_00460f50,00460f50,71426-71476,50,game,SuperMeatBoy\Src\MeatHUD.cpp,callers,,
-FUN_00461010,00461010,71480-71582,102,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
+FUN_00461010,00461010,71480-71582,102,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,GMeatHUD::Render
 FUN_004614a0,004614a0,71586-71598,12,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
 FUN_004614f0,004614f0,71602-71626,24,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
 FUN_00461560,00461560,71630-71635,5,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
-FUN_00461590,00461590,71639-71668,29,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
+FUN_00461590,00461590,71639-71668,29,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,OnSaveNoticeFinished
 FUN_00461630,00461630,71672-71751,79,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
 FUN_00461900,00461900,71755-71767,12,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
 FUN_00461930,00461930,71771-71840,69,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
 FUN_00461b40,00461b40,71844-71864,20,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
 FUN_00461bb0,00461bb0,71868-71941,73,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
-FUN_00461bd0,00461bd0,71945-71951,6,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
+FUN_00461bd0,00461bd0,71945-71951,6,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,GMeatHUD::ShowIntro
 FUN_00461c20,00461c20,71955-71979,24,game,SuperMeatBoy\Src\MeatHUD.cpp,between,,
 FUN_00461cd0,00461cd0,71983-72169,186,game,SuperMeatBoy\Src\MeatHUD.cpp,file,,
 FUN_00462120,00462120,72173-72177,4,game,SuperMeatBoy\Src\SuperMeatBoy.cpp,callers,,
@@ -1670,11 +1670,11 @@ FUN_00463bc0,00463bc0,73265-73282,17,game,,,,
 FUN_00463c10,00463c10,73286-73295,9,game,,,,
 FUN_00463c40,00463c40,73299-73305,6,game,,,,
 FUN_00463c60,00463c60,73309-73314,5,game,,,,GSMBCutSceneManager::HideLoading
-FUN_00463c70,00463c70,73318-73327,9,game,,,,
-FUN_00463cb0,00463cb0,73331-73360,29,game,,,,
+FUN_00463c70,00463c70,73318-73327,9,game,,,,GSMBCutSceneManager::Stop
+FUN_00463cb0,00463cb0,73331-73360,29,game,,,,GSMBCutSceneManager::Update
 FUN_00463d60,00463d60,73364-73376,12,game,,,,
 FUN_00463d80,00463d80,73380-73469,89,game,,,,
-FUN_00463f40,00463f40,73473-73530,57,game,,,,
+FUN_00463f40,00463f40,73473-73530,57,game,,,,GSMBCutSceneManager::Play
 FUN_00464070,00464070,73534-73621,87,game,,,,GSMBCutSceneManager::Render
 FUN_00464400,00464400,73625-73661,36,game,,,,
 FUN_00464580,00464580,73665-73705,40,game,,,,GSMBCutSceneManager::DrawLoading
@@ -1765,16 +1765,16 @@ FUN_00466c60,00466c60,75830-75854,24,game,,,,
 FUN_00466cd0,00466cd0,75858-75862,4,game,,,,
 FUN_00466ce0,00466ce0,75866-75873,7,game,,,,
 FUN_00466cf0,00466cf0,75877-75886,9,game,,,,
-FUN_00466d40,00466d40,75890-75942,52,game,,,,
-FUN_00466ed0,00466ed0,75946-75955,9,game,,,,
+FUN_00466d40,00466d40,75890-75942,52,game,,,,GSuperMeatBoy::HideGame
+FUN_00466ed0,00466ed0,75946-75955,9,game,,,,GSuperMeatBoy::HideIntroPlayer
 FUN_00466f20,00466f20,75959-75988,29,game,,,,
 FUN_00466ff0,00466ff0,75992-76001,9,game,,,,
 FUN_00467040,00467040,76005-76013,8,game,,,,
 FUN_00467060,00467060,76019-76408,389,game,SuperMeatBoy\Src\SuperMeatBoy.cpp,file,AnimalLayer BossLayer LastLayer LightLayer RenderSetupLayer ResolutionLayer,GSuperMeatBoy::Init
 FUN_00467a60,00467a60,76414-76538,124,game,SuperMeatBoy\Src\SuperMeatBoy.cpp,callers,,LoadButtonMap
 FUN_00467db0,00467db0,76542-76588,46,game,,,,
-FUN_00467ed0,00467ed0,76592-76644,52,game,,,,
-FUN_00467ff0,00467ff0,76648-76700,52,game,,,,
+FUN_00467ed0,00467ed0,76592-76644,52,game,,,,GSuperMeatBoy::HideGameLayers
+FUN_00467ff0,00467ff0,76648-76700,52,game,,,,GSuperMeatBoy::ShowGameLayers
 FUN_00468110,00468110,76704-76717,13,game,,,,
 FUN_00468160,00468160,76721-76781,60,game,,,,
 FUN_004682e0,004682e0,76785-76796,11,game,,,,
@@ -1805,7 +1805,7 @@ FUN_004699e0,004699e0,77632-77647,15,game,,,,
 FUN_00469a30,00469a30,77651-77755,104,game,,,,
 FUN_00469d30,00469d30,77759-77797,38,game,,,,
 FUN_00469e40,00469e40,77801-77820,19,game,,,,
-FUN_00469e90,00469e90,77824-77833,9,game,,,,
+FUN_00469e90,00469e90,77824-77833,9,game,,,,GSuperMeatBoy::ShowIntroPlayer
 FUN_00469ee0,00469ee0,77837-77875,38,game,,,,
 FUN_0046a000,0046a000,77879-77883,4,game,,,,
 FUN_0046a010,0046a010,77887-77919,32,game,,,,
@@ -1816,9 +1816,9 @@ FUN_0046a250,0046a250,78004-78023,19,game,,,,
 FUN_0046a2c0,0046a2c0,78027-78086,59,game,,,,
 FUN_0046a460,0046a460,78090-78127,37,game,,,,
 FUN_0046a570,0046a570,78131-78140,9,game,,,,
-FUN_0046a5d0,0046a5d0,78144-78206,62,game,,,,
+FUN_0046a5d0,0046a5d0,78144-78206,62,game,,,,GSuperMeatBoy::ChangeState
 FUN_0046a770,0046a770,78212-78346,134,game,,,,
-FUN_0046ab30,0046ab30,78352-78568,216,game,,,,
+FUN_0046ab30,0046ab30,78352-78568,216,game,,,,GSuperMeatBoy::Update
 FUN_0046b1e0,0046b1e0,78572-78579,7,game,,,,
 FUN_0046b200,0046b200,78583-78619,36,game,,,,
 FUN_0046b3a0,0046b3a0,78623-78631,8,game,,,,
@@ -2552,7 +2552,7 @@ FUN_0049c7c0,0049c7c0,112697-112704,7,game,,,,
 sort<>,,112718-112723,5,game,,,,
 FUN_0049c820,0049c820,112727-112736,9,game,,,,
 FUN_0049c840,0049c840,112740-112765,25,game,,,,
-FUN_0049c8f0,0049c8f0,112769-112848,79,game,SuperMeatBoy\Src\SMBPortal.cpp,file,,
+FUN_0049c8f0,0049c8f0,112769-112848,79,game,SuperMeatBoy\Src\SMBPortal.cpp,file,,SMBPortal::SMBPortal
 FUN_0049cb90,0049cb90,112852-112883,31,game,SuperMeatBoy\Src\SMBPortal.cpp,callers,SMBLevelPortalInterface,
 FUN_0049cca0,0049cca0,112887-112894,7,game,,,,
 FUN_0049ccd0,0049ccd0,112898-112914,16,game,,,,
@@ -2642,7 +2642,7 @@ FUN_004a2aa0,004a2aa0,116899-116908,9,game,,,,
 FUN_004a2ad0,004a2ad0,116912-117006,94,game,SuperMeatBoy\Src\SMBEditor.cpp,callers,EditorButton EditorFormNewLevel,
 FUN_004a2c70,004a2c70,117010-117026,16,game,,,EditorButton EditorTextField,
 FUN_004a2cd0,004a2cd0,117031-117042,11,game,,,,
-FUN_004a2d30,004a2d30,117048-118265,1217,game,SuperMeatBoy\Src\SMBEditor.cpp,file,SMBEditorRenderLayer,
+FUN_004a2d30,004a2d30,117048-118265,1217,game,SuperMeatBoy\Src\SMBEditor.cpp,file,SMBEditorRenderLayer,SMBEditor::SMBEditor
 FUN_004a4b80,004a4b80,118269-118275,6,game,,,SMBEditorRenderLayer,
 FUN_004a4ba0,004a4ba0,118279-118295,16,game,,,,
 FUN_004a4bf0,004a4bf0,118300-118310,10,game,,,,
@@ -2707,7 +2707,7 @@ FUN_004a72e0,004a72e0,120272-120279,7,game,,,,
 FUN_004a7300,004a7300,120283-120291,8,game,,,,
 FUN_004a7350,004a7350,120295-120318,23,game,,,,
 FUN_004a73d0,004a73d0,120324-120357,33,game,,,,
-FUN_004a74d0,004a74d0,120361-120522,161,game,SuperMeatBoy\Src\SMBEditor.cpp,callers,,
+FUN_004a74d0,004a74d0,120361-120522,161,game,SuperMeatBoy\Src\SMBEditor.cpp,callers,,SMBEditor::CreateDeviceResources
 FUN_004a7800,004a7800,120526-120585,59,game,,,,
 FUN_004a7a80,004a7a80,120589-120626,37,game,,,,
 FUN_004a7ba0,004a7ba0,120630-120648,18,game,,,,
@@ -2973,7 +2973,7 @@ FUN_004bc5a0,004bc5a0,131199-131243,44,game,SuperMeatBoy\Src\SMBInternetChapterS
 FUN_004bc690,004bc690,131247-131279,32,game,SuperMeatBoy\Src\SMBInternetChapterSel.cpp,between,,
 FUN_004bc730,004bc730,131283-131319,36,game,SuperMeatBoy\Src\SMBInternetChapterSel.cpp,between,,
 FUN_004bc790,004bc790,131323-131341,18,game,SuperMeatBoy\Src\SMBInternetChapterSel.cpp,between,,
-FUN_004bc800,004bc800,131345-131442,97,game,SuperMeatBoy\Src\SMBInternetChapterSel.cpp,file,,
+FUN_004bc800,004bc800,131345-131442,97,game,SuperMeatBoy\Src\SMBInternetChapterSel.cpp,file,,InternetChapterSel_Load
 FUN_004bca60,004bca60,131446-131491,45,game,,,,
 FUN_004bcb30,004bcb30,131495-131514,19,game,,,,
 FUN_004bcb90,004bcb90,131518-131584,66,game,,,,
@@ -2991,7 +2991,7 @@ FUN_004bd240,004bd240,131895-131915,20,game,SuperMeatBoy\Src\SMBLeaderBoardMenu.
 FUN_004bd2a0,004bd2a0,131919-131977,58,game,SuperMeatBoy\Src\SMBLeaderBoardMenu.cpp,between,,
 FUN_004bd3f0,004bd3f0,131981-132034,53,game,SuperMeatBoy\Src\SMBLeaderBoardMenu.cpp,between,,
 FUN_004bd4e0,004bd4e0,132038-132079,41,game,SuperMeatBoy\Src\SMBLeaderBoardMenu.cpp,between,,
-FUN_004bd5c0,004bd5c0,132083-132207,124,game,SuperMeatBoy\Src\SMBLeaderBoardMenu.cpp,file,,
+FUN_004bd5c0,004bd5c0,132083-132207,124,game,SuperMeatBoy\Src\SMBLeaderBoardMenu.cpp,file,,LeaderBoard_Load
 FUN_004bd970,004bd970,132211-132333,122,game,,,,
 FUN_004bdd00,004bdd00,132337-132348,11,game,,,,
 FUN_004bdd20,004bdd20,132352-132363,11,game,,,,
@@ -3011,7 +3011,7 @@ FUN_004be490,004be490,132717-132729,12,game,,,,
 FUN_004be4d0,004be4d0,132733-132745,12,game,,,,
 FUN_004be510,004be510,132749-132761,12,game,,,,
 FUN_004be550,004be550,132765-132777,12,game,,,,
-FUN_004be680,004be680,132783-133167,384,game,SuperMeatBoy\Src\SMBMenu.cpp,file,GSMBMenu,
+FUN_004be680,004be680,132783-133167,384,game,SuperMeatBoy\Src\SMBMenu.cpp,file,GSMBMenu,GSMBMenu::GSMBMenu
 FUN_004bf760,004bf760,133171-133176,5,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
 FUN_004bf770,004bf770,133180-133196,16,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
 FUN_004bf7c0,004bf7c0,133200-133216,16,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
@@ -3063,7 +3063,7 @@ FUN_004c1090,004c1090,134748-134771,23,game,SuperMeatBoy\Src\SMBMenu.cpp,callers
 FUN_004c1130,004c1130,134775-134808,33,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
 FUN_004c11c0,004c11c0,134812-134838,26,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
 FUN_004c1270,004c1270,134842-134903,61,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
-FUN_004c1410,004c1410,134907-134961,54,game,SuperMeatBoy\Src\SMBMenu.cpp,file,,
+FUN_004c1410,004c1410,134907-134961,54,game,SuperMeatBoy\Src\SMBMenu.cpp,file,,GSMBMenu::StartPressed
 FUN_004c1560,004c1560,134965-135058,93,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
 FUN_004c16e0,004c16e0,135062-135119,57,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
 FUN_004c17b0,004c17b0,135123-135129,6,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
@@ -3080,7 +3080,7 @@ FUN_004c1c80,004c1c80,135356-135367,11,game,SuperMeatBoy\Src\SMBMenu.cpp,between
 FUN_004c1cc0,004c1cc0,135371-135410,39,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
 FUN_004c1d80,004c1d80,135414-135433,19,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
 FUN_004c1e20,004c1e20,135437-135443,6,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
-FUN_004c1e40,004c1e40,135447-135467,20,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
+FUN_004c1e40,004c1e40,135447-135467,20,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,GSMBMenu::HideTitle
 FUN_004c1ed0,004c1ed0,135471-135482,11,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
 FUN_004c1f20,004c1f20,135486-135513,27,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
 FUN_004c2010,004c2010,135517-135526,9,game,SuperMeatBoy\Src\SMBMenu.cpp,between,,
@@ -3133,9 +3133,9 @@ FUN_004c67c0,004c67c0,138538-138586,48,game,,,,
 FUN_004c68c0,004c68c0,138590-138683,93,game,,,,
 FUN_004c69b0,004c69b0,138687-138722,35,game,,,,
 FUN_004c6b30,004c6b30,138726-138772,46,game,,,,
-FUN_004c6c30,004c6c30,138776-139442,666,game,,,,
+FUN_004c6c30,004c6c30,138776-139442,666,game,,,,GSMBMenu::Render
 FUN_004c7f90,004c7f90,139446-139476,30,game,,,,
-FUN_004c8110,004c8110,139480-139509,29,game,,,,
+FUN_004c8110,004c8110,139480-139509,29,game,,,,GSMBMenu::DrawStartFrame
 FUN_004c8240,004c8240,139513-139532,19,game,,,,
 FUN_004c8340,004c8340,139536-139559,23,game,,,,
 FUN_004c83a0,004c83a0,139563-139574,11,game,,,,
@@ -3232,10 +3232,10 @@ FUN_004cbca0,004cbca0,142221-142250,29,game,,,,
 FUN_004cbdd0,004cbdd0,142254-142387,133,game,,,,
 FUN_004cc1e0,004cc1e0,142391-142403,12,game,,,,
 FUN_004cc240,004cc240,142407-142415,8,game,,,,
-FUN_004cc260,004cc260,142419-142574,155,game,,,,
+FUN_004cc260,004cc260,142419-142574,155,game,,,,GSMBMenu::ShowTitle
 FUN_004cc630,004cc630,142578-142586,8,game,,,,
 FUN_004cc650,004cc650,142590-142619,29,game,,,,
-FUN_004cc780,004cc780,142623-142668,45,game,,,,
+FUN_004cc780,004cc780,142623-142668,45,game,,,,GSMBMenu::ShowMainMenu
 FUN_004cc8f0,004cc8f0,142672-142682,10,game,,,,
 FUN_004cc940,004cc940,142686-142702,16,game,,,,
 FUN_004cc9c0,004cc9c0,142708-142789,81,game,,,,
@@ -3264,7 +3264,7 @@ FUN_004cd900,004cd900,143522-143639,117,game,,,,
 FUN_004cdba0,004cdba0,143643-143670,27,game,,,,
 FUN_004cdc30,004cdc30,143674-143683,9,game,,,,
 FUN_004cdc60,004cdc60,143687-143719,32,game,,,,
-FUN_004cdd00,004cdd00,143725-143925,200,game,,,,
+FUN_004cdd00,004cdd00,143725-143925,200,game,,,,GSMBMenu::Update
 FUN_004ce310,004ce310,143929-143953,24,game,,,,
 FUN_004ce420,004ce420,143957-143962,5,game,,,,
 FUN_004ce440,004ce440,143966-143971,5,game,,,,
@@ -3328,8 +3328,8 @@ FUN_004d0320,004d0320,145735-145744,9,game,SuperMeatBoy\Src\SMBPopupMenu.cpp,bet
 FUN_004d0340,004d0340,145748-145757,9,game,SuperMeatBoy\Src\SMBPopupMenu.cpp,between,,
 FUN_004d0360,004d0360,145761-145770,9,game,SuperMeatBoy\Src\SMBPopupMenu.cpp,between,,
 FUN_004d0390,004d0390,145774-145783,9,game,SuperMeatBoy\Src\SMBPopupMenu.cpp,between,,
-FUN_004d03b0,004d03b0,145787-145871,84,game,SuperMeatBoy\Src\SMBPopupMenu.cpp,file,,
-FUN_004d05b0,004d05b0,145875-145917,42,game,SuperMeatBoy\Src\SMBPopupMenu.cpp,file,,
+FUN_004d03b0,004d03b0,145787-145871,84,game,SuperMeatBoy\Src\SMBPopupMenu.cpp,file,,Upsell_Load
+FUN_004d05b0,004d05b0,145875-145917,42,game,SuperMeatBoy\Src\SMBPopupMenu.cpp,file,,TitlePopup_AddRef
 FUN_004d0680,004d0680,145921-145936,15,game,,,,
 FUN_004d06d0,004d06d0,145940-145985,45,game,,,,
 FUN_004d0850,004d0850,145989-146047,58,game,,,,
@@ -3465,7 +3465,7 @@ FUN_004d4220,004d4220,149502-149523,21,game,,,,
 FUN_004d42e0,004d42e0,149527-149587,60,game,,,,
 FUN_004d4440,004d4440,149591-149612,21,game,,,,
 thunk_FUN_004d13b0,004d13b0,149616-149620,4,game,,,,
-FUN_004d4530,004d4530,149624-149692,68,game,SuperMeatBoy\Src\SMBInstructions.cpp,file,,
+FUN_004d4530,004d4530,149624-149692,68,game,SuperMeatBoy\Src\SMBInstructions.cpp,file,,SMBInstructions::SMBInstructions
 FUN_004d4680,004d4680,149696-149712,16,game,,,,
 FUN_004d46b0,004d46b0,149716-149740,24,game,,,,
 FUN_004d4720,004d4720,149744-149749,5,game,,,,
@@ -4468,12 +4468,12 @@ FUN_004f66d0,004f66d0,177404-177410,6,game,,,,
 FUN_004f6700,004f6700,177414-177431,17,game,,,,
 FUN_004f6790,004f6790,177435-177446,11,game,,,,FontEmitter::SetHeight
 FUN_004f67d0,004f67d0,177450-177478,28,game,,,,FontEmitter::SetText
-FUN_004f6850,004f6850,177482-177507,25,game,Src\Input.cpp,callers,,
+FUN_004f6850,004f6850,177482-177507,25,game,Src\Input.cpp,callers,,Keyboard::Keyboard
 FUN_004f6910,004f6910,177511-177525,14,game,,,,
 FUN_004f6970,004f6970,177529-177547,18,game,,,,
 FUN_004f69f0,004f69f0,177551-177566,15,game,,,,
 FUN_004f6a50,004f6a50,177570-177575,5,game,,,,
-FUN_004f6a60,004f6a60,177579-177588,9,game,Src\Keyboard.cpp,file,,
+FUN_004f6a60,004f6a60,177579-177588,9,game,Src\Keyboard.cpp,file,,Keyboard::SetCallback
 FUN_004f6aa0,004f6aa0,177592-177607,15,game,,,,
 FUN_004f6b10,004f6b10,177611-177620,9,game,,,,
 FUN_004f6b40,004f6b40,177624-177665,41,game,,,,Keyboard_KeyFromName
@@ -4615,7 +4615,7 @@ FUN_004feea0,004feea0,183785-183806,21,game,Src\Animation.cpp,between,,
 FUN_004fef60,004fef60,183810-183838,28,game,Src\Animation.cpp,between,,
 FUN_004feff0,004feff0,183842-183870,28,game,Src\Animation.cpp,between,,
 FUN_004ff080,004ff080,183874-183902,28,game,Src\Animation.cpp,between,,
-FUN_004ff110,004ff110,183906-184023,117,game,Src\Animation.cpp,between,,
+FUN_004ff110,004ff110,183906-184023,117,game,Src\Animation.cpp,between,,FlashLibrary::~FlashLibrary
 FUN_004ff440,004ff440,184027-184049,22,game,Src\Animation.cpp,between,FlashEditableTextField FlashLibraryEntry FlashMovieClip,
 FUN_004ff4e0,004ff4e0,184053-184058,5,game,Src\Animation.cpp,between,FlashLibraryEntry,
 FUN_004ff4f0,004ff4f0,184062-184082,20,game,Src\Animation.cpp,between,FlashLibraryInstance RenderLayerObject,
@@ -4655,14 +4655,14 @@ FUN_00500940,00500940,185205-185220,15,game,Src\Animation.cpp,between,,
 FUN_00500990,00500990,185224-185238,14,game,Src\Animation.cpp,between,,FlashLibrary::ReleaseTextures
 FUN_005009d0,005009d0,185242-185247,5,game,Src\Animation.cpp,between,,
 FUN_005009e0,005009e0,185251-185256,5,game,Src\Animation.cpp,between,,
-FUN_005009f0,005009f0,185260-185318,58,game,Src\Animation.cpp,between,,
+FUN_005009f0,005009f0,185260-185318,58,game,Src\Animation.cpp,between,,FlashMovieClip::FindElement
 FUN_00500ab0,00500ab0,185322-185340,18,game,Src\Animation.cpp,between,,
 FUN_00500b00,00500b00,185344-185663,319,game,Src\Animation.cpp,file,,
 FUN_005010e0,005010e0,185667-185672,5,game,Src\Animation.cpp,between,,
 FUN_00501100,00501100,185676-185686,10,game,Src\Animation.cpp,between,,
 FUN_00501130,00501130,185690-185698,8,game,Src\Animation.cpp,between,,
 FUN_00501160,00501160,185702-185749,47,game,Src\Animation.cpp,between,,
-FUN_00501280,00501280,185753-185795,42,game,Src\Animation.cpp,between,,
+FUN_00501280,00501280,185753-185795,42,game,Src\Animation.cpp,between,,FlashLibrary::FindClipIndex
 FUN_005012e0,005012e0,185799-185807,8,game,Src\Animation.cpp,file,,
 FUN_00501320,00501320,185811-185846,35,game,Src\Animation.cpp,file,,FlashLibrary::FindMarkerSymbol
 FUN_005013e0,005013e0,185850-185857,7,game,Src\Animation.cpp,between,,
@@ -4670,14 +4670,14 @@ FUN_005013f0,005013f0,185861-185896,35,game,Src\Animation.cpp,between,,
 FUN_005014b0,005014b0,185900-185949,49,game,Src\Animation.cpp,file,,
 FUN_00501600,00501600,185953-185987,34,game,Src\Animation.cpp,between,,FlashMovieClip::FindKey
 FUN_005016b0,005016b0,185991-186005,14,game,Src\Animation.cpp,file,,FlashLibrary::Entry
-FUN_00501760,00501760,186009-186036,27,game,Src\Animation.cpp,file,,
+FUN_00501760,00501760,186009-186036,27,game,Src\Animation.cpp,file,,FlashLibrary::CreateInstance
 FUN_00501800,00501800,186040-186142,102,game,Src\Animation.cpp,file,FlashLibraryInstance RenderLayerObject,FlashLibrary::FindMovieClip
 FUN_00501a50,00501a50,186146-186150,4,game,Src\Animation.cpp,between,,
 FUN_00501a60,00501a60,186156-186311,155,game,Src\Animation.cpp,between,,FlashLibrary::FindTextField
 FUN_00501c90,00501c90,186315-186337,22,game,Src\Animation.cpp,between,,
 FUN_00501d20,00501d20,186341-186345,4,game,Src\Animation.cpp,between,,
 FUN_00501d30,00501d30,186349-186364,15,game,Src\Animation.cpp,between,,
-FUN_00501da0,00501da0,186368-186383,15,game,Src\Animation.cpp,between,,
+FUN_00501da0,00501da0,186368-186383,15,game,Src\Animation.cpp,between,,FlashLibraryInstance::SetFrame
 FUN_00501e10,00501e10,186387-186418,31,game,Src\Animation.cpp,between,,
 FUN_00501ed0,00501ed0,186422-186453,31,game,Src\Animation.cpp,between,,
 FUN_00501f90,00501f90,186457-186488,31,game,Src\Animation.cpp,between,,
@@ -4689,7 +4689,7 @@ FUN_005024f0,005024f0,186688-186693,5,game,Src\Animation.cpp,between,,
 FUN_00502520,00502520,186698-186756,58,game,Src\Animation.cpp,between,,
 FUN_00502700,00502700,186760-186764,4,game,Src\Animation.cpp,between,,
 FUN_00502710,00502710,186769-186839,70,game,Src\Animation.cpp,between,,
-FUN_005028e0,005028e0,186843-186878,35,game,Src\Animation.cpp,file,,
+FUN_005028e0,005028e0,186843-186878,35,game,Src\Animation.cpp,file,,FlashLibraryInstance::IsPlaying
 FUN_00502980,00502980,186882-186900,18,game,,,,
 FUN_005029f0,005029f0,186904-186922,18,game,,,,
 FUN_00502a60,00502a60,186926-186944,18,game,,,,
@@ -4709,7 +4709,7 @@ FUN_00503480,00503480,187424-187431,7,game,,,,FlashMovieClip::Draw
 FUN_005034c0,005034c0,187435-187473,38,game,,,,FlashSymbol::Draw
 FUN_005035e0,005035e0,187480-187526,46,game,,,,FlashTextField::Draw
 FUN_005036b0,005036b0,187531-187604,73,game,,,,FlashMovieClip::DrawTimeline
-FUN_00503900,00503900,187608-187617,9,game,,,,
+FUN_00503900,00503900,187608-187617,9,game,,,,FlashLibraryInstance::Restart
 FUN_00503940,00503940,187621-187645,24,game,,,,
 FUN_005039b0,005039b0,187649-187673,24,game,,,,
 FUN_00503a20,00503a20,187677-187701,24,game,,,,
@@ -4717,9 +4717,9 @@ FUN_00503a90,00503a90,187705-187730,25,game,,,,AspectScale
 FUN_00503b50,00503b50,187734-187750,16,game,,,,FlashLibrary::BindBitmap
 FUN_00503bb0,00503bb0,187754-187765,11,game,,,,
 FUN_00503c00,00503c00,187769-187779,10,game,,,,
-FUN_00503c40,00503c40,187783-187794,11,game,,,,
-FUN_00503c90,00503c90,187798-187808,10,game,,,,SetTextFieldString
-FUN_00503cd0,00503cd0,187812-187823,11,game,,,,
+FUN_00503c40,00503c40,187783-187794,11,game,,,,FlashTextField::SetTextA
+FUN_00503c90,00503c90,187798-187808,10,game,,,,FlashTextField::SetText
+FUN_00503cd0,00503cd0,187812-187823,11,game,,,,FlashLibrary::SetText
 FUN_00503d10,00503d10,187828-187994,166,game,,,,FlashLibraryInstance::DrawElement
 FUN_005040f0,005040f0,187998-188103,105,game,SuperMeatBoy\Src\main.cpp,callers,,
 FUN_005043d0,005043d0,188107-188112,5,game,,,,
@@ -4783,7 +4783,7 @@ FUN_00506290,00506290,189608-189674,66,game,,,,
 FUN_00506420,00506420,189678-189684,6,game,Src\GraphicsSettings.cpp,callers,,
 FUN_00506480,00506480,189688-189694,6,game,,,,
 FUN_005064a0,005064a0,189698-189719,21,game,,,,
-FUN_00506540,00506540,189723-189765,42,game,Src\Input.cpp,file,,
+FUN_00506540,00506540,189723-189765,42,game,Src\Input.cpp,file,,Input_Init
 FUN_00506640,00506640,189769-189797,28,game,,,,
 FUN_005066d0,005066d0,189801-189843,42,game,,,,
 FUN_005067b0,005067b0,189847-189857,10,game,,,,
@@ -4795,7 +4795,7 @@ FUN_00506970,00506970,189958-189980,22,game,,,,
 FUN_005069f0,005069f0,189984-189989,5,game,,,,
 FUN_00506a00,00506a00,189993-190008,15,game,,,,
 FUN_00506a50,00506a50,190012-190030,18,game,,,,
-FUN_00506aa0,00506aa0,190034-190055,21,game,,,,
+FUN_00506aa0,00506aa0,190034-190055,21,game,,,,StepKey
 FUN_00506b00,00506b00,190059-190089,30,game,,,,
 FUN_00506b80,00506b80,190093-190111,18,game,,,,
 FUN_00506bb0,00506bb0,190115-190146,31,game,,,,
@@ -5610,10 +5610,10 @@ FUN_0052e6a0,0052e6a0,219938-220012,74,game,,,,
 FUN_0052e810,0052e810,220016-220022,6,game,,,,
 FUN_0052e840,0052e840,220026-220167,141,game,,,,
 FUN_0052eb70,0052eb70,220171-220239,68,game,,,,
-FUN_0052ecc0,0052ecc0,220245-220345,100,game,,,,
+FUN_0052ecc0,0052ecc0,220245-220345,100,game,,,,PollKeyboard
 FUN_0052ef50,0052ef50,220351-220443,92,game,,,,
 FUN_0052f220,0052f220,220447-220452,5,game,,,,
-FUN_0052f230,0052f230,220456-220503,47,game,Src\DIDevices.cpp,file,,
+FUN_0052f230,0052f230,220456-220503,47,game,Src\DIDevices.cpp,file,,Input_Init (DirectInput)
 FUN_0052f380,0052f380,220507-220538,31,game,,,,
 FUN_0052f400,0052f400,220542-220561,19,game,,,,
 FUN_0052f460,0052f460,220565-220571,6,game,Src\Input.cpp,callers,,

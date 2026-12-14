@@ -1,5 +1,6 @@
 // Src\Engine.cpp: engine start-up, main loop and shutdown.
 #include "Engine.h"
+#include "Input.h"
 #include "Audio.h"
 #include "FontEmitter.h"
 #include "RenderLayer.h"
@@ -284,9 +285,9 @@ Engine::Engine(const EngineParams& params)
     }
 
     // 0x00505330: creates the UI render layer and loads the font.
-    // 0x00520f90, 0x00506540 (input, 0x38 bytes) and 0x0051a9c0
-    // (0x34 bytes): TODO.
+    // 0x00520f90 and 0x0051a9c0 (0x34 bytes): TODO.
     SMB_1::UIBase_Init();
+    Input_Init();   // 0x00506540 (the input module, 0x38 bytes)
     Log::Unindent(g_engineLog);
     // 0x00512b90 (4 bytes), 0x004f2af0, 0x004f2320, 0x00458ea0, 0x00505040: TODO
     g_startTime = timeGetTime();
@@ -421,7 +422,8 @@ void Engine::Update()
         m_stepSeconds = (double)g_sinceLastStep / 1000000.0;
     }
     g_sinceLastStep = 0;
-    // TODO: pads (0x005069f0 / 0x00507000), 0x004fca80, 0x005040f0, sound
+    Input_Update();   // 0x00507000
+    // TODO: pad reconnects (0x005069f0), 0x004fca80, 0x005040f0, sound
     // (0x0051b510), 0x00454d70, then the game's update (vtable slot 1)
     // and the UI (0x00505420).
     if (m_game)

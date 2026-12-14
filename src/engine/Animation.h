@@ -233,6 +233,10 @@ public:
     const char* Name(int i) const     { return m_namePtrs[i]; }
     TextureAtlas* Atlas() const       { return m_atlas; }
     float       Fps() const           { return m_fps; }
+
+    // +0x70: 1 keeps the library's clips (and their sounds) playing while
+    // the game is paused.
+    uint8_t     m_ignorePause = 0;
     int         LoaderGroup() const   { return m_loaderGroup; }
 
     // 0x00503b50: binds bitmap `bitmap` of the atlas with linear filtering.

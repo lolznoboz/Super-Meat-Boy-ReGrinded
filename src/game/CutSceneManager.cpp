@@ -1,5 +1,7 @@
 // SuperMeatBoy\Src\SMBCutSceneManager.cpp
 #include "CutSceneManager.h"
+#include "SuperMeatBoy.h"
+#include "engine/Log.h"
 #include "engine/Animation.h"
 #include "engine/Camera.h"
 #include "engine/Engine.h"
@@ -42,6 +44,61 @@ static void Set2DRenderStates()
     g_graphics->SetRenderState(RS_ALPHATESTENABLE, 0);
 }
 
+// 0x00463f40
+void GSMBCutSceneManager::Play(const CutSceneDesc& desc)
+{
+    Log_Printf(g_engineLog, "Starting Cut Scene");
+    m_desc = desc;
+    m_desc.width = 853.0f;
+    m_desc.height = 480.0f;
+    if (desc.clip == nullptr) {
+        if (desc.onFinished) {
+            m_cutScenePlaying = 0;
+            desc.onFinished(desc.arg, 0, 0);
+        }
+    } else {
+        m_cutScenePlaying = 1;
+        desc.clip->Restart();
+        if (desc.loadingText == 1) {
+            if (m_loadingText)
+                m_loadingText->SetText(LocalizedText_Get(0x11));
+            // TODO: 0x004f85f0 starts a thread that keeps drawing the
+            // cutscene (0x00464750) while the game loads.
+        }
+        SetGameLayersVisible(m_desc.showLayers == 1);
+    }
+    m_framesShown = 0;
+    Log_Printf(g_engineLog, "Finished Starting Cut Scene");
+}
+
+// 0x00463cb0 (0x00464780 is the same, called from the game's update)
+int GSMBCutSceneManager::Update()
+{
+    if (m_cutScenePlaying != 1)
+        return 0;
+    bool playing = m_desc.clip->IsPlaying();
+    int skipped = 0;
+    if (m_desc.skipPressed && m_desc.skipPressed(m_desc.skipArg) == 1 && m_framesShown > 1)
+        skipped = 1;
+    if (playing && !skipped)
+        return 0;
+    Log_Printf(g_engineLog, "CutScene Finished");
+    m_cutScenePlaying = 0;
+    SetGameLayersVisible(true);
+    if (m_desc.onFinished)
+        m_desc.onFinished(m_desc.arg, skipped, 0);
+    return 1;
+}
+
+// 0x00463c70
+void GSMBCutSceneManager::Stop()
+{
+    SetGameLayersVisible(true);
+    m_cutScenePlaying = 0;
+    if (m_desc.onFinished)
+        m_desc.onFinished(m_desc.arg, 1, 1);
+}
+
 // 0x00464070
 void GSMBCutSceneManager::Render()
 {
@@ -49,8 +106,39 @@ void GSMBCutSceneManager::Render()
     g_graphics->ClearPixelStages();
     Set2DRenderStates();
     if (m_cutScenePlaying == 1) {
-        // TODO: the cutscene (+0x390 instance, +0x3c0 overlay) on a camera
-        // sized by +0x384 / +0x388, clearing the letterbox first.
+        if (m_desc.clearScreen == 1) {
+            // TODO: clears both render targets to DAT_007099a4 (black)
+            // through 0x004f2300 before drawing.
+        }
+        // The camera fits the 853 x 480 art to the screen's aspect.
+        float extra = g_aspectExtra;
+        g_aspectExtra = 0.0f;
+        float left, right, bottom, top;
+        if (g_aspectMode == 2) {
+            left = (m_desc.width * -0.5f) / (extra + 1.0f);
+            right = (m_desc.width * 0.5f) / (extra + 1.0f);
+            bottom = m_desc.height * -0.5f;
+            top = m_desc.height * 0.5f;
+        } else if (g_aspectMode == 1) {
+            left = m_desc.width * -0.5f;
+            right = m_desc.width * 0.5f;
+            bottom = (m_desc.height * -0.5f) / (extra + 1.0f);
+            top = (m_desc.height * 0.5f) / (extra + 1.0f);
+        } else {
+            left = m_desc.width * -0.5f;
+            right = m_desc.width * 0.5f;
+            bottom = m_desc.height * -0.5f;
+            top = m_desc.height * 0.5f;
+        }
+        Camera& camera = GameCamera();
+        camera.SetOrtho(top, bottom, left, right, -1.0f, 1.0f);
+        camera.Apply(2);
+        g_graphics->EditMatrix(0).SetIdentity();
+        // The original points the sound position (DAT_0070c040) at
+        // DAT_006f6360 while drawing.
+        m_desc.clip->Render();
+        ++m_framesShown;
+        g_aspectExtra = extra;
     }
     // The original brackets this with 0x004fb230 / 0x004fb240 on
     // DAT_0070bf94 and points the sound position (DAT_0070c040) at

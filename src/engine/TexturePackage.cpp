@@ -44,12 +44,15 @@ TexturePackage::TexturePackage(const char* path)
     Log_Printf(g_engineLog, "Finished Creating Texture Package: %s", path);
 }
 
-// 0x0051b9e0
+// 0x0051b9e0 (the export stops at the first free, which it takes for a
+// function that does not return; the disassembly has the second free and
+// the closing log line)
 TexturePackage::~TexturePackage()
 {
     Log_Printf(g_engineLog, "Deleting texture package");
     free(m_entries);
     free(m_data);
+    Log_Printf(g_engineLog, "Finished deleting Texture Package");
 }
 
 // 0x0051ba20

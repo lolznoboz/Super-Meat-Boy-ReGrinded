@@ -44,6 +44,11 @@ add_executable(SuperMeatBoy WIN32
     src/game/main.cpp
     src/game/SuperMeatBoy.cpp
     src/game/MeatBoyCharactor.cpp
+    src/game/MeatHUD.cpp
+    src/game/SMBMenu.cpp
+    src/game/SMBEditor.cpp
+    src/game/SMBInstructions.cpp
+    src/game/SMBPortal.cpp
     src/game/CutSceneManager.cpp
     src/engine/Animation.cpp
     src/engine/Audio.cpp
@@ -54,6 +59,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/FontEmitter.cpp
     src/engine/Graphics.cpp
     src/engine/Keyboard.cpp
+    src/engine/Input.cpp
     src/engine/Loader.cpp
     src/engine/PropertiesFile.cpp
     src/engine/RenderLayer.cpp
@@ -71,7 +77,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Win32/File.cpp
 )
 target_include_directories(SuperMeatBoy PRIVATE src)
-target_link_libraries(SuperMeatBoy winmm shell32 ole32)
+target_link_libraries(SuperMeatBoy winmm shell32 ole32 dinput8 dxguid)
 
 # Audio: XAudio2 2.9 from Microsoft's XAudio2Redist NuGet package, which
 # ships xaudio2_9redist.dll next to the exe and runs on Windows 7 SP1 and
