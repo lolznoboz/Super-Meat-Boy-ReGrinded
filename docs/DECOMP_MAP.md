@@ -164,6 +164,52 @@ Texture Package" / "Deleting texture package" lines fall in the engine log
 changes from run to run (in the original log the loading.tp job finishes
 some 1,800 lines later).
 
+## Audio and characters
+
+Audio (`src/engine/Audio.*`, `WaveFile.*`) uses XAudio2 2.9
+(`XAudio2Create`, part of Windows 10+) where the original creates
+XAudio2 2.7 through COM (`0x005305e0`). Every sound is a RIFF .wav of
+MS-ADPCM data; the cue rebuilds an ADPCMWAVEFORMAT with the standard
+coefficient table (the original writes its last pair one field early).
+Playback, voices and the music refill thread are TODO.
+
+| Address | Function | Notes |
+|---|---|---|
+| `0x004f9c80` | `Audio::Audio` | device + mastering voice, `DAT_0070bf94` |
+| `0x004fab20` | `AudioCue::Create` | "Creating Audio Cue from %s", shared by path |
+| `0x004fb250` / `0x004fa730` | find / add loaded sound | 0x88-byte records under a lock |
+| `0x005301b0` | `XAudioCue::XAudioCue` | XAUDIO2_BUFFER, loop region for flag 4 |
+| `0x00507880` | `WaveFile::WaveFile` | "newost/" soundtrack first unless an old save exists; RIFF / OggS; streaming = 3 x 0x19000 |
+| `0x00508310` | `WaveFile::FindChunk` | scans every 2 bytes |
+| `0x00508150` / `0x00508210` | `CopyData` / `NextStreamBuffer` | |
+| `0x00454140` / `0x00454120` / `0x00454460` | `File::Seek` / `Tell` / `Write` | |
+
+Characters (`src/game/MeatBoyCharactor.*`): `GSuperMeatBoy::Init` loads
+all 31 character slots for both players (`0x004e9b00`). Each character
+type is a subclass that passes its .am library to `0x004dee80`; the
+library is cached by the FNV-1a hash of its path, so the second load of
+a type only finds clips. The props file is `CharProps/<name>.props`
+(version, 11 floats, then 16/22/24 vec2 and 8/9 vec3 by version, then up
+to 5 floats); a missing one is copied from meatboyanim.props.
+`Initialize` (`0x004e15d0`) makes 40 clones (`0x004e0e30` / `0x004e9460`
+/ `0x004e0c20`); 12 classes find extra clips first. `0x004ea1b0`
+unindents the log with no matching indent, so the indent level drops by
+one per character in the original log too.
+
+| Address | Function |
+|---|---|
+| `0x004dee80` | `MeatBoyCharactor::MeatBoyCharactor` (loading part) |
+| `0x004e1030` | `MeatBoyCharactor::LoadClips` (24 states + `_alt<n>`, 9 effects) |
+| `0x004e15d0` | `MeatBoyCharactor::Initialize` |
+| `0x004e0e30` | `MeatBoyCharactor::CreateClones` |
+| `0x004e0c20` | clone constructor |
+| `0x004ea1b0` | `CreateCharacter` (type switch, class names in the header) |
+| `0x004e9460` | `CloneCharacter` |
+| `0x004e9b00` | `LoadCharacterSlot` |
+
+Still TODO for characters: the SceneObject2D base, collision shapes
+(`0x00517c80`), input callbacks (`0x004e28e0`), movement and drawing.
+
 ## Next targets
 
 1. ~~Boot path~~ (done, see above).
@@ -172,9 +218,11 @@ some 1,800 lines later).
    buttonmap.cfg, render layers, the loader, texture packages and .am
    loading are done. The render loop, text layout and drawing, and
    animation playback and drawing are done (the loading screen draws).
-   Next: characters (`0x004dee80`, "Loading Character"), audio cues
-   (`0x004fab20`) and the title screen. Engine input object
-   (`0x00506540`) is still TODO.
+   Audio cue loading and character loading are done (the log matches the
+   original through the 62 characters). Next: the rest of
+   `GSuperMeatBoy::Init` (`0x0046c110`, the game render layers,
+   `0x00462360`) and the title screen. Engine input object
+   (`0x00506540`) and audio playback are still TODO.
 3. Level load (`LevelBase.cpp`, `SMBPalette.cpp`) and `MeatBoyCharactor.cpp`
    / `DefaultMeatBoy.cpp` physics.
 

@@ -1,6 +1,7 @@
 // SuperMeatBoy\Src\SuperMeatBoy.cpp
 #include "SuperMeatBoy.h"
 #include "CutSceneManager.h"
+#include "MeatBoyCharactor.h"
 #include "engine/Graphics.h"
 #include "engine/Keyboard.h"
 #include "engine/Log.h"
@@ -148,10 +149,18 @@ void GSuperMeatBoy::Init()
 
     g_cutSceneManager = new GSMBCutSceneManager(1);
 
-    // TODO: the rest of 0x00467060: key callbacks, 0x004babd0 (0x190),
-    // 0x004e8e10, the 31 character slots (0x004e9b00), 0x0046c110, the
-    // game render layers (RenderSetup, Light, Boss, Animal, Resolution,
-    // Last), 0x00462360 and the first game state.
+    // TODO: key callbacks (0x004f6a60 x3), 0x004babd0 (0x190 bytes,
+    // DAT_0070a230) and the character list (0x004e8e10, DAT_0070b298).
+
+    // Every character, for both players.
+    for (int type = 0; type < NUM_CHARACTER_SLOTS; ++type) {
+        LoadCharacterSlot(type, 0, 1);
+        LoadCharacterSlot(type, 1, 1);
+    }
+
+    // TODO: the rest of 0x00467060: 0x0046c110 (0x220 bytes), the first
+    // player's character, the game render layers (RenderSetup, Light,
+    // Boss, Animal, Resolution, Last), 0x00462360 and the first game state.
 }
 
 } // namespace SMB_1

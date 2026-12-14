@@ -120,6 +120,33 @@ uint32_t File::Read(void* dst, uint32_t size)
     return n;
 }
 
+// 0x00454460
+void File::Write(const void* src, uint32_t size)
+{
+    if (src) {
+        DWORD written = 0;
+        WriteFile(m_handle, src, size, &written, nullptr);
+    }
+}
+
+// 0x00454140
+void File::Seek(uint32_t pos)
+{
+    if ((m_flags & (FILE_MEMORY | FILE_PRELOADED | FILE_IN_PACKAGE)) == 0) {
+        SetFilePointer(m_handle, (LONG)pos, nullptr, FILE_BEGIN);
+        return;
+    }
+    m_pos = pos;
+}
+
+// 0x00454120
+uint32_t File::Tell() const
+{
+    if ((m_flags & (FILE_MEMORY | FILE_PRELOADED | FILE_IN_PACKAGE)) == 0)
+        return SetFilePointer(m_handle, 0, nullptr, FILE_CURRENT);
+    return m_pos;
+}
+
 // 0x004544e0
 bool File::Exists(const char* path, int /*noPackage*/)
 {

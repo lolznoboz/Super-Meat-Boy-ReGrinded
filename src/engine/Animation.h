@@ -18,6 +18,8 @@
 
 namespace SMB_1 {
 
+class AudioCue;
+class AudioCue;
 class FlashLibrary;
 class FontEmitter;
 class TextureAtlas;
@@ -237,7 +239,7 @@ private:
     float               m_fps = 0;               // +0x64
     int                 m_loaderGroup = 0;       // +0x68
     int                 m_unk6c = 0;             // +0x6c
-    std::vector<std::vector<std::string>> m_sounds;  // +0x74 one cue set per sound name (0x34 bytes each)
+    std::vector<std::vector<AudioCue*>> m_sounds;  // +0x74 one cue set per sound name (0x34 bytes each)
     int                 m_currentCueSet = -1;    // +0x7c
     int                 m_dotSymbol = -1;        // +0x84 marker clip "dot"
     int                 m_dot1Symbol = -1;       // +0x88 marker clip "dot1"

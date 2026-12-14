@@ -9,7 +9,7 @@ Attribution evidence: none 11140, between 726, callers 291, file 181, vtable 68.
 | SuperMeatBoy\\Src\\main.cpp | 00401420-00628980 | 40 | 1961 | 8 |
 | SuperMeatBoy\\Src\\MeatHUD.cpp | 0044ade0-004f9910 | 43 | 1587 | 0 |
 | Src\\Win32\\TString.cpp | 0044b920-0044b920 | 1 | 7 | 0 |
-| Src\\Win32\\File.cpp | 0044db40-004596f0 | 56 | 2041 | 5 |
+| Src\\Win32\\File.cpp | 0044db40-004596f0 | 56 | 2041 | 6 |
 | Src\\Engine.cpp | 00453020-005d5e0c | 24 | 1820 | 11 |
 | Src\\D3DGraphics.cpp | 00455ef0-00628740 | 18 | 903 | 8 |
 | SuperMeatBoy\\Src\\SuperMeatBoy.cpp | 00455fe0-00512bd0 | 17 | 1062 | 4 |
@@ -31,11 +31,11 @@ Attribution evidence: none 11140, between 726, callers 291, file 181, vtable 68.
 | SuperMeatBoy\\Src\\SMBSettingsMenu.cpp | 004d27b0-004d2af0 | 11 | 206 | 0 |
 | SuperMeatBoy\\Src\\SMBInstructions.cpp | 004d4530-004d4530 | 1 | 68 | 0 |
 | SuperMeatBoy\\Src\\SMBAnimal.cpp | 004d4c40-004d89e0 | 53 | 2337 | 0 |
-| SuperMeatBoy\\Src\\DefaultMeatBoy.cpp | 004d8ee0-004dbce0 | 10 | 246 | 0 |
-| SuperMeatBoy\\Src\\SMBCharacters.cpp | 004da0a0-004ec2d0 | 59 | 1684 | 0 |
+| SuperMeatBoy\\Src\\DefaultMeatBoy.cpp | 004d8ee0-004dbce0 | 10 | 246 | 1 |
+| SuperMeatBoy\\Src\\SMBCharacters.cpp | 004da0a0-004ec2d0 | 59 | 1684 | 3 |
 | SuperMeatBoy\\Src\\FinalBoss.cpp | 004dc4a0-004ed6c0 | 18 | 464 | 0 |
 | SuperMeatBoy\\Src\\Jill.cpp | 004dd770-004dd960 | 4 | 132 | 0 |
-| SuperMeatBoy\\Src\\MeatBoyCharactor.cpp | 004dee80-004e1030 | 54 | 1701 | 0 |
+| SuperMeatBoy\\Src\\MeatBoyCharactor.cpp | 004dee80-004e1030 | 54 | 1701 | 4 |
 | SuperMeatBoy\\Src\\Naija.cpp | 004e6e00-004e7130 | 4 | 159 | 0 |
 | SuperMeatBoy\\Src\\Runman.cpp | 004e7c60-004e7eb0 | 4 | 134 | 0 |
 | SuperMeatBoy\\Src\\FactoryBoss.cpp | 004ec680-004ec850 | 2 | 103 | 0 |
@@ -50,15 +50,15 @@ Attribution evidence: none 11140, between 726, callers 291, file 181, vtable 68.
 | Src\\FontEmitter.cpp | 004f4a50-004f5120 | 5 | 375 | 4 |
 | Src\\Input.cpp | 004f6850-0052f480 | 5 | 106 | 0 |
 | Src\\Keyboard.cpp | 004f6a60-004f6a60 | 1 | 9 | 0 |
-| Src\\Audio.cpp | 004f9c80-005305e0 | 31 | 904 | 0 |
-| Src\\WaveFile.cpp | 004fad50-00530690 | 13 | 615 | 0 |
+| Src\\Audio.cpp | 004f9c80-005305e0 | 31 | 904 | 5 |
+| Src\\WaveFile.cpp | 004fad50-00530690 | 13 | 615 | 5 |
 | Src\\Animation.cpp | 004fcf50-0051d880 | 88 | 3872 | 14 |
 | Src\\Joystick.cpp | 00504c80-00504cc0 | 2 | 18 | 0 |
 | Src\\UIBase.cpp | 00505130-00505330 | 2 | 98 | 2 |
 | Src\\UIForm.cpp | 005054e0-005061e0 | 18 | 577 | 0 |
 | Src\\GraphicsSettings.cpp | 00506420-005205e0 | 2 | 268 | 0 |
 | Src\\UILabel.cpp | 00507330-005074f0 | 5 | 110 | 0 |
-| Src\\XAudioWin.cpp | 00508290-00530ad0 | 11 | 558 | 0 |
+| Src\\XAudioWin.cpp | 00508290-00530ad0 | 11 | 558 | 1 |
 | Src\\Loader.cpp | 00510940-00510940 | 1 | 57 | 1 |
 | Src\\PropertiesFile.cpp | 00511620-00511620 | 1 | 110 | 1 |
 | Src\\VertexBuffer.cpp | 00515bf0-00515d70 | 4 | 98 | 1 |
@@ -78,4 +78,4 @@ Attribution evidence: none 11140, between 726, callers 291, file 181, vtable 68.
 | Src\\D3DVertexDeclaration.cpp | 00629330-006294d0 | 4 | 87 | 1 |
 | Src\\D3DVertexShader.cpp | 00629830-00629830 | 1 | 9 | 0 |
 | Src\\D3DPixelShader.cpp | 00629b80-00629b80 | 1 | 9 | 0 |
-| (unassigned) |  | 11140 | 328484 | 100 |
+| (unassigned) |  | 11140 | 328484 | 103 |

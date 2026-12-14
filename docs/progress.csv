@@ -182,3 +182,27 @@ FUN_00464070,GSMBCutSceneManager::Render,src/game/CutSceneManager.cpp,partial
 FUN_00464580,GSMBCutSceneManager::DrawLoading,src/game/CutSceneManager.cpp,done
 FUN_00464730,GSMBCutSceneManager::ShowLoading,src/game/CutSceneManager.h,done
 FUN_00463c60,GSMBCutSceneManager::HideLoading,src/game/CutSceneManager.h,done
+FUN_004f9c80,Audio::Audio,src/engine/Audio.cpp,done
+FUN_005305e0,Audio::Audio (XAudio2 2.9 create),src/engine/Audio.cpp,partial
+FUN_004fab20,AudioCue::Create,src/engine/Audio.cpp,done
+FUN_004fb250,FindSound,src/engine/Audio.cpp,done
+FUN_004fa730,AddSound,src/engine/Audio.cpp,done
+FUN_005301b0,XAudioCue::XAudioCue,src/engine/Audio.cpp,done
+FUN_00507880,WaveFile::WaveFile,src/engine/WaveFile.cpp,partial
+FUN_00507f70,WaveFile::~WaveFile,src/engine/WaveFile.cpp,partial
+FUN_00508150,WaveFile::CopyData,src/engine/WaveFile.cpp,done
+FUN_00508210,WaveFile::NextStreamBuffer,src/engine/WaveFile.cpp,done
+FUN_00508310,WaveFile::FindChunk,src/engine/WaveFile.cpp,done
+FUN_00454140,File::Seek,src/engine/Win32/File.cpp,done
+FUN_00454120,File::Tell,src/engine/Win32/File.cpp,done
+FUN_00454460,File::Write,src/engine/Win32/File.cpp,done
+FUN_00500260,FlashLibrary::LoadSound,src/engine/Animation.cpp,done
+FUN_004dee80,MeatBoyCharactor::MeatBoyCharactor,src/game/MeatBoyCharactor.cpp,partial
+FUN_004e1030,MeatBoyCharactor::LoadClips,src/game/MeatBoyCharactor.cpp,done
+FUN_004e15d0,MeatBoyCharactor::Initialize,src/game/MeatBoyCharactor.cpp,done
+FUN_004e0e30,MeatBoyCharactor::CreateClones,src/game/MeatBoyCharactor.cpp,done
+FUN_004e0c20,MeatBoyCharactor::MeatBoyCharactor (clone),src/game/MeatBoyCharactor.cpp,partial
+FUN_004ea1b0,CreateCharacter,src/game/MeatBoyCharactor.cpp,done
+FUN_004e9460,CloneCharacter,src/game/MeatBoyCharactor.cpp,done
+FUN_004e9b00,LoadCharacterSlot,src/game/MeatBoyCharactor.cpp,partial
+FUN_004db560,DefaultMeatBoy ctor (library path),src/game/MeatBoyCharactor.cpp,partial

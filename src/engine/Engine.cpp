@@ -1,5 +1,6 @@
 // Src\Engine.cpp: engine start-up, main loop and shutdown.
 #include "Engine.h"
+#include "Audio.h"
 #include "FontEmitter.h"
 #include "RenderLayer.h"
 #include "D3DGraphics.h"
@@ -555,7 +556,11 @@ void Engine::DestroyGraphics()
 
 // --- not reconstructed yet -------------------------------------------------
 
-void Engine::CreateAudio() {}
+// 0x004f9c80 (new, 0x80 bytes)
+void Engine::CreateAudio()
+{
+    new SMB_1::Audio;
+}
 void Engine::InitSteam() {}
 
 // 0x00452f00: rand() scaled into [lo, hi].

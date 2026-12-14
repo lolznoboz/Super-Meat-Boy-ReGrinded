@@ -1,0 +1,89 @@
+// Sound files (Src\WaveFile.cpp). SMB_1::WaveFile, 0x70 bytes.
+//
+// The game's sounds are .wav files (in gameaudio.dat) holding MS-ADPCM
+// data. Short sounds are read whole; music (AUDIOCUE_MUSIC) streams
+// through three 100 KB buffers.
+#pragma once
+
+#include <stdint.h>
+
+class File;
+
+namespace SMB_1 {
+
+// AudioCueDesc::flags
+enum AudioCueFlags : uint32_t
+{
+    AUDIOCUE_MUSIC      = 0x01,   // streamed
+    AUDIOCUE_SFX        = 0x02,
+    AUDIOCUE_LOOP       = 0x04,   // loop region from loopStart / loopLength
+    AUDIOCUE_HEADERONLY = 0x08,   // read the format and data size only
+    AUDIOCUE_KEEPFILE   = 0x10,   // keep the file open after loading
+};
+
+// What a cue is created from (0x10 bytes, on the caller's stack).
+struct AudioCueDesc
+{
+    uint32_t    flags = 0;        // AudioCueFlags
+    const char* path = nullptr;
+    uint32_t    loopStart = 0;    // samples
+    uint32_t    loopLength = 0;   // samples; 0 = to the end
+};
+
+// The fmt chunk fields (copied out by 0x00508290).
+#pragma pack(push, 2)
+struct WaveFormat
+{
+    uint16_t formatTag;        // +0x0c
+    uint16_t channels;         // +0x0e
+    uint32_t samplesPerSec;    // +0x10
+    uint32_t avgBytesPerSec;   // +0x14
+    uint16_t blockAlign;       // +0x18
+    uint16_t bitsPerSample;    // +0x1a
+    uint16_t extraSize;        // +0x1c
+};
+#pragma pack(pop)
+
+class WaveFile
+{
+public:
+    enum Type { TYPE_WAV = 0, TYPE_OGG = 1, TYPE_OTHER = 2 };
+    enum { STREAM_BUFFER = 0x19000, NUM_STREAM_BUFFERS = 3 };
+
+    // 0x00507880: opens desc.path ("newost/" + path first when the player
+    // has no old savegame, then the other soundtrack), logs "File
+    // Recongnized as WAV", and reads the data, or the first three stream
+    // buffers for music.
+    explicit WaveFile(const AudioCueDesc& desc);
+    // 0x00507f70
+    ~WaveFile();
+
+    // 0x00508290
+    const WaveFormat& Format() const { return m_format; }
+    uint32_t DataSize() const { return m_dataSize; }
+
+    // 0x00508150: a malloc'd copy of the data (not for streaming files).
+    void CopyData(void** data, uint32_t* size) const;
+    // 0x00508210: the next stream buffer, cycling through the three.
+    void NextStreamBuffer(const void** data, uint32_t* size);
+
+private:
+    // 0x00508310: scans the file two bytes at a time for the chunk tag
+    // `tag` and reads the size that follows it.
+    bool FindChunk(uint32_t tag, uint32_t* size);
+
+    int        m_type = TYPE_WAV;     // +0x00
+    uint8_t*   m_data = nullptr;      // +0x04 sound data, or the stream buffers
+    uint32_t   m_dataSize = 0;        // +0x08
+    WaveFormat m_format = {};         // +0x0c
+    int        m_streaming = 0;       // +0x24
+    uint32_t   m_flags = 0;           // +0x28 AudioCueFlags
+    uint32_t   m_streamStart = 0;     // +0x2c file offset of the data
+    uint32_t   m_streamed = 0;        // +0x30 bytes read so far
+    int        m_nextBuffer = 0;      // +0x34
+    struct { uint8_t* data; uint32_t size; } m_buffers[NUM_STREAM_BUFFERS];   // +0x38
+    void*      m_streamThread = nullptr;  // +0x60 TODO: the refill thread (0x00508090)
+    File*      m_file = nullptr;      // +0x68
+};
+
+} // namespace SMB_1

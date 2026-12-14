@@ -1182,13 +1182,13 @@ FUN_00453e30,00453e30,59698-59736,38,game,,,,File::IsAudioPath
 FUN_00453e90,00453e90,59740-59829,89,game,,,,File::File
 FUN_004540a0,004540a0,59833-59852,19,game,,,,
 FUN_00454100,00454100,59856-59865,9,game,,,,
-FUN_00454120,00454120,59869-59879,10,game,,,,
-FUN_00454140,00454140,59883-59892,9,game,,,,
+FUN_00454120,00454120,59869-59879,10,game,,,,File::Tell
+FUN_00454140,00454140,59883-59892,9,game,,,,File::Seek
 FUN_00454170,00454170,59896-59925,29,game,,,,File::Read
 FUN_00454200,00454200,59929-59937,8,game,Src\Win32\File.cpp,file,,
 FUN_00454240,00454240,59941-59984,43,game,Src\Win32\File.cpp,file,,
 FUN_00454320,00454320,59990-60057,67,game,Src\Win32\File.cpp,between,,
-FUN_00454460,00454460,60061-60072,11,game,Src\Win32\File.cpp,between,,
+FUN_00454460,00454460,60061-60072,11,game,Src\Win32\File.cpp,between,,File::Write
 FUN_00454490,00454490,60076-60095,19,game,Src\Win32\File.cpp,between,,
 FUN_004544e0,004544e0,60099-60160,61,game,Src\Win32\File.cpp,between,,File::Exists
 FUN_004545c0,004545c0,60164-60180,16,game,Src\Win32\File.cpp,between,,
@@ -3606,7 +3606,7 @@ FUN_004db420,004db420,154645-154657,12,game,SuperMeatBoy\Src\SMBCharacters.cpp,c
 FUN_004db460,004db460,154661-154678,17,game,SuperMeatBoy\Src\SMBCharacters.cpp,callers,Brownie,
 FUN_004db4c0,004db4c0,154682-154694,12,game,SuperMeatBoy\Src\SMBCharacters.cpp,callers,Brownie,
 FUN_004db500,004db500,154698-154715,17,game,SuperMeatBoy\Src\DefaultMeatBoy.cpp,vtable,DefaultMeatBoy,
-FUN_004db560,004db560,154719-154751,32,game,SuperMeatBoy\Src\DefaultMeatBoy.cpp,file,DefaultMeatBoy,
+FUN_004db560,004db560,154719-154751,32,game,SuperMeatBoy\Src\DefaultMeatBoy.cpp,file,DefaultMeatBoy,DefaultMeatBoy ctor (library path)
 FUN_004db620,004db620,154755-154772,17,game,SuperMeatBoy\Src\SMBCharacters.cpp,callers,MeatBoy4Bit,
 FUN_004db680,004db680,154776-154788,12,game,SuperMeatBoy\Src\SMBCharacters.cpp,callers,MeatBoy4Bit,
 FUN_004db6c0,004db6c0,154792-154809,17,game,SuperMeatBoy\Src\SMBCharacters.cpp,callers,MeatBoy4Color,
@@ -3805,7 +3805,7 @@ FUN_004ded00,004ded00,158649-158654,5,game,,,,
 FUN_004ded10,004ded10,158658-158663,5,game,,,,
 FUN_004deda0,004deda0,158667-158677,10,game,,,,
 FUN_004dedd0,004dedd0,158681-158689,8,game,,,,
-FUN_004dee80,004dee80,158693-159121,428,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,file,MeatBoyCharactor SceneObject2D,
+FUN_004dee80,004dee80,158693-159121,428,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,file,MeatBoyCharactor SceneObject2D,MeatBoyCharactor::MeatBoyCharactor
 FUN_004dfad0,004dfad0,159125-159200,75,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,vtable,MeatBoyCharactor SceneObject2D,
 FUN_004dfd60,004dfd60,159204-159220,16,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,between,,
 FUN_004dfe60,004dfe60,159224-159241,17,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,between,,
@@ -3838,16 +3838,16 @@ FUN_004e0ba0,004e0ba0,159845-159850,5,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp
 FUN_004e0bc0,004e0bc0,159854-159859,5,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,between,,
 FUN_004e0be0,004e0be0,159863-159868,5,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,between,,
 FUN_004e0c00,004e0c00,159872-159877,5,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,between,,
-FUN_004e0c20,004e0c20,159881-159939,58,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,between,,
+FUN_004e0c20,004e0c20,159881-159939,58,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,between,,MeatBoyCharactor::MeatBoyCharactor (clone)
 FUN_004e0df0,004e0df0,159943-159957,14,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,between,,
-FUN_004e0e30,004e0e30,159961-159974,13,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,between,,
+FUN_004e0e30,004e0e30,159961-159974,13,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,between,,MeatBoyCharactor::CreateClones
 FUN_004e0e60,004e0e60,159978-159987,9,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,between,,
 FUN_004e0e90,004e0e90,159991-160000,9,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,between,,
 FUN_004e0ec0,004e0ec0,160004-160024,20,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,between,,
 FUN_004e0f50,004e0f50,160028-160032,4,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,between,,
 FUN_004e0f60,004e0f60,160036-160067,31,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,between,,
-FUN_004e1030,004e1030,160071-160348,277,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,file,,
-FUN_004e15d0,004e15d0,160352-160361,9,game,,,,
+FUN_004e1030,004e1030,160071-160348,277,game,SuperMeatBoy\Src\MeatBoyCharactor.cpp,file,,MeatBoyCharactor::LoadClips
+FUN_004e15d0,004e15d0,160352-160361,9,game,,,,MeatBoyCharactor::Initialize
 FUN_004e1620,004e1620,160367-160399,32,game,,,,
 FUN_004e16a0,004e16a0,160403-160427,24,game,,,,
 FUN_004e1720,004e1720,160431-160444,13,game,,,,
@@ -4120,8 +4120,8 @@ FUN_004e9300,004e9300,167090-167095,5,game,,,,
 FUN_004e9320,004e9320,167099-167104,5,game,,,,
 FUN_004e9340,004e9340,167109-167149,40,game,,,,
 FUN_004e9400,004e9400,167153-167174,21,game,,,,
-FUN_004e9460,004e9460,167178-167408,230,game,SuperMeatBoy\Src\SMBCharacters.cpp,file,,
-FUN_004e9b00,004e9b00,167412-167467,55,game,SuperMeatBoy\Src\SMBCharacters.cpp,between,,
+FUN_004e9460,004e9460,167178-167408,230,game,SuperMeatBoy\Src\SMBCharacters.cpp,file,,CloneCharacter
+FUN_004e9b00,004e9b00,167412-167467,55,game,SuperMeatBoy\Src\SMBCharacters.cpp,between,,LoadCharacterSlot
 FUN_004e9c60,004e9c60,167471-167486,15,game,SuperMeatBoy\Src\SMBCharacters.cpp,between,,
 FUN_004e9cb0,004e9cb0,167490-167497,7,game,SuperMeatBoy\Src\SMBCharacters.cpp,between,,
 FUN_004e9cd0,004e9cd0,167501-167527,26,game,SuperMeatBoy\Src\SMBCharacters.cpp,between,,
@@ -4134,7 +4134,7 @@ FUN_004ea010,004ea010,167689-167713,24,game,SuperMeatBoy\Src\SMBCharacters.cpp,b
 FUN_004ea080,004ea080,167717-167722,5,game,SuperMeatBoy\Src\SMBCharacters.cpp,between,,
 FUN_004ea0b0,004ea0b0,167726-167745,19,game,SuperMeatBoy\Src\SMBCharacters.cpp,between,,
 FUN_004ea0f0,004ea0f0,167749-167786,37,game,SuperMeatBoy\Src\SMBCharacters.cpp,between,,
-FUN_004ea1b0,004ea1b0,167790-168057,267,game,SuperMeatBoy\Src\SMBCharacters.cpp,file,,
+FUN_004ea1b0,004ea1b0,167790-168057,267,game,SuperMeatBoy\Src\SMBCharacters.cpp,file,,CreateCharacter
 FUN_004ea8c0,004ea8c0,168061-168065,4,game,,,,
 FUN_004ea8d0,004ea8d0,168069-168077,8,game,,,,
 FUN_004ea900,004ea900,168081-168094,13,game,,,,
@@ -4520,7 +4520,7 @@ FUN_004f9a00,004f9a00,179680-179701,21,game,,,,
 FUN_004f9a80,004f9a80,179705-179726,21,game,,,,
 FUN_004f9b00,004f9b00,179730-179751,21,game,,,,
 FUN_004f9b80,004f9b80,179755-179776,21,game,,,,
-FUN_004f9c80,004f9c80,179780-179843,63,game,Src\Audio.cpp,file,,
+FUN_004f9c80,004f9c80,179780-179843,63,game,Src\Audio.cpp,file,,Audio::Audio
 FUN_004f9df0,004f9df0,179847-179860,13,game,Src\Audio.cpp,between,,
 FUN_004f9e80,004f9e80,179864-179874,10,game,Src\Audio.cpp,between,,
 FUN_004f9eb0,004f9eb0,179878-179906,28,game,Src\Audio.cpp,between,,
@@ -4541,13 +4541,13 @@ FUN_004fa410,004fa410,180187-180227,40,game,Src\Audio.cpp,between,,
 FUN_004fa4d0,004fa4d0,180232-180272,40,game,Src\Audio.cpp,between,,
 FUN_004fa590,004fa590,180277-180325,48,game,Src\Audio.cpp,between,,
 FUN_004fa660,004fa660,180329-180365,36,game,Src\Audio.cpp,between,,
-FUN_004fa730,004fa730,180371-180439,68,game,Src\Audio.cpp,between,,
+FUN_004fa730,004fa730,180371-180439,68,game,Src\Audio.cpp,between,,AddSound
 FUN_004fa8e0,004fa8e0,180443-180464,21,game,Src\Audio.cpp,between,,
 FUN_004fa940,004fa940,180468-180489,21,game,Src\Audio.cpp,between,,
 FUN_004fa9a0,004fa9a0,180493-180514,21,game,Src\Audio.cpp,between,,
 FUN_004faa00,004faa00,180518-180539,21,game,Src\Audio.cpp,between,,
 FUN_004faa60,004faa60,180543-180577,34,game,Src\Audio.cpp,file,,
-FUN_004fab20,004fab20,180581-180658,77,game,Src\Audio.cpp,file,,
+FUN_004fab20,004fab20,180581-180658,77,game,Src\Audio.cpp,file,,AudioCue::Create
 FUN_004fac80,004fac80,180662-180689,27,game,Src\Audio.cpp,file,,
 FUN_004fad20,004fad20,180693-180703,10,game,,,,
 FUN_004fad50,004fad50,180707-180713,6,game,Src\WaveFile.cpp,callers,,
@@ -4560,7 +4560,7 @@ FUN_004fb040,004fb040,180869-180885,16,game,,,,
 FUN_004fb090,004fb090,180889-180955,66,game,,,,
 FUN_004fb230,004fb230,180959-180964,5,game,,,,
 FUN_004fb240,004fb240,180968-180973,5,game,,,,
-FUN_004fb250,004fb250,180977-181062,85,game,Src\Audio.cpp,callers,,
+FUN_004fb250,004fb250,180977-181062,85,game,Src\Audio.cpp,callers,,FindSound
 FUN_004fb3b0,004fb3b0,181066-181076,10,game,,,,
 FUN_004fb430,004fb430,181080-181111,31,game,,,,
 FUN_004fb4f0,004fb4f0,181115-181146,31,game,,,,
@@ -4824,15 +4824,15 @@ FUN_00507700,00507700,190788-190792,4,game,,,,
 FUN_00507720,00507720,190796-190822,26,game,,,,
 FUN_00507860,00507860,190826-190831,5,game,,,,
 FUN_00507870,00507870,190835-190840,5,game,,,,
-FUN_00507880,00507880,190844-191153,309,game,Src\WaveFile.cpp,file,,
-FUN_00507f70,00507f70,191157-191203,46,game,Src\WaveFile.cpp,between,,
+FUN_00507880,00507880,190844-191153,309,game,Src\WaveFile.cpp,file,,WaveFile::WaveFile
+FUN_00507f70,00507f70,191157-191203,46,game,Src\WaveFile.cpp,between,,WaveFile::~WaveFile
 FUN_00508090,00508090,191207-191240,33,game,Src\WaveFile.cpp,between,,
-FUN_00508150,00508150,191244-191258,14,game,Src\WaveFile.cpp,file,,
+FUN_00508150,00508150,191244-191258,14,game,Src\WaveFile.cpp,file,,WaveFile::CopyData
 FUN_005081a0,005081a0,191262-191286,24,game,Src\WaveFile.cpp,between,,
-FUN_00508210,00508210,191290-191316,26,game,Src\WaveFile.cpp,file,,
+FUN_00508210,00508210,191290-191316,26,game,Src\WaveFile.cpp,file,,WaveFile::NextStreamBuffer
 FUN_00508290,00508290,191320-191336,16,game,Src\XAudioWin.cpp,callers,,
 FUN_005082b0,005082b0,191340-191363,23,game,,,,
-FUN_00508310,00508310,191367-191388,21,game,Src\WaveFile.cpp,callers,,
+FUN_00508310,00508310,191367-191388,21,game,Src\WaveFile.cpp,callers,,WaveFile::FindChunk
 FUN_00508380,00508380,191392-191424,32,game,Src\XAudioWin.cpp,callers,,
 FUN_00508410,00508410,191428-191433,5,game,,,,
 FUN_00508420,00508420,191437-191458,21,game,,,,
@@ -5658,8 +5658,8 @@ FUN_00530000,00530000,221364-221414,50,game,,,,
 FUN_005300d0,005300d0,221418-221442,24,game,,,,
 FUN_00530140,00530140,221446-221467,21,game,,,,
 FUN_005301a0,005301a0,221471-221476,5,game,Src\WaveFile.cpp,callers,,
-FUN_005301b0,005301b0,221482-221651,169,game,Src\XAudioWin.cpp,file,XAudioCueCallback,
-FUN_005305e0,005305e0,221655-221682,27,game,Src\Audio.cpp,callers,,
+FUN_005301b0,005301b0,221482-221651,169,game,Src\XAudioWin.cpp,file,XAudioCueCallback,XAudioCue::XAudioCue
+FUN_005305e0,005305e0,221655-221682,27,game,Src\Audio.cpp,callers,,Audio::Audio (XAudio2 2.9 create)
 FUN_00530690,00530690,221686-221690,4,game,Src\WaveFile.cpp,callers,,
 FUN_005306a0,005306a0,221694-221757,63,game,Src\XAudioWin.cpp,between,XAudioCueCallback,
 FUN_005307c0,005307c0,221761-221823,62,game,Src\XAudioWin.cpp,between,XAudioCueCallback,

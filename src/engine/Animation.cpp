@@ -1,6 +1,7 @@
 // Src\Animation.cpp (library loading, lookups, playback and drawing;
 // timeline sounds are not rebuilt yet)
 #include "Animation.h"
+#include "Audio.h"
 #include "Engine.h"
 #include "FontEmitter.h"
 #include "Graphics.h"
@@ -528,7 +529,7 @@ FlashLibrary::FlashLibrary(const char* path)
     if (magic != 0) {
         uint32_t numSounds = 0;
         file.ReadValue(numSounds);
-        m_sounds.assign(numSounds, std::vector<std::string>());   // 0x00502050
+        m_sounds.assign(numSounds, std::vector<AudioCue*>());   // 0x00502050
         m_currentCueSet = -1;
         uint32_t next = file.Position();
         for (uint32_t i = 0; i < numSounds; ++i) {
@@ -587,9 +588,10 @@ bool FlashLibrary::LoadSound(const char* name)
     path += ".wav";   // the only extension in the list at 0x006f91e8
     if (!File::Exists(path.c_str(), 0))
         return false;
-    // TODO: 0x004fab20 creates the audio cue (type 2 for sfx, 5 for
-    // music); the audio engine is not rebuilt yet.
-    m_sounds[m_currentCueSet].push_back(path);
+    AudioCueDesc desc;
+    desc.flags = strstr(name, "_music") ? (AUDIOCUE_MUSIC | AUDIOCUE_LOOP) : AUDIOCUE_SFX;
+    desc.path = path.c_str();
+    m_sounds[m_currentCueSet].push_back(AudioCue::Create(desc));
     return true;
 }
 

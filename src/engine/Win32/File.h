@@ -52,11 +52,17 @@ public:
 
     // 0x00454170: reads up to `size` bytes; returns the number read.
     uint32_t Read(void* dst, uint32_t size);
+    // 0x00454460: writes to a handle file.
+    void     Write(const void* src, uint32_t size);
     template <class T> bool ReadValue(T& v) { return Read(&v, sizeof(T)) == sizeof(T); }
 
     uint32_t Size() const     { return m_size; }
     uint32_t Position() const { return m_pos; }
-    void     Seek(uint32_t pos) { m_pos = pos; }   // TODO: find the original seek (handle files need SetFilePointer)
+    // 0x00454140 / 0x00454120 / 0x00454100: seek, tell, rewind. Handle
+    // files move the Win32 file pointer.
+    void     Seek(uint32_t pos);
+    uint32_t Tell() const;
+    void     Rewind() { Seek(0); }
     HANDLE   Handle() const   { return m_handle; }
     uint32_t Flags() const    { return m_flags; }
     const uint8_t* Data() const { return m_data; }

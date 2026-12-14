@@ -43,8 +43,10 @@ target_link_libraries(smbcheck smbdata)
 add_executable(SuperMeatBoy WIN32
     src/game/main.cpp
     src/game/SuperMeatBoy.cpp
+    src/game/MeatBoyCharactor.cpp
     src/game/CutSceneManager.cpp
     src/engine/Animation.cpp
+    src/engine/Audio.cpp
     src/engine/Camera.cpp
     src/engine/D3DGraphics.cpp
     src/engine/Engine.cpp
@@ -61,6 +63,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Texture.cpp
     src/engine/TexturePackage.cpp
     src/engine/VertexBuffer.cpp
+    src/engine/WaveFile.cpp
     src/engine/GameLocalizedText.cpp
     src/engine/Log.cpp
     src/engine/Registry.cpp
@@ -68,7 +71,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Win32/File.cpp
 )
 target_include_directories(SuperMeatBoy PRIVATE src)
-target_link_libraries(SuperMeatBoy winmm shell32)
+target_link_libraries(SuperMeatBoy winmm shell32 xaudio2 ole32)
 # Output named so it can't be confused with the original exe.
 set_target_properties(SuperMeatBoy PROPERTIES OUTPUT_NAME "SuperMeatBoy_recon")
 
