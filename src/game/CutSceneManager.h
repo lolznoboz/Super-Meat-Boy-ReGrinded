@@ -58,6 +58,7 @@ private:
     // 0x00464580: the "loading1" clip, on a 853 x 480 ortho camera, while
     // m_loadingTime > 0 or for the first second after.
     void DrawLoading();
+    static void DrawWhileLoading();
 
 public:
 

@@ -397,11 +397,10 @@ void Engine::WaitForFrame()
     m_totalMs += m_frameMs;
 }
 
-// 0x004f96e0. Only the timing is rebuilt; the input, sound, UI and game
-// updates that follow it in the original are TODO.
-void Engine::Update()
+// The fixed-step timing at the start of 0x004f96e0 (the loading thread
+// 0x004f9340 does the same with its own copy of the counters).
+void Engine::StepTiming()
 {
-    // SteamAPI_RunCallbacks, 0x00510e70 (loader), 0x004539b0 (input) ...
     m_ticked = 0;
     g_stepAccumulator += m_frameMicros;
     g_sinceLastStep += m_frameMicros;
@@ -422,6 +421,84 @@ void Engine::Update()
         m_stepSeconds = (double)g_sinceLastStep / 1000000.0;
     }
     g_sinceLastStep = 0;
+}
+
+// 0x004f85f0. The thread runs at priority 2 (THREAD_PRIORITY_NORMAL).
+void Engine::StartLoadingThread(void (*draw)())
+{
+    if (m_loadingThreadRunning != 0)
+        return;
+    m_loadingDraw = draw;
+    m_loadingThreadRunning = 1;
+    DWORD id;
+    m_loadingThread = CreateThread(nullptr, 0, &Engine::LoadingThreadMain, this, 0, &id);   // 0x0044c1e0
+}
+
+// 0x004f8470
+void Engine::StopLoadingThread()
+{
+    m_loadingThreadRunning = 0;
+    if (m_loadingThread) {
+        WaitForSingleObject(m_loadingThread, INFINITE);
+        CloseHandle(m_loadingThread);
+        m_loadingThread = nullptr;
+    }
+    m_ticked = 0;
+}
+
+// 0x004f9340: a cut-down frame loop. It presents every 1/60 s and draws
+// only on the frames that step. Its step timing starts from the moment the
+// thread starts (its own counters), so the cutscene starts from its first
+// frame instead of jumping ahead by the time spent loading before it.
+DWORD WINAPI Engine::LoadingThreadMain(void* param)
+{
+    Engine* engine = static_cast<Engine*>(param);
+    LARGE_INTEGER frequency, last, now;
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&last);
+    int64_t accumulator = 0;    // time towards the next step
+    int64_t sinceStep = 0;      // time since the last step
+    while (engine->m_loadingThreadRunning == 1) {
+        QueryPerformanceCounter(&now);
+        int64_t micros = (now.QuadPart - last.QuadPart) * 1000000 / frequency.QuadPart;
+        last = now;
+        engine->WaitForFrame();               // 0x004f8fe0 keeps the engine clock going
+        accumulator += micros;
+        sinceStep += micros;
+        engine->m_ticked = 0;
+        if (accumulator >= engine->m_fixedStepMicros) {
+            engine->m_ticked = 1;
+            accumulator %= engine->m_fixedStepMicros;
+            if (sinceStep <= engine->m_fixedStepMicros) {
+                engine->m_stepMicros = engine->m_fixedStepMicros;
+                engine->m_stepMs = engine->m_fixedStepMs;
+            } else {
+                engine->m_stepMicros = sinceStep;
+                engine->m_stepMs = (int)(sinceStep / 1000);
+            }
+            engine->m_stepSecondsF = (float)engine->m_stepMicros / 1e6f;
+            engine->m_stepSeconds = (double)engine->m_stepMicros / 1000000.0;
+            sinceStep = 0;
+        }
+        g_graphics->BeginFrame();             // thunk 0x006285f0
+        g_graphics->RestoreBackBuffer();      // 0x004f29d0
+        if (engine->m_ticked && engine->m_loadingDraw)
+            engine->m_loadingDraw();
+        g_graphics->EndFrame();               // 0x00628880, 0x006288a0
+    }
+    // TODO: the original also sets a field of the graphics object
+    // (+0x9c4 -> +0xb8) to -1 and signals an event (0x0044c4d0).
+    return 0;
+}
+
+// 0x004f96e0. Only the timing and input are rebuilt; the sound, UI and
+// other updates that follow it in the original are TODO.
+void Engine::Update()
+{
+    // SteamAPI_RunCallbacks, 0x00510e70 (loader), 0x004539b0 (input) ...
+    StepTiming();
+    if (!m_ticked)
+        return;
     Input_Update();   // 0x00507000
     // TODO: pad reconnects (0x005069f0), 0x004fca80, 0x005040f0, sound
     // (0x0051b510), 0x00454d70, then the game's update (vtable slot 1)

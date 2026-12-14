@@ -7,6 +7,7 @@
 #include "engine/Engine.h"
 #include "engine/FontEmitter.h"
 #include "engine/GameLocalizedText.h"
+#include "engine/D3DGraphics.h"
 #include "engine/Graphics.h"
 
 #include <stdio.h>
@@ -62,8 +63,8 @@ void GSMBCutSceneManager::Play(const CutSceneDesc& desc)
         if (desc.loadingText == 1) {
             if (m_loadingText)
                 m_loadingText->SetText(LocalizedText_Get(0x11));
-            // TODO: 0x004f85f0 starts a thread that keeps drawing the
-            // cutscene (0x00464750) while the game loads.
+            // Keeps the cutscene moving while the game loads.
+            g_engine->StartLoadingThread(&DrawWhileLoading);   // 0x004f85f0
         }
         SetGameLayersVisible(m_desc.showLayers == 1);
     }
@@ -107,8 +108,14 @@ void GSMBCutSceneManager::Render()
     Set2DRenderStates();
     if (m_cutScenePlaying == 1) {
         if (m_desc.clearScreen == 1) {
-            // TODO: clears both render targets to DAT_007099a4 (black)
-            // through 0x004f2300 before drawing.
+            // Clears the whole window, letterbox included, so nothing
+            // drawn before (the title under the intro) shows around the art.
+            static const Color clearColor = { 0.0f, 0.0f, 0.0f, 0.0f };   // DAT_007099a4 (zeroed data)
+            g_graphics->SetViewportMode(0);
+            g_d3dGraphics->ResetViewport(0);          // thunk 0x00628530
+            g_graphics->Clear(clearColor, 3);         // 0x004f2300
+            g_graphics->SetViewportMode(1);
+            g_d3dGraphics->ResetViewport(1);
         }
         // The camera fits the 853 x 480 art to the screen's aspect.
         float extra = g_aspectExtra;
@@ -145,6 +152,14 @@ void GSMBCutSceneManager::Render()
     // DAT_006f6360.
     DrawLoading();
     // DAT_006f6358 = +0x3a4
+}
+
+// 0x00464750: what the loading thread draws.
+void GSMBCutSceneManager::DrawWhileLoading()
+{
+    g_cutSceneManager->Render();
+    // TODO: 0x00464400 draws the library at +0x3b8 when one is set.
+    g_cutSceneManager->DrawLoading();
 }
 
 // 0x00464580

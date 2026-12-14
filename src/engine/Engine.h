@@ -56,6 +56,14 @@ public:
     // 0x004f99b0: the step in milliseconds, 0 when the frame did not tick.
     int TimeStepMs() const { return m_ticked ? m_stepMs : 0; }
 
+    // 0x004f85f0: starts a thread (0x004f9340) that keeps presenting frames,
+    // calling `draw` on each fixed step, while the main thread loads.
+    void StartLoadingThread(void (*draw)());
+    // 0x004f8470: stops it and waits for it to finish.
+    void StopLoadingThread();
+    // 0x004f8d70
+    bool LoadingThreadRunning() const { return m_loadingThreadRunning != 0; }
+
 private:
     void ParseCommandLine(const char* commandLine);
     void ParseArgument(const char* arg, bool singleArgument);
@@ -69,6 +77,8 @@ private:
     void InitSteam();               // SteamAPI_Init and friends
 
     void WaitForFrame();            // 0x004f8fe0
+    void StepTiming();              // the fixed-step part of 0x004f96e0
+    static DWORD WINAPI LoadingThreadMain(void* param);   // 0x004f9340
     void Update();                  // 0x004f96e0
     void Render();                  // 0x004f90c0
 
@@ -94,6 +104,11 @@ private:
     GameInterface* m_game = nullptr;           // +0x64
     float          m_minFrameTime = 0.0f;      // +0x84
     HWND           m_hwnd = nullptr;           // +0x8c
+
+    // The loading thread (globals in the original).
+    volatile long  m_loadingThreadRunning = 0; // DAT_0070befc
+    HANDLE         m_loadingThread = nullptr;  // DAT_0070bf34
+    void         (*m_loadingDraw)() = nullptr;
 
     // Command-line switches.
     bool m_usePackages = true;    // cleared by -nopackage
