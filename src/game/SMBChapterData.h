@@ -1,0 +1,98 @@
+// SMBChapterData (SuperMeatBoy\Src\SMBChapterData.cpp): the player's
+// progress, kept in UserData/savegame.dat. One object (0x3a30 bytes,
+// DAT_0070a380), created by the chapter object's constructor (0x0046f400).
+// Only what loading the save and the world map need is rebuilt.
+#pragma once
+
+#include <stdint.h>
+
+namespace SMB_1 {
+
+// A level's best result (0x0c bytes).
+struct LevelRecord
+{
+    float    time;    // +0x00 best time in seconds; 1e8 = not beaten
+    uint32_t flags;   // +0x04 LEVEL_*
+    uint32_t unk08;   // +0x08
+};
+
+enum LevelFlags : uint32_t
+{
+    LEVEL_BANDAGE = 0x01,   // its bandage was collected
+    LEVEL_BEATEN  = 0x02,
+    LEVEL_FLAG8   = 0x08,   // an achievement (0xe) is given for it; meaning unknown
+};
+
+// A chapter's totals (0x0c bytes).
+struct ChapterRecord
+{
+    uint8_t  lightBeaten;   // +0x00 light world levels beaten
+    uint8_t  darkBeaten;    // +0x01 dark world levels beaten
+    uint8_t  bandages;      // +0x02
+    uint8_t  warpLevels;    // +0x03 warp zone levels beaten (3 a zone)
+    uint16_t flags;         // +0x04 4: the boss is beaten; 0x20: counted by the
+                            //       percentage with bonus (0x004795b0(1))
+    uint8_t  unk06;
+    uint8_t  unk07;
+    uint32_t unk08;
+};
+
+static const int kNumLevelRecords = 600;
+static const int kNumChapters = 10;   // 0 unused, 1..7 the story, 8 the demo / dark, 9 Super Meat World
+
+class SMBChapterData
+{
+public:
+    // 0x00477940
+    SMBChapterData();
+
+    // 0x0047ae20: forgets the loaded save.
+    void Reset();
+    // 0x004799a0: makes `chapter` current; the first time after Reset it
+    // also loads the save (or sets up a new game).
+    void Load(int chapter);
+
+    // 0x004798a0: whether `chapter` can be picked on the world map.
+    bool IsChapterUnlocked(int chapter) const;
+    // 0x0047b970
+    void UnlockChapter(int chapter) { m_chapterUnlocks |= 1u << (chapter - 1); }
+    // 0x00478fc0
+    ChapterRecord& Chapter(int chapter) { return m_chapters[chapter]; }
+    // 0x00479290: the chapter's completion in percent (0 = the current
+    // chapter).
+    float ChapterPercent(int chapter) const;
+    // 0x004795b0: the whole game's completion in percent; with `bonus` 1
+    // one more for every chapter with flag 0x20.
+    int TotalPercent(int bonus) const;
+    // 0x004798d0: whether bit `bit` of m_flags is set (always, but for 7,
+    // when the menu started a level).
+    bool IsFlagSet(int bit) const;
+
+private:
+    // 0x0047a080: reads savegame.dat through the current profile.
+    void ReadSave();
+    // The new game defaults (also the tail of 0x0047a080 without a save).
+    void SetDefaults();
+    // 0x00477f60: unlocks for the bandage total. `quiet` 1: no popups.
+    void CheckBandageUnlocks(int quiet);
+    // 0x00478370: achievements, and the 100% flag.
+    void CheckCompletion(int popups);
+    // The old save format's fix-ups (part of 0x0047a080).
+    void ConvertOldSave();
+
+public:
+    int           m_loaded = 0;                              // +0x5c
+    LevelRecord   m_levels[kNumLevelRecords];                // +0x60
+    LevelRecord   m_levels2[kNumLevelRecords];               // +0x1c80 (TODO: what it holds)
+    int           m_unk38a0 = 0;                             // +0x38a0 saved
+    int           m_unk38ac = 0;                             // +0x38ac saved
+    int           m_currentChapter = 0;                      // +0x38bc
+    int           m_noSave = 0;                              // +0x38c8 1: no profile, nothing loaded
+    ChapterRecord m_chapters[kNumChapters];                  // +0x38cc
+    uint32_t      m_flags = 1;                               // +0x3950 unlocks and story flags
+    uint32_t      m_chapterUnlocks = 0x101;                  // +0x3954 bit (chapter - 1)
+};
+
+extern SMBChapterData* g_chapterData;   // DAT_0070a380
+
+} // namespace SMB_1

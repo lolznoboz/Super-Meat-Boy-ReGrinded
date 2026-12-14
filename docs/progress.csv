@@ -273,3 +273,44 @@ FUN_004f85f0,Engine::StartLoadingThread,src/engine/Engine.cpp,done
 FUN_004f9340,Engine::LoadingThreadMain,src/engine/Engine.cpp,partial
 FUN_004f8470,Engine::StopLoadingThread,src/engine/Engine.cpp,done
 FUN_004f8d70,Engine::LoadingThreadRunning,src/engine/Engine.h,done
+FUN_00456b10,UserProfile::UserProfile,src/engine/Win32/UserProfile.cpp,done
+FUN_00456340,UserProfile::OpenFile,src/engine/Win32/UserProfile.cpp,done
+FUN_004564c0,UserProfile::Read,src/engine/Win32/UserProfile.cpp,done
+FUN_00456540,UserProfile::Close,src/engine/Win32/UserProfile.cpp,done
+FUN_004565d0,UserProfile::FileExists,src/engine/Win32/UserProfile.cpp,done
+FUN_00456a70,UserProfile::SaveSettings,src/engine/Win32/UserProfile.cpp,done
+FUN_00456890,UserProfile::LoadSettings,src/engine/Win32/UserProfile.cpp,done
+FUN_00477940,SMBChapterData::SMBChapterData,src/game/SMBChapterData.cpp,partial
+FUN_0047ae20,SMBChapterData::Reset,src/game/SMBChapterData.cpp,partial
+FUN_004799a0,SMBChapterData::Load,src/game/SMBChapterData.cpp,partial
+FUN_0047a080,SMBChapterData::ReadSave,src/game/SMBChapterData.cpp,partial
+FUN_00477f60,SMBChapterData::CheckBandageUnlocks,src/game/SMBChapterData.cpp,partial
+FUN_00478370,SMBChapterData::CheckCompletion,src/game/SMBChapterData.cpp,partial
+FUN_00479290,SMBChapterData::ChapterPercent,src/game/SMBChapterData.cpp,done
+FUN_004795b0,SMBChapterData::TotalPercent,src/game/SMBChapterData.cpp,done
+FUN_004798a0,SMBChapterData::IsChapterUnlocked,src/game/SMBChapterData.h,done
+FUN_004798d0,SMBChapterData::IsFlagSet,src/game/SMBChapterData.cpp,done
+FUN_0047b970,SMBChapterData::UnlockChapter,src/game/SMBChapterData.h,done
+FUN_00478fc0,SMBChapterData::Chapter,src/game/SMBChapterData.h,done
+FUN_004c1f20,GSMBMenu::HideMainMenu,src/game/SMBMenu.cpp,partial
+FUN_004cc9c0,GSMBMenu::StartGame,src/game/SMBMenu.cpp,partial
+FUN_0046a570,GSuperMeatBoy::ChangeState (show world map),src/game/SuperMeatBoy.cpp,done
+FUN_00466ff0,GSuperMeatBoy::ChangeState (hide world map),src/game/SuperMeatBoy.cpp,done
+FUN_004cc940,GSMBMenu::ShowWorldMap,src/game/SMBMenu.cpp,partial
+FUN_004c2010,GSMBMenu::HideWorldMap,src/game/SMBMenu.cpp,partial
+FUN_004c5570,GSMBMenu::LoadWorldMap,src/game/SMBMenu.cpp,done
+FUN_004cdba0,GSMBMenu::UnloadWorldMap,src/game/SMBMenu.cpp,done
+FUN_004cb0d0,GSMBMenu::RefreshWorldMapText,src/game/SMBMenu.cpp,partial
+FUN_004cb220,SetPadFrame,src/game/SMBMenu.cpp,done
+FUN_004ccd40,SetButtonIcons,src/game/SMBMenu.cpp,done
+FUN_004c1130,SetButtonIcon,src/game/SMBMenu.cpp,partial
+FUN_004c88d0,GSMBMenu::BindWorldMapKeys,src/game/SMBMenu.cpp,partial
+FUN_004c6b30,GSMBMenu::UnbindWorldMapKeys,src/game/SMBMenu.cpp,partial
+FUN_004c19a0,GSMBMenu::NextChapter,src/game/SMBMenu.cpp,done
+FUN_004cd0c0,GSMBMenu::ChangeChapter,src/game/SMBMenu.cpp,done
+FUN_004c9050,OnWorldLeftKey,src/game/SMBMenu.cpp,done
+FUN_004c9010,OnWorldRightKey,src/game/SMBMenu.cpp,done
+FUN_004c8cd0,OnWorldSelectKey,src/game/SMBMenu.cpp,partial
+FUN_004c99e0,OnWorldBackKey,src/game/SMBMenu.cpp,done
+FUN_004cd880,GSMBMenu::LeaveWorldMap,src/game/SMBMenu.cpp,done
+FUN_004c69b0,GSMBMenu::LeaveWorldMap (key reset),src/game/SMBMenu.cpp,partial

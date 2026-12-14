@@ -3,6 +3,7 @@
 // SMBInternetChapterSel.cpp, SMBLeaderBoard.cpp).
 #include "SMBMenu.h"
 #include "CutSceneManager.h"
+#include "SMBChapterData.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Audio.h"
@@ -15,7 +16,10 @@
 #include "engine/Log.h"
 #include "engine/UILabel.h"
 #include "engine/Window.h"
+#include "engine/Win32/UserProfile.h"
 
+#include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 
 namespace SMB_1 {
@@ -222,6 +226,44 @@ static void SetMenuCamera()
     camera.Apply(2);
 }
 
+// 0x004c1130: shows the keyboard (frame 1) or pad (frame 2) picture in
+// button clip `name` of `instance`'s clip.
+static void SetButtonIcon(FlashLibrary* library, FlashLibraryInstance* instance, const char* name)
+{
+    if (!instance || instance->m_entry == -1 || !library)
+        return;
+    FlashMovieClip* clip = (FlashMovieClip*)library->Entry(instance->m_entry);
+    if (!clip)
+        return;
+    FlashElement* element = clip->FindElement(library->FindClipIndex(name));
+    if (!element)
+        return;
+    // TODO: the pad pictures when the first pad is in use (*DAT_0070c0e4
+    // == 1): frame 2, and "buttona" moved 6 to the left.
+    element->SetFrame(1);
+    element->m_flipOffset = 0.0f;
+    element->m_flip = 1;
+}
+
+// 0x004ccd40
+static void SetButtonIcons(FlashLibrary* library, FlashLibraryInstance* instance)
+{
+    SetButtonIcon(library, instance, "buttony");
+    SetButtonIcon(library, instance, "buttona");
+    SetButtonIcon(library, instance, "buttonax");
+    SetButtonIcon(library, instance, "buttonb");
+    SetButtonIcon(library, instance, "dwbutton");
+}
+
+// 0x004cb220: a world map pad: frame 1 for an open chapter, 2 for a locked
+// one.
+static void SetPadFrame(FlashElement* pad, int chapter)
+{
+    if (!pad)
+        return;
+    pad->SetFrame(g_chapterData->IsChapterUnlocked(chapter) ? 1 : 2);
+}
+
 // 0x004c8110
 void GSMBMenu::DrawStartFrame()
 {
@@ -244,8 +286,7 @@ void GSMBMenu::Render()
     case MENU_TITLE_BACK:
         SetMenuCamera();
         g_graphics->EditMatrix(0).SetIdentity();
-        // TODO: 0x004ccd40 picks the keyboard or pad icons for the
-        // "buttony", "buttona", "buttonax", "buttonb" and "dwbutton" clips.
+        SetButtonIcons(m_mainMenu->m_library, m_mainMenu);
         if (m_state == MENU_TITLE_START)
             m_start->Render();
         else if (m_state == MENU_TITLE_STARTOUT)
@@ -261,6 +302,23 @@ void GSMBMenu::Render()
         else
             m_titleBack->Render();
         break;
+    case MENU_WORLDMAP:
+    case MENU_LEVELSELECT:
+    case 0x15: {
+        SetMenuCamera();
+        g_graphics->EditMatrix(0).SetIdentity();
+        // The pads show which chapters are open.
+        static const int kPadChapters[8] = { 1, 2, 3, 4, 5, 6, 7, 9 };
+        for (int i = 0; i < 8; ++i)
+            SetPadFrame(m_worldPads[i], kPadChapters[i]);
+        SetButtonIcons(m_worldLibrary, m_worldMap);
+        m_worldMap->Render();
+        if (m_state == MENU_WORLDMAP || m_state == 0x15)
+            m_worldIdle->Render();
+        else if (g_menuInputLock == 0)
+            m_worldLevelSelect->Render();
+        break;
+    }
     default:
         // TODO: the other menu screens.
         break;
@@ -280,8 +338,8 @@ void GSMBMenu::Update()
             g_game->ChangeState(GAMESTATE_MAINMENU);
         break;
     case MENU_TITLE_OUT:
-        // TODO: 0x004cc9c0 starts the game (the chapter select, state 10,
-        // or the level the menu was asked to start) once "titleout" ends.
+        if (!m_titleOut->IsPlaying())
+            StartGame();
         break;
     default:
         break;
@@ -472,10 +530,361 @@ void GSMBMenu::MainMenuSelect()
 // 0x004c1410
 void GSMBMenu::StartPressed()
 {
-    // TODO: profile setup (0x00505030 slots 5, 0x13, 0x12), 0x0047ae20,
-    // 0x004799a0(1) and loading the profile's settings.
+    UserProfile* profile = CurrentProfile();
+    // TODO: profile slot 5 (with 0).
+    (void)profile;
+    g_chapterData->Reset();
+    g_chapterData->Load(1);
     g_game->ChangeState(GAMESTATE_MAINMENU);
     m_state = MENU_TITLE_STARTOUT;
+    // TODO: DAT_0070ac8c = 0.
+
+    // The profile's settings (PROFILESETTING0 / 1), clamped to 0..100; one
+    // the profile does not have yet gets the default.
+    g_profileSetting0 = kProfileSetting0Default;
+    g_profileSetting1 = kProfileSetting1Default;
+    UserProfile::Setting settings[2] = { { 0, 0 }, { 1, 0 } };
+    profile->LoadSettings(settings, 2);
+    int* values[2] = { &g_profileSetting0, &g_profileSetting1 };
+    for (int i = 0; i < 2; ++i) {
+        int v = settings[i].value;
+        if (v == -1)
+            settings[i].value = *values[i];
+        else if (v < 100)
+            *values[i] = v < 0 ? 0 : v;
+        else
+            *values[i] = 100;
+    }
+    // TODO: 0x004fc910 sets the music volume to g_profileSetting0.
+    profile->SaveSettings(settings, 2);
+}
+
+// 0x004c1f20
+void GSMBMenu::HideMainMenu()
+{
+    int previous = m_state;
+    m_state = MENU_NONE;
+    if (g_keyboard) {
+        g_keyboard->SetCallback(0x76, nullptr, nullptr);
+        g_keyboard->SetCallback(0x6c, nullptr, nullptr);
+        g_keyboard->SetCallback(0x7f, nullptr, nullptr);
+        g_keyboard->SetCallback(0x1f, nullptr, nullptr);
+    }
+    // TODO: the pads' bindings (0x00504c80 / 0x00504cc0).
+    if (m_unk1038 == 0 && previous != MENU_TITLE_BACK) {
+        // TODO: 0x004fca30 stops the title music.
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The world map (chapter select)
+
+// 0x004cc9c0
+void GSMBMenu::StartGame()
+{
+    // TODO: the online chapters' RemoteFolder (+0xaf8: 0x00458e90, a stub
+    // that returns NULL on the PC, then 0x004bcd30).
+    if (g_menuStartsLevel != 0) {
+        // TODO: start the level the menu was asked for (0x004710c0 ...).
+        Log_Printf(g_engineLog, "TODO: start the requested level");
+        return;
+    }
+    g_game->ChangeState(GAMESTATE_WORLDMAP);
+    g_chapterData->UnlockChapter(1);
+    g_chapterData->UnlockChapter(9);
+    // TODO: +0x8d4 = 0 and the array at +0x101c cleared.
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    desc.clip = m_worldTrans2;
+    desc.showLayers = 1;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);
+}
+
+// 0x004cdba0
+void GSMBMenu::UnloadWorldMap()
+{
+    // TODO: skipped while DAT_0070ad1c is set.
+    delete m_worldIdle;
+    m_worldIdle = nullptr;
+    delete m_worldLevelSelect;
+    m_worldLevelSelect = nullptr;
+    delete m_worldMap;
+    m_worldMap = nullptr;
+    delete m_worldLibrary;   // 0x004ff110
+    m_worldLibrary = nullptr;
+}
+
+// 0x004c5570
+void GSMBMenu::LoadWorldMap(int chapter)
+{
+    if (m_worldChapter == 0) {
+        chapter = g_isDemo == 1 ? 8 : 1;
+    } else if (chapter != m_worldChapter) {
+        UnloadWorldMap();
+    }
+    if (chapter == 7) {
+        m_worldIdle = m_menuMeatBoyLibrary->FindMovieClip("idle2");
+        m_worldLevelSelect = m_menuMeatBoyLibrary->FindMovieClip("levelselect2");
+    } else {
+        m_worldIdle = m_menuMeatBoyLibrary->FindMovieClip("idle");
+        m_worldLevelSelect = m_menuMeatBoyLibrary->FindMovieClip("levelselect");
+    }
+
+    struct WorldMenu { const char* path; int nameRow; };
+    static const WorldMenu kWorldMenus[9] = {
+        { "/Menus/worldmenu.am", 0xfb },       // 1 the forest
+        { "/Menus/hworldmenu.am", 0xfc },      // 2 the hospital
+        { "/Menus/fworldmenu.am", 0xfd },      // 3 the salt factory
+        { "/Menus/hellworldmenu.am", 0xfe },   // 4 hell
+        { "/Menus/rworldmenu.am", 0xff },      // 5 rapture
+        { "/Menus/eworldmenu.am", 0x100 },     // 6 the end
+        { "/Menus/bworldmenu.am", 0x101 },     // 7 the cotton alley
+        { "/Menus/dworldmenu.am", 0x103 },     // 8 the demo's
+        { "/Menus/i2worldmenu.am", -1 },       // 9 Super Meat World
+    };
+    if (chapter >= 1 && chapter <= 9) {
+        const WorldMenu& menu = kWorldMenus[chapter - 1];
+        m_worldLibrary = LoadLibrary(menu.path);
+        if (FlashTextField* name = m_worldLibrary->FindTextField("chaptername"))
+            name->SetText(menu.nameRow >= 0 ? LocalizedText_Get(menu.nameRow) : L"Super Meat World");
+    }
+
+    m_worldMap = m_worldLibrary->FindMovieClip("worldmap");
+    FlashLibraryInstance* icon = m_worldLibrary->FindMovieClip("chaptericon");
+    FlashMovieClip* mapClip = (FlashMovieClip*)m_worldLibrary->Entry(m_worldMap->m_entry);
+    char name[16];
+    for (int i = 0; i < 8; ++i) {
+        sprintf_s(name, "worldpad%d", i + 1);
+        m_worldPads[i] = mapClip->FindElement(m_worldLibrary->FindClipIndex(name));
+    }
+    FlashElement* iconElement = mapClip->FindElement(icon->m_entry);
+    delete icon;
+    if (FlashTextField* text = m_worldLibrary->FindTextField("back"))
+        text->SetText(LocalizedText_Get(10));
+    if (FlashTextField* text = m_worldLibrary->FindTextField("select"))
+        text->SetText(LocalizedText_Get(0xb7));
+    // Meat Boy stands 15 above the chapter's icon.
+    for (FlashLibraryInstance* boy : { m_worldIdle, m_worldLevelSelect }) {
+        boy->m_position[0] = iconElement->m_position[0];
+        boy->m_position[1] = iconElement->m_position[1] + 15.0f;   // DAT_006f7a5c
+        boy->m_position[2] = iconElement->m_position[2];
+        boy->m_unk30 = iconElement->m_unk30;
+    }
+    m_worldChapter = chapter;
+    RefreshWorldMapText();
+}
+
+// 0x004cb0d0
+void GSMBMenu::RefreshWorldMapText()
+{
+    // TODO: the rich presence chapter (DAT_006f79ac: 8 shows as 1, 9 as 8)
+    // and 0x00456f50 / 0x00456f40.
+    ChapterRecord& record = g_chapterData->Chapter(m_worldChapter);
+    float percent = g_chapterData->ChapterPercent(m_worldChapter);
+    if (FlashTextField* text = m_worldLibrary->FindTextField("percent"))
+        text->SetText(L"%s: %i%s", LocalizedText_Get(0x18), (int)ceil((double)percent), L"%");
+    if (FlashTextField* text = m_worldLibrary->FindTextField("bandaids"))
+        text->SetText(L"%i", record.bandages);
+}
+
+// 0x004c8cd0: select on the world map.
+static void OnWorldSelectKey(KeyState* key, void*)
+{
+    if (key->state != KEYSTATE_PRESSED)
+        return;
+    if (g_menu->m_state == MENU_LEVELSELECT || g_menu->m_state == 0x15)
+        return;
+    // TODO: 0x004c11c0 opens the chapter's level select (state 8), after
+    // the select keys are unbound.
+    Log_Printf(g_engineLog, "TODO: level select for chapter %d", g_menu->m_worldChapter);
+}
+
+// 0x004c99e0: back on the world map.
+static void OnWorldBackKey(KeyState* key, void*)
+{
+    if (key->state != KEYSTATE_PRESSED)
+        return;
+    g_menu->LeaveWorldMap();
+    if (g_keyboard) {
+        g_keyboard->SetCallback(0x23, nullptr, nullptr);
+        g_keyboard->SetCallback(0x76, nullptr, nullptr);
+        g_keyboard->SetCallback(0x6c, nullptr, nullptr);
+    }
+}
+
+// 0x004c9050 / 0x004c9010: left / right on the world map.
+static void OnWorldLeftKey(KeyState* key, void*)
+{
+    if (key->state != KEYSTATE_PRESSED || g_menuInputLock != 0)
+        return;
+    if (g_menu->m_state == 7 || g_menu->m_state == 0x15)
+        return;
+    g_menu->UnbindWorldMapKeys();
+    g_menu->ChangeChapter(0);
+}
+static void OnWorldRightKey(KeyState* key, void*)
+{
+    if (key->state != KEYSTATE_PRESSED || g_menuInputLock != 0)
+        return;
+    if (g_menu->m_state == 7 || g_menu->m_state == 0x15)
+        return;
+    g_menu->UnbindWorldMapKeys();
+    g_menu->ChangeChapter(1);
+}
+
+// 0x004c88d0
+void GSMBMenu::BindWorldMapKeys()
+{
+    // TODO: the pads (0x00504c80 / 0x00504cc0), and in the menu's level
+    // start mode button 2 (0x004c9a60).
+    if (g_keyboard) {
+        g_keyboard->SetCallback(0x76, OnWorldSelectKey, nullptr);   // space
+        g_keyboard->SetCallback(0x6c, OnWorldSelectKey, nullptr);   // enter
+        g_keyboard->SetCallback(0x71, OnWorldSelectKey, nullptr);   // s
+        g_keyboard->SetCallback(0x41, OnWorldLeftKey, nullptr);     // left
+        g_keyboard->SetCallback(0x6d, OnWorldRightKey, nullptr);    // right
+        g_keyboard->SetCallback(0x23, OnWorldBackKey, nullptr);     // escape
+    }
+}
+
+// 0x004c6b30
+void GSMBMenu::UnbindWorldMapKeys()
+{
+    // TODO: the pads.
+    if (g_keyboard) {
+        static const int kKeys[6] = { 0x76, 0x6c, 0x71, 0x41, 0x6d, 0x23 };
+        for (int key : kKeys)
+            g_keyboard->SetCallback(key, nullptr, nullptr);
+    }
+}
+
+// 0x004cc940
+void GSMBMenu::ShowWorldMap(int keepState)
+{
+    if (keepState == 0) {
+        // TODO: DAT_0070ad0c = DAT_0070ad08 = 0.
+        if (!m_worldLibrary)
+            LoadWorldMap(m_worldChapter);
+        RenderLayer_Add(this);
+        // TODO: the world music (0x004fbd00 with +0x878).
+        RefreshWorldMapText();
+    }
+    BindWorldMapKeys();
+    m_state = MENU_WORLDMAP;
+}
+
+// 0x004c2010
+void GSMBMenu::HideWorldMap()
+{
+    UnloadWorldMap();
+    RenderLayer_Remove(this);
+    // TODO: 0x004fca30 stops the music.
+    UnbindWorldMapKeys();
+    m_state = MENU_NONE;
+}
+
+// 0x004c19a0
+int GSMBMenu::NextChapter(int direction) const
+{
+    int chapter;
+    if (direction == 1) {
+        chapter = m_worldChapter + 1;
+        while (!g_chapterData->IsChapterUnlocked(chapter)) {
+            int next = chapter + 1;
+            if (next == 8 || next == 0)
+                next = chapter + 2;
+            chapter = next > 9 ? 1 : next;
+        }
+    } else {
+        chapter = m_worldChapter - 1;
+        while (!g_chapterData->IsChapterUnlocked(chapter)) {
+            if (chapter == 0)
+                chapter = 9;
+            else if (--chapter == 8)
+                chapter = 7;
+        }
+    }
+    return chapter;
+}
+
+// 0x004c9590: the slide has ended.
+static void OnChapterSlideIn(void*, int, int)
+{
+    g_menuInputLock = 0;
+    g_menu->BindWorldMapKeys();
+}
+
+// 0x004c93c0 / 0x004c9480: the screen is covered: swap the chapter and
+// slide back in.
+static void OnChapterSlideOut(void* arg, int, int)
+{
+    int direction = (int)(intptr_t)arg;
+    int chapter = g_menu->NextChapter(direction);
+    g_menu->LoadWorldMap(chapter);
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    desc.clip = direction == 1 ? g_menu->m_worldRight2 : g_menu->m_worldLeft2;
+    desc.onFinished = OnChapterSlideIn;
+    desc.showLayers = 1;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);
+}
+
+// 0x004cd0c0
+void GSMBMenu::ChangeChapter(int direction)
+{
+    if (g_isDemo != 1 && NextChapter(direction) != m_worldChapter) {
+        g_menuInputLock = 1;
+        CutSceneDesc desc;   // 0x00460390 defaults
+        desc.width = 640.0f;
+        desc.height = 480.0f;
+        desc.fullSize = 1;
+        desc.clearScreen = 0;
+        desc.clip = direction == 1 ? m_worldRight1 : m_worldLeft1;
+        desc.onFinished = OnChapterSlideOut;
+        desc.arg = (void*)(intptr_t)direction;   // the original has one callback each way
+        g_cutSceneManager->Play(desc);
+        return;
+    }
+    BindWorldMapKeys();
+}
+
+// 0x004c9a90: the screen is covered: back to the title.
+static void OnLeftWorldMap(void*, int, int)
+{
+    g_menuInputLock = 0;
+    g_menu->m_state = MENU_TITLE_BACK;
+    // TODO: DAT_0070acb4 = 0.
+    g_menuStartsLevel = 0;
+    g_menu->m_titleBack->Restart();
+    // TODO: the title music (0x004fbd00) unless it is playing (0x004fb900).
+}
+
+// 0x004cd880
+void GSMBMenu::LeaveWorldMap()
+{
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    desc.clip = m_worldTrans1;
+    desc.onFinished = OnLeftWorldMap;
+    desc.showLayers = 1;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);
+    // 0x004c69b0: every menu key off.
+    // TODO: the pads.
+    if (g_keyboard) {
+        static const int kKeys[12] = { 0x7f, 0x1f, 0x41, 0x6d, 0x76, 0x6c,
+                                       0x43, 0x6f, 0x1b, 0x71, 0x23, 0x83 };
+        for (int key : kKeys)
+            g_keyboard->SetCallback(key, nullptr, nullptr);
+    }
 }
 
 } // namespace SMB_1

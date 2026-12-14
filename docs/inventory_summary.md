@@ -12,14 +12,14 @@ Attribution evidence: none 11140, between 726, callers 291, file 181, vtable 68.
 | Src\\Win32\\File.cpp | 0044db40-004596f0 | 56 | 2041 | 6 |
 | Src\\Engine.cpp | 00453020-005d5e0c | 24 | 1820 | 12 |
 | Src\\D3DGraphics.cpp | 00455ef0-00628740 | 18 | 903 | 8 |
-| SuperMeatBoy\\Src\\SuperMeatBoy.cpp | 00455fe0-00512bd0 | 17 | 1062 | 4 |
-| Src\\Win32\\WinUserProfile.cpp | 004564c0-004564f0 | 2 | 24 | 0 |
+| SuperMeatBoy\\Src\\SuperMeatBoy.cpp | 00455fe0-00512bd0 | 17 | 1062 | 5 |
+| Src\\Win32\\WinUserProfile.cpp | 004564c0-004564f0 | 2 | 24 | 1 |
 | SuperMeatBoy\\Src\\SMBPalette.cpp | 00458db0-0051cd10 | 76 | 5210 | 0 |
 | SuperMeatBoy\\Src\\SMBCutSceneManager.cpp | 004637f0-004637f0 | 1 | 90 | 1 |
 | SuperMeatBoy\\Src\\Lighting2D.cpp | 0046f040-0046f040 | 1 | 8 | 0 |
-| SuperMeatBoy\\Src\\SMBChapter.cpp | 0046f400-004cb2d0 | 77 | 5247 | 0 |
-| SuperMeatBoy\\Src\\SMBMenu.cpp | 00470630-004d1450 | 105 | 4826 | 7 |
-| SuperMeatBoy\\Src\\SMBChapterData.cpp | 00478f50-0047b8d0 | 35 | 1629 | 0 |
+| SuperMeatBoy\\Src\\SMBChapter.cpp | 0046f400-004cb2d0 | 77 | 5247 | 1 |
+| SuperMeatBoy\\Src\\SMBMenu.cpp | 00470630-004d1450 | 105 | 4826 | 12 |
+| SuperMeatBoy\\Src\\SMBChapterData.cpp | 00478f50-0047b8d0 | 35 | 1629 | 8 |
 | SuperMeatBoy\\Src\\SMBPortal.cpp | 0049c8f0-0049cb90 | 2 | 110 | 1 |
 | SuperMeatBoy\\Src\\SMBEditor.cpp | 004a1ab0-0050a6b0 | 11 | 2378 | 2 |
 | SuperMeatBoy\\Src\\SMBReplay.cpp | 004bb660-004bb660 | 1 | 95 | 0 |
@@ -78,4 +78,4 @@ Attribution evidence: none 11140, between 726, callers 291, file 181, vtable 68.
 | Src\\D3DVertexDeclaration.cpp | 00629330-006294d0 | 4 | 87 | 1 |
 | Src\\D3DVertexShader.cpp | 00629830-00629830 | 1 | 9 | 0 |
 | Src\\D3DPixelShader.cpp | 00629b80-00629b80 | 1 | 9 | 0 |
-| (unassigned) |  | 11140 | 328484 | 135 |
+| (unassigned) |  | 11140 | 328484 | 160 |

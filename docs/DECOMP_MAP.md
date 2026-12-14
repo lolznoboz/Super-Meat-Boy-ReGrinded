@@ -246,6 +246,16 @@ game and shows the intro player (state 3).
 | `0x00507330`, `0x005075d0` | UILabel (the "version 1.2.5" label) | `src/engine/UILabel.cpp` |
 | `0x004f85f0` / `0x004f9340` / `0x004f8470` | loading thread: keeps a cutscene drawing while Init loads | `src/engine/Engine.cpp` |
 | `0x004ff110` | FlashLibrary destructor ("Destroying Library") | `src/engine/Animation.cpp` |
+| `0x00456b10`, `0x00456340`-`0x00456a70` | WinUserProfile: UserData/ files and PROFILESETTING%i | `src/engine/Win32/UserProfile.cpp` |
+| `0x00477940` / `0x0047ae20` / `0x004799a0` / `0x0047a080` | SMBChapterData ctor / reset / load / read savegame.dat (with the old-format conversion) | `src/game/SMBChapterData.cpp` |
+| `0x00477f60` / `0x00478370` / `0x00479290` / `0x004795b0` / `0x004798a0` / `0x004798d0` | bandage unlocks / completion check / chapter percent / total percent / chapter unlocked / flag test | `SMBChapterData.cpp` |
+| `0x004c1f20` | hide the main menu | `SMBMenu.cpp` |
+| `0x004cc9c0` | after "titleout": state 10 and the "worldtrans2" cutscene | `SMBMenu.cpp` |
+| `0x0046a570` / `0x00466ff0` | show / hide the world map (game state 10) | `SuperMeatBoy.cpp` |
+| `0x004cc940` / `0x004c2010` / `0x004c5570` / `0x004cdba0` | world map show / hide / load chapter library / unload | `SMBMenu.cpp` |
+| `0x004cb0d0` / `0x004cb220` / `0x004ccd40` / `0x004c1130` | world map texts / pads / button icons | `SMBMenu.cpp` |
+| `0x004c88d0` / `0x004c6b30` / `0x004c19a0` / `0x004cd0c0` / `0x004c93c0` / `0x004c9480` / `0x004c9590` | world map keys, next chapter, chapter slide | `SMBMenu.cpp` |
+| `0x004cd880` / `0x004c9a90` / `0x004c69b0` | back from the world map to the title | `SMBMenu.cpp` |
 
 The export cuts functions short at a `free` it believes never returns
 (`0x0051b9e0` and the end of `0x004be680` are examples): check the
@@ -263,9 +273,11 @@ disassembly when a function seems to stop early.
    original through the 62 characters). The startup objects, the intro
    player and the title screen are done: the save notice, both intros and
    "press start" play, and the main menu works with the keyboard (moving,
-   the version label, exit; start plays "titleout"). Next: what start
-   leads to (0x004cc9c0: chapter select / world map), the other menu
-   screens, the exit confirmation box, profiles and savegame.dat, the pads, audio playback (music), and the
+   the version label, exit; start plays "titleout"). Start Game loads savegame.dat
+   and opens the world map: left / right slide between unlocked chapters
+   and Esc goes back to the title. Next: the level select (0x004c11c0),
+   the other menu screens, the exit confirmation box, saving
+   savegame.dat, achievements and unlock popups, the pads, audio playback (music), and the
    clip lookups of the editor, portal, pause and leaderboard screens.
 3. Level load (`LevelBase.cpp`, `SMBPalette.cpp`) and `MeatBoyCharactor.cpp`
    / `DefaultMeatBoy.cpp` physics.

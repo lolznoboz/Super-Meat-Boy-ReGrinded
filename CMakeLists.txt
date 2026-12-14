@@ -46,6 +46,7 @@ add_executable(SuperMeatBoy WIN32
     src/game/MeatBoyCharactor.cpp
     src/game/MeatHUD.cpp
     src/game/SMBMenu.cpp
+    src/game/SMBChapterData.cpp
     src/game/SMBEditor.cpp
     src/game/SMBInstructions.cpp
     src/game/SMBPortal.cpp
@@ -76,6 +77,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Registry.cpp
     src/engine/Window.cpp
     src/engine/Win32/File.cpp
+    src/engine/Win32/UserProfile.cpp
 )
 target_include_directories(SuperMeatBoy PRIVATE src)
 target_link_libraries(SuperMeatBoy winmm shell32 ole32 dinput8 dxguid)

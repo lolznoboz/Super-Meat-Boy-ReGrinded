@@ -1,6 +1,6 @@
 // GSMBMenu (SuperMeatBoy\Src\SMBMenu.cpp): the front-end menus, a render
-// layer of 0x1040 bytes. Only the title screen ("press start", then the
-// main menu's first frame) is rebuilt so far.
+// layer of 0x1040 bytes. Rebuilt so far: the title screen ("press start",
+// the main menu) and the world map (chapter select).
 #pragma once
 
 #include "engine/RenderLayer.h"
@@ -19,6 +19,8 @@ typedef FlashLibraryInstance FlashElement;
 enum MenuState
 {
     MENU_NONE = 0,
+    MENU_WORLDMAP = 3,          // the chapter select ("idle")
+    MENU_LEVELSELECT = 8,       // a chapter picked (TODO)
     MENU_TITLE_START = 0xb,     // "press start"
     MENU_TITLE_STARTOUT = 0xc,  // start pressed, "startout" playing
     MENU_TITLE_OUT = 0xd,       // leaving the title ("titleout")
@@ -89,6 +91,37 @@ public:
     // up into the unlock item's place outside the demo.
     void RefreshMainMenuText();
 
+    // 0x004c1f20: leaves the main menu.
+    void HideMainMenu();
+
+    // 0x004cc9c0: "titleout" has ended: on to the world map (or to the
+    // level the menu was asked to start, TODO).
+    void StartGame();
+
+    // 0x004cc940 (from 0x0046a570): the world map (state 3). `keepState` 1
+    // only binds the keys again.
+    void ShowWorldMap(int keepState);
+    // 0x004c2010 (from 0x00466ff0)
+    void HideWorldMap();
+    // 0x004c5570: loads chapter `chapter`'s world map library and finds its
+    // clips. With no chapter loaded yet it picks chapter 1 (8 in the demo).
+    void LoadWorldMap(int chapter);
+    // 0x004cdba0
+    void UnloadWorldMap();
+    // 0x004cb0d0: the chapter's "percent" and "bandaids" texts.
+    void RefreshWorldMapText();
+    // 0x004c88d0 / 0x004c6b30: the world map's keys.
+    void BindWorldMapKeys();
+    void UnbindWorldMapKeys();
+    // 0x004c19a0: the unlocked chapter after (`direction` 1) or before (0)
+    // the current one, wrapping and skipping chapter 8.
+    int  NextChapter(int direction) const;
+    // 0x004cd0c0: left / right on the world map: slides to the next
+    // unlocked chapter.
+    void ChangeChapter(int direction);
+    // 0x004cd880: back out of the world map to the title.
+    void LeaveWorldMap();
+
 private:
     void BuildMainMenuItem(int index, FlashLibrary* library, class FlashMovieClip* clip,
                            MainMenuItem* items);
@@ -96,6 +129,13 @@ private:
 public:
 
     int m_state = MENU_NONE;   // +0x8e0
+
+    int                   m_worldChapter = 0;               // +0x388 the chapter shown on the world map
+    FlashLibrary*         m_worldLibrary = nullptr;         // +0x394 "worldmenu.am" etc.
+    FlashLibraryInstance* m_worldMap = nullptr;             // +0x398 "worldmap"
+    FlashElement*         m_worldPads[8] = {};              // +0x39c "worldpad1" .. "worldpad8"
+    FlashLibraryInstance* m_worldIdle = nullptr;            // +0x408 "idle" (menumeatboy.am)
+    FlashLibraryInstance* m_worldLevelSelect = nullptr;     // +0x40c "levelselect"
 
     FlashLibrary*         m_menuMeatBoyLibrary = nullptr;   // +0x404
     FlashLibrary*         m_transLibrary = nullptr;         // +0x4a4
@@ -135,6 +175,7 @@ extern GSMBMenu* g_menu;   // DAT_0070ac90
 extern class AudioCue* g_titleMusic;
 extern UILabel* g_versionLabel;      // DAT_0070aca0 "version 1.2.5"
 extern int g_isDemo;                 // DAT_007117a0 (0x004539c0 reads it)
-extern int g_menuStartsLevel;        // DAT_0070aca8   // DAT_0070ac9c audio/smbtitleloop.wav
+extern int g_menuStartsLevel;        // DAT_0070aca8
+extern int g_menuInputLock;          // DAT_0070ad00 1 while a menu transition plays
 
 } // namespace SMB_1

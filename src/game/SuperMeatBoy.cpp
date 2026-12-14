@@ -7,6 +7,7 @@
 #include "SMBInstructions.h"
 #include "SMBMenu.h"
 #include "SMBPortal.h"
+#include "SMBChapterData.h"
 #include "engine/Audio.h"
 #include "engine/RenderLayer.h"
 #include "engine/Camera.h"
@@ -18,6 +19,7 @@
 #include "engine/Registry.h"
 #include "engine/Window.h"
 #include "engine/Win32/File.h"
+#include "engine/Win32/UserProfile.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -35,8 +37,6 @@ int g_padJump = 0;
 int g_padSpecial = 2;
 int g_padUseAnalog = 1;
 
-static const int kProfileSetting0Default = 50;   // DAT_006f915c
-static const int kProfileSetting1Default = 70;   // DAT_006f9160
 int g_profileSetting0 = 100;
 int g_profileSetting1 = 100;
 int g_oldSaveFound = 0;
@@ -141,13 +141,15 @@ GSuperMeatBoy::GSuperMeatBoy(const char* commandLine)
     if (commandLine && strstr(commandLine, "-devmode"))
         m_devMode = 1;
     g_game = this;
+    // The chapter object (0x0046f400, TODO) creates the save data.
+    new SMBChapterData();
 }
 
 // 0x00467060
 void GSuperMeatBoy::Init()
 {
-    // TODO: 0x00456b10 x4 creates the four WinUserProfile slots
-    // (DAT_00711e10[0..3]).
+    for (int i = 0; i < 4; ++i)
+        new UserProfile(i);   // 0x00456b10: DAT_00711e10[0..3]
     LoadButtonMap();
     g_graphics->SetViewportMode(1);
     g_profileSetting0 = kProfileSetting0Default;
@@ -318,13 +320,19 @@ void GSuperMeatBoy::ChangeState(int state)
         HideIntroPlayer();
         break;
     case GAMESTATE_MAINMENU:
-        // TODO: 0x004c1f20 hides the main menu.
+        g_menu->HideMainMenu();
+        break;
+    case GAMESTATE_WORLDMAP:
+        // 0x00466ff0
+        Log_Printf(g_engineLog, "Hiding World Map");
+        g_menu->HideWorldMap();
+        Log_Printf(g_engineLog, "Finished Hiding World Map");
         break;
     case GAMESTATE_TITLE:
         g_menu->HideTitle();
         break;
     default:
-        // TODO: 9 (0x00466cf0), 10 (0x00466ff0).
+        // TODO: 9 (0x00466cf0).
         break;
     }
     switch (state) {
@@ -339,8 +347,14 @@ void GSuperMeatBoy::ChangeState(int state)
         // TODO: DAT_0070a1a4 = 0
         g_menu->ShowTitle(0);
         break;
+    case GAMESTATE_WORLDMAP:
+        // 0x0046a570
+        Log_Printf(g_engineLog, "Showing World Map");
+        g_menu->ShowWorldMap(0);
+        Log_Printf(g_engineLog, "Finished Showing World Map");
+        break;
     default:
-        // TODO: 0 (0x00469a30), 1, 9 (0x004695b0), 10 (0x0046a570), ...
+        // TODO: 0 (0x00469a30), 1, 9 (0x004695b0), ...
         break;
     }
     RenderLayer_Add(g_cutSceneManager);
@@ -357,6 +371,8 @@ void GSuperMeatBoy::Update()
     switch (m_state) {
     case GAMESTATE_MAINMENU:
     case GAMESTATE_TITLE:
+    case GAMESTATE_WORLDMAP:
+    case 9:
         if (g_menu)
             g_menu->Update();
         // TODO: 0x00461cd0

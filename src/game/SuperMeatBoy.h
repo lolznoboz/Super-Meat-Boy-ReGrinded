@@ -17,6 +17,7 @@ enum GameState
     GAMESTATE_INTRO = 3,      // the intro player (save notice, intro movies)
     GAMESTATE_MAINMENU = 0xc,
     GAMESTATE_TITLE = 0xd,    // "press start"
+    GAMESTATE_WORLDMAP = 10,  // the chapter select
 };
 
 class GSuperMeatBoy : public GameInterface
@@ -78,6 +79,8 @@ extern int g_padUseAnalog; // DAT_006f83cc  default 1
 
 // Settings kept in Reg0.dat as PROFILESETTING0 / PROFILESETTING1
 // (defaults 50 and 70; probably the music and sound volumes).
+static const int kProfileSetting0Default = 50;   // DAT_006f915c
+static const int kProfileSetting1Default = 70;   // DAT_006f9160
 extern int g_profileSetting0;   // DAT_006f9154
 extern int g_profileSetting1;   // DAT_006f9158
 extern int g_oldSaveFound;      // DAT_0070c168 "oldost": a savegame.dat existed on first run
