@@ -166,9 +166,12 @@ some 1,800 lines later).
 
 ## Audio and characters
 
-Audio (`src/engine/Audio.*`, `WaveFile.*`) uses XAudio2 2.9
-(`XAudio2Create`, part of Windows 10+) where the original creates
-XAudio2 2.7 through COM (`0x005305e0`). Every sound is a RIFF .wav of
+Audio (`src/engine/Audio.*`, `WaveFile.*`) uses XAudio2 2.9 from
+Microsoft's XAudio2Redist NuGet package (`xaudio2_9redist.dll`, copied
+next to the exe; Windows 7 SP1+), where the original creates XAudio2 2.7
+through COM (`0x005305e0`). The package goes in
+`../ThirdParty/XAudio2Redist/1.2.13`; without it CMake falls back to the
+Windows 10+ system XAudio2. Every sound is a RIFF .wav of
 MS-ADPCM data; the cue rebuilds an ADPCMWAVEFORMAT with the standard
 coefficient table (the original writes its last pair one field early).
 Playback, voices and the music refill thread are TODO.

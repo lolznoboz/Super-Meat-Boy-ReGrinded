@@ -71,7 +71,36 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Win32/File.cpp
 )
 target_include_directories(SuperMeatBoy PRIVATE src)
-target_link_libraries(SuperMeatBoy winmm shell32 xaudio2 ole32)
+target_link_libraries(SuperMeatBoy winmm shell32 ole32)
+
+# Audio: XAudio2 2.9 from Microsoft's XAudio2Redist NuGet package, which
+# ships xaudio2_9redist.dll next to the exe and runs on Windows 7 SP1 and
+# later. (The original used XAudio2 2.7 from the DirectX runtime.) Extract
+# the package to ../ThirdParty/XAudio2Redist/<version>, or point
+# XAUDIO2REDIST_DIR at it. Without it the build falls back to the
+# XAudio2 2.9 in Windows 10 and later.
+set(XAUDIO2REDIST_DIR "${CMAKE_SOURCE_DIR}/../ThirdParty/XAudio2Redist/1.2.13"
+    CACHE PATH "Extracted Microsoft.XAudio2.Redist NuGet package")
+set(XAUDIO2REDIST_NATIVE "${XAUDIO2REDIST_DIR}/build/native")
+if(EXISTS "${XAUDIO2REDIST_NATIVE}/include/xaudio2redist.h")
+    if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+        set(XAUDIO2REDIST_ARCH x86)
+    else()
+        set(XAUDIO2REDIST_ARCH x64)
+    endif()
+    target_include_directories(SuperMeatBoy BEFORE PRIVATE "${XAUDIO2REDIST_NATIVE}/include")
+    target_link_libraries(SuperMeatBoy
+        "${XAUDIO2REDIST_NATIVE}/$<IF:$<CONFIG:Debug>,debug,release>/lib/${XAUDIO2REDIST_ARCH}/xaudio2_9redist.lib")
+    add_custom_command(TARGET SuperMeatBoy POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${XAUDIO2REDIST_NATIVE}/$<IF:$<CONFIG:Debug>,debug,release>/bin/${XAUDIO2REDIST_ARCH}/xaudio2_9redist.dll"
+            "$<TARGET_FILE_DIR:SuperMeatBoy>")
+    # Windows 7 headers: keeps the code from using anything newer.
+    target_compile_definitions(SuperMeatBoy PRIVATE _WIN32_WINNT=0x0601)
+else()
+    message(WARNING "XAudio2Redist not found at ${XAUDIO2REDIST_DIR}: linking the Windows 10+ XAudio2.")
+    target_link_libraries(SuperMeatBoy xaudio2)
+endif()
 # Output named so it can't be confused with the original exe.
 set_target_properties(SuperMeatBoy PROPERTIES OUTPUT_NAME "SuperMeatBoy_recon")
 
