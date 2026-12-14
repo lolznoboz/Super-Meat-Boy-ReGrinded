@@ -45,7 +45,7 @@ Graphics::Graphics()
     D3DGraphics_Create();
     for (int i = 0; i < NUM_MATRICES; ++i)
         m_matrices[i].SetIdentity();
-    m_unk340 = 0;
+    m_numPushed = 0;
 }
 
 Graphics::~Graphics()
@@ -105,13 +105,103 @@ void Graphics::RestoreBackBuffer()
 
 // 0x004f2e50. The PC build tracks one texture (sampler 0); `slot` is
 // ignored. The texture is stamped with the frame it was last bound in.
-void Graphics::SetTexture(int slot, SMB_1::Texture* texture)
+int Graphics::SetTexture(int slot, SMB_1::Texture* texture)
 {
     (void)slot;
     m_desired->dirty |= DIRTY_TEXTURE;
     m_desired->texture = texture;
     if (texture)
         texture->m_unk18 = (int)g_frameCounter;
+    return 0;
+}
+
+// 0x004f2190
+void Graphics::SetTexGen(int unk0, int enabled, int transform, int index)
+{
+    GPUState& s = *m_desired;
+    if (index == -1)
+        index = s.numTexGens++;
+    else if (s.numTexGens <= index)
+        s.numTexGens = index + 1;
+    if (index >= s.numTexGens || index >= GPUState::MAX_TEXGENS)
+        FatalError("Invalid Pixel Stage, check the iIDX");
+    TexGen& g = s.texGens[index];
+    g.unk0 = unk0;
+    g.enabled = enabled;
+    g.transform = transform;
+    const TexGen& c = m_current.texGens[index];
+    if (g.unk0 != c.unk0 || g.enabled != c.enabled || g.transform != c.transform)
+        s.dirty |= DIRTY_VERTEXSHADER;
+}
+
+// 0x004f2bc0
+void Graphics::SetFogStage(int channel1, int channel1TexCoord, int channel2, int channel2TexCoord,
+                           int operation, int output)
+{
+    PixelStage& f = m_desired->fogStage;
+    f.channel1 = channel1;
+    f.channel1TexCoord = channel1TexCoord;
+    f.channel2 = channel2;
+    f.channel2TexCoord = channel2TexCoord;
+    f.operation = operation;
+    f.output = output;
+    if (memcmp(&f, &m_current.fogStage, sizeof(PixelStage)) != 0)
+        m_desired->dirty |= DIRTY_PIXELSHADER;
+}
+
+// 0x004f2d20
+void Graphics::SetShaderParams(float x, float y, float z, float w)
+{
+    float* p = m_desired->shaderParams;
+    p[0] = x; p[1] = y; p[2] = z; p[3] = w;
+}
+
+// 0x004f2c90
+void Graphics::SetMatrix(int index, const Matrix44* src)
+{
+    m_desired->dirty |= DIRTY_MATRICES;
+    if (src)
+        m_matrices[index] = *src;
+    else
+        m_matrices[index].SetIdentity();
+    m_desired->matricesChanged = 1;
+}
+
+// Rebuilds MATRIX 1 from the stack. Like the original, this marks the
+// matrices dirty without setting matricesChanged: the next EditMatrix
+// (every draw path makes one) uploads the product.
+static void RebuildStackProduct(Matrix44& out, const Matrix44* stack, int count)
+{
+    out.SetIdentity();
+    for (int j = count - 1; j >= 0; --j)
+        Matrix44::Multiply(out, out, stack[j]);
+}
+
+// 0x004f28d0
+void Graphics::PushMatrix(int index)
+{
+    m_desired->dirty |= DIRTY_MATRICES;
+    if (m_numPushed >= MAX_PUSHED)
+        FatalError("Not enough matrix memory");
+    m_stack[m_numPushed++] = m_matrices[index];
+    RebuildStackProduct(m_matrices[1], m_stack, m_numPushed);
+}
+
+// 0x004f26c0
+void Graphics::PopMatrix()
+{
+    m_desired->dirty |= DIRTY_MATRICES;
+    if (m_numPushed > 0)
+        --m_numPushed;
+    RebuildStackProduct(m_matrices[1], m_stack, m_numPushed);
+}
+
+// 0x004f2e30 -> 0x00628ac0. Register table DAT_006bc1b8: the 3x4
+// transforms from c4, the 2x4 ones (slots 8..15) from c28.
+void Graphics::SetTexGenMatrix(int slot, const Matrix44& m)
+{
+    static const int kRegisters[16] = { 4, 7, 10, 13, 16, 19, 22, 25, 28, 30, 32, 34, 36, 38, 40, 42 };
+    g_d3dGraphics->Device()->SetVertexShaderConstantF(kRegisters[slot], m.m, 3);
 }
 
 // 0x004f2dc0

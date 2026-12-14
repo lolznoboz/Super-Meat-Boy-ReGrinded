@@ -34,7 +34,8 @@ public:
     void ReleaseRenderTarget();                     // 0x004f2f30
 
     // Desired state
-    void SetTexture(int slot, SMB_1::Texture* texture);           // 0x004f2e50
+    // 0x004f2e50. Returns the texture slot used (always 0 on PC).
+    int  SetTexture(int slot, SMB_1::Texture* texture);
     void SetRenderState(int slot, uint32_t value);                // 0x004f2dc0
     void SetSamplerState(int sampler, int slot, uint32_t value);  // 0x004f2df0
     void ClearPixelStages();                                      // 0x004f2af0
@@ -42,7 +43,23 @@ public:
     void SetPixelStage(int channel1, int channel1TexCoord, int channel2, int channel2TexCoord,
                        int operation, int output, int index = -1);
     void ClearTexGens();                                          // 0x004f2b10
+    // 0x004f2190. index -1 appends a generator.
+    void SetTexGen(int unk0, int enabled, int transform, int index = -1);
     void DisableFog();                                            // 0x004f2320
+    // 0x004f2bc0: the stage appended to every draw while fog is enabled
+    // (render layers use it to tint everything by the layer colour).
+    void SetFogStage(int channel1, int channel1TexCoord, int channel2, int channel2TexCoord,
+                     int operation, int output = OUT_RESULT);
+    void SetShaderParams(float x, float y, float z, float w);     // 0x004f2d20
+    // 0x004f2c90: copies `src` into matrix `index` (identity if NULL).
+    void SetMatrix(int index, const Matrix44* src);
+    // 0x004f28d0 / 0x004f26c0: push matrix `index` onto the stack, whose
+    // product (outermost push applied last) is kept in MATRIX 1.
+    void PushMatrix(int index);
+    void PopMatrix();
+    // 0x004f2e30 -> 0x00628ac0: a texture-coordinate transform (3 rows)
+    // straight to its vertex shader constants.
+    void SetTexGenMatrix(int slot, const Matrix44& m);
     Matrix44& EditMatrix(int index);                              // 0x004f2690
     void SetMatrixMode(int mode);                                 // 0x004f2ce0
     void SetViewportMode(int mode) { m_viewportMode = mode; }     // 0x004f2680
@@ -54,8 +71,10 @@ public:
     const Matrix44& Matrix(int i) const { return m_matrices[i]; }
 
 private:
+    enum { MAX_PUSHED = 8 };
     Matrix44        m_matrices[NUM_MATRICES];   // +0x000
-    int             m_unk340 = 0;               // +0x340
+    Matrix44        m_stack[MAX_PUSHED];        // +0x100
+    int             m_numPushed = 0;            // +0x340
     int             m_viewportMode = 0;         // +0x348
     GPUState        m_current;                  // +0x34c
     GPUState        m_desiredStorage;           // +0x688

@@ -83,6 +83,13 @@ public:
     const AtlasRect& Rect(int i) const { return m_rects[i]; }
     Texture*         GetTexture() const { return m_texture; }
 
+    // 0x00516d00: binds the atlas texture and sets texture-coordinate
+    // generator 0 to map the 0..1 quad onto sprite `index`. A "10XI" atlas
+    // insets each sprite by its padding (5, 3.75 or 3 texels by detail
+    // level); for `singleTexel` (the "dot" marker sprites) it samples just
+    // the sprite's centre. Returns the texture slot.
+    int Bind(int slot, int index, bool singleTexel) const;
+
 private:
     AtlasRect* m_rects = nullptr;   // +0x00
     int        m_count = 0;         // +0x04

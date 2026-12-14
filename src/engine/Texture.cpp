@@ -1,11 +1,14 @@
 // Src\Texture.cpp and Src\D3DTexture.cpp
 #include "Texture.h"
 #include "D3DGraphics.h"
+#include "Engine.h"
+#include "Graphics.h"
 #include "Log.h"
 #include "ResourcePool.h"
 #include "Win32/File.h"
 
 #include <wincodec.h>
+#include <assert.h>
 #include <vector>
 
 #pragma comment(lib, "windowscodecs.lib")
@@ -17,6 +20,9 @@ static const D3DFORMAT kTextureFormats[] = { D3DFMT_R8G8B8, D3DFMT_A8R8G8B8, D3D
 static int g_textureCount = 0;   // DAT_0070c2b4
 
 namespace SMB_1 {
+
+static const uint32_t kAtlasMagic = 0x49583031;   // "10XI"
+
 Texture::~Texture()
 {
     if (g_resourcePool)
@@ -179,7 +185,7 @@ TextureAtlas::TextureAtlas(Texture* texture, const char* coordsPath)
     File file(desc);
     uint32_t bytes = file.Size();
     file.ReadValue(m_magic);
-    if (m_magic == 0x49583031) {   // "10XI"
+    if (m_magic == kAtlasMagic) {
         bytes -= 4;
     } else {
         m_magic = 0;
@@ -198,6 +204,71 @@ TextureAtlas::~TextureAtlas()
 {
     delete[] m_rects;
     delete m_texture;
+}
+
+// 0x00516d00
+int TextureAtlas::Bind(int slot, int index, bool singleTexel) const
+{
+    assert(m_texture && "No Texture Specified");
+    if (index > m_count - 1)
+        index = m_count - 1;
+    g_graphics->ClearTexGens();
+    int used = g_graphics->SetTexture(slot, m_texture);
+    g_graphics->SetTexGen(0, 2, 8);   // 2x4 transform of texcoord 0
+
+    // Centre the quad's 0..1 texcoords on the origin, then scale, rotate
+    // and move them onto the sprite.
+    Matrix44 m, sprite;
+    const float centre[2] = { -0.5f, -0.5f };
+    m.SetScaleRotateTranslate(nullptr, nullptr, centre);
+    const AtlasRect& r = m_rects[index];
+    const float texW = (float)(uint16_t)m_texture->m_width;
+    const float texH = (float)(uint16_t)m_texture->m_height;
+    float scale[2], move[2];
+    float rotation = r.rotation;
+    if (m_magic == kAtlasMagic) {
+        if (!singleTexel) {
+            float pad = g_detailLevel == DETAIL_HIGH ? 5.0f : g_detailLevel == DETAIL_MED ? 3.75f : 3.0f;
+            float padU = pad / texW, padV = pad / texH;
+            float w = r.w - padU * 2.0f, h = r.h - padV * 2.0f;
+            if (rotation == 0.0f) {
+                scale[0] = w; scale[1] = h;
+            } else {
+                scale[0] = h; scale[1] = w;
+            }
+            move[0] = w * 0.5f;
+            move[1] = h * 0.5f;
+            sprite.SetScaleRotateTranslate(scale, &rotation, move);
+            Matrix44::Multiply(m, m, sprite);
+            m.m[3] += r.u + padU;
+            m.m[7] += r.v + padV;
+        } else {
+            float texel = 1.0f / texW;
+            scale[0] = scale[1] = texel;
+            move[0] = move[1] = texel * 0.5f;
+            sprite.SetScaleRotateTranslate(scale, &rotation, move);
+            Matrix44::Multiply(m, m, sprite);
+            m.m[3] += r.w * 0.5f + r.u;
+            m.m[7] += r.h * 0.5f + r.v;
+        }
+    } else {
+        // Older atlases: a fixed 2-texel inset on the far edges.
+        float insetU = 2.0f / texW, insetV = 2.0f / texH;
+        if (rotation == 0.0f) {
+            scale[0] = r.w - insetU; scale[1] = r.h - insetV;
+        } else {
+            scale[0] = r.h - insetV; scale[1] = r.w - insetU;
+        }
+        move[0] = r.w * 0.5f;
+        move[1] = r.h * 0.5f;
+        sprite.SetScaleRotateTranslate(scale, &rotation, move);
+        Matrix44::Multiply(m, m, sprite);
+        m.m[3] += r.u;
+        m.m[7] += r.v;
+    }
+    m.ToTextureTransform();   // 0x00452c90
+    g_graphics->SetTexGenMatrix(8, m);
+    return used;
 }
 
 } // namespace SMB_1

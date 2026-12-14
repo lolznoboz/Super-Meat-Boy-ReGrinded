@@ -30,30 +30,30 @@ enum FlashEntryType
     FLASH_EDITABLE_TEXTFIELD = 4,
 };
 
+class FlashLibraryInstance;
+
+// DAT_0070acb4 / DAT_006f79bc: how the 16:9 art is fitted to the screen
+// (0 as is; 1 / 2 stretched vertically / horizontally by 1 + g_aspectExtra).
+extern int   g_aspectMode;
+extern float g_aspectExtra;
+
 class FlashLibraryEntry
 {
 public:
     virtual ~FlashLibraryEntry() {}
+    // vtable slot 1: draws the entry at `time` (seconds into its own
+    // timeline) with the accumulated colour transform. `placement` is the
+    // instance or element being drawn; MATRIX 0 already holds its
+    // transform.
+    virtual void Draw(float time, const float* colorOffset, const float* colorMult,
+                      FlashLibraryInstance* placement) {}
+
     FlashLibrary* m_library = nullptr;   // +0x04
     int           m_type = 0;            // +0x08
 };
 
-// One placed symbol in a key (0x98 bytes).
-struct FlashElement
-{
-    uint32_t      symbol = 0;            // +0x10 entry index in the library
-    FlashLibrary* library = nullptr;     // +0x20
-    float         x = 0, y = 0;          // +0x24
-    float         scaleX = 0, scaleY = 0;// +0x34
-    float         skewX = 0, skewY = 0;  // +0x3c radians
-    float         pivotX = 0, pivotY = 0;// +0x44
-    float         chainStart = 0;        // +0x50 start time of the first key in its tween chain
-    float         colorOffset[4] = {};   // +0x64 r, g, b, a  (file value / 255)
-    float         colorPercent[4] = {};  // +0x74 r, g, b, a  (file value / 100)
-    uint32_t      flags = 0;             // +0x84
-    FlashElement* next = nullptr;        // +0x88 same symbol in the next key
-    FlashElement* prev = nullptr;        // +0x8c same symbol in the previous key
-};
+class FlashLibraryInstance;
+typedef FlashLibraryInstance FlashElement;   // a placed symbol in a key
 
 struct FlashKey   // 0x20 bytes
 {
@@ -78,14 +78,27 @@ public:
     FlashMovieClip() { m_type = FLASH_MOVIECLIP; }
     ~FlashMovieClip() override;
 
+    // 0x00503480: pushes MATRIX 0 so the clip's elements draw inside it.
+    void Draw(float time, const float* colorOffset, const float* colorMult,
+              FlashLibraryInstance* placement) override;
+
+    // 0x005036b0: wraps (looping) or clamps `time`, then draws the key
+    // under it on every layer, tweening towards the next key.
+    void DrawTimeline(float time, const float* colorOffset, const float* colorMult,
+                      FlashLibraryInstance* placement);
+
+    // 0x00501600: the key of `layer` containing `time` (and the one after
+    // it). Returns the end time of the key found.
+    static double FindKey(const FlashLayer& layer, double time, FlashKey** key, FlashKey** next);
+
     int         m_loops = 0;          // +0x10 flags & 1
-    int         m_unk14 = 1;          // +0x14
+    int         m_playing = 1;        // +0x14 cleared when a one-shot clip reaches its end
     float       m_duration = 0;       // +0x18 longest layer
     float       m_width = 0;          // read from the file; where the original keeps
     float       m_height = 0;         // them is not visible in the export
     int         m_numLayers = 0;      // +0x24 flags >> 1
     FlashLayer* m_layers = nullptr;   // +0x28 bottom layer first
-    double      m_unk30 = -1.0;       // +0x30
+    double      m_lastTime = -1.0;    // +0x30 time drawn last
 };
 
 // A clip whose name contains "textfield" (0x40 bytes).
@@ -105,6 +118,11 @@ class FlashTextField : public FlashLibraryEntry
 public:
     explicit FlashTextField(int alignment);   // 0x004fed40
     ~FlashTextField() override;
+
+    // 0x005035e0: draws the text at the placement's position, sized by
+    // its x scale and coloured by the colour transform.
+    void Draw(float time, const float* colorOffset, const float* colorMult,
+              FlashLibraryInstance* placement) override;
     FontEmitter* m_emitter = nullptr;   // +0x0c
     int          m_unk10 = 1;           // +0x10
 };
@@ -114,25 +132,54 @@ class FlashSymbol : public FlashLibraryEntry
 {
 public:
     FlashSymbol() { m_type = FLASH_SYMBOL; }
+
+    // 0x005034c0: one textured quad, the atlas sprite scaled to the
+    // symbol's size, tinted by the colour transform.
+    void Draw(float time, const float* colorOffset, const float* colorMult,
+              FlashLibraryInstance* placement) override;
+
     float m_halfWidth = 0, m_halfHeight = 0;   // +0x0c? copied by 0x004555e0
     int   m_bitmap = 0;                        // +0x14 (symbol index >> 1) - number of clips
 };
 
-// A playing copy of a movie clip (0x98 bytes).
+// A playing copy of a library entry (0x98 bytes). The same structure is
+// used for the elements placed in a clip's keys, which is why it carries
+// tween links.
 class FlashLibraryInstance : public RenderLayerObject
 {
 public:
-    FlashLibraryInstance(FlashLibrary* library, int clip);
+    FlashLibraryInstance();                                  // 0x004feab0
+    FlashLibraryInstance(FlashLibrary* library, int entry);  // 0x00501800 (inlined)
 
-    int           m_clip = -1;          // +0x10
-    int           m_unk14 = 1;          // +0x14
+    // 0x00503240 (vtable slot 1): draws the entry at the instance's
+    // position, scale and rotation and advances its time.
+    void Render() override;
+
+    // 0x00503d10: draws an element of a key. `tween` (0..1) interpolates
+    // towards m_next.
+    void DrawElement(float time, float tween, const float* colorOffset, const float* colorMult);
+
+    int           m_entry = -1;         // +0x10 entry (clip or symbol) index
+    int           m_visible = 1;        // +0x14
+    uint8_t       m_flip = 0;           // +0x18 1 / 2: stretch for the screen aspect (0x00503a90)
+    float         m_flipOffset = 0;     // +0x1c x added when stretched
     FlashLibrary* m_library = nullptr;  // +0x20
+    float         m_position[3] = {};   // +0x24 x, y, z
+    float         m_unk30 = 0;          // +0x30
     float         m_scale[2] = { 1.0f, 1.0f };   // +0x34
-    double        m_time = 0;           // +0x58 (engine time step x speed at creation)
+    float         m_skew[2] = {};       // +0x3c radians; equal for a plain rotation
+    float         m_pivot[2] = {};      // +0x44
+    float         m_time = 0;           // +0x4c seconds into the timeline
+    float         m_startTime = 0;      // +0x50 elements: start of their tween chain
+    double        m_lastStep = 0;       // +0x58 step added on the last frame
     float         m_speed = 1.0f;       // +0x60
-    float         m_color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };   // +0x74
-    int           m_unk94 = 1;          // +0x94
-    // TODO: the remaining fields (position, playback state) and drawing.
+    float         m_colorOffset[4] = {};   // +0x64 added (r, g, b, a)
+    float         m_colorMult[4] = { 1.0f, 1.0f, 1.0f, 1.0f };   // +0x74 multiplied
+    uint32_t      m_hidden = 0;         // +0x84 instances: not drawn; elements: file flags
+    FlashLibraryInstance* m_next = nullptr;   // +0x88 same symbol in the next key
+    FlashLibraryInstance* m_prev = nullptr;   // +0x8c same symbol in the previous key
+    int           m_unk90 = 0;          // +0x90
+    int           m_playState = 1;      // +0x94 1 playing, 2 held by the pause, 0 stopped
 };
 
 class FlashLibrary
@@ -157,6 +204,11 @@ public:
     int         NumTextFields() const { return m_numTextFields; }
     const char* Name(int i) const     { return m_namePtrs[i]; }
     TextureAtlas* Atlas() const       { return m_atlas; }
+    float       Fps() const           { return m_fps; }
+    int         LoaderGroup() const   { return m_loaderGroup; }
+
+    // 0x00503b50: binds bitmap `bitmap` of the atlas with linear filtering.
+    int BindBitmap(int bitmap);
 
 private:
     // 0x00501320: finds clip `name` and returns the symbol of its first

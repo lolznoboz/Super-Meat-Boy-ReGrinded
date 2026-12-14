@@ -12,13 +12,15 @@
 namespace SMB_1 {
 
 class RenderLayer;
+class Texture;
 
 // RenderLayerObject: vtable + 3 links (0x10 bytes).
 class RenderLayerObject
 {
 public:
     virtual ~RenderLayerObject() {}
-    // TODO: name the other vtable slots (update, draw, ...).
+    // vtable slot 1: draws the object; called by its layer each frame.
+    virtual void Render() {}
 
     RenderLayerObject* m_next = nullptr;   // +0x04
     RenderLayerObject* m_prev = nullptr;   // +0x08
@@ -33,6 +35,11 @@ public:
     RenderLayer();
     virtual ~RenderLayer();
 
+    // 0x004f46f0 (vtable slot 1): tints by m_color through the fog stage,
+    // binds the layer's render target if it has one, and renders every
+    // object in order.
+    virtual void Render();
+
     // 0x004f4010: appends `obj`, taking it out of its old layer first.
     void AddObject(RenderLayerObject* obj);
     // 0x004f4630
@@ -40,13 +47,13 @@ public:
 
     RenderLayerObject* m_first = nullptr;  // +0x04
     RenderLayerObject* m_last = nullptr;   // +0x08
-    int                m_unk0c = 0;        // +0x0c
+    Texture*           m_renderTarget = nullptr; // +0x0c
     GPUState           m_state;            // +0x10 reset by 0x004f1e70
     RenderLayer*       m_nextLayer = nullptr; // +0x34c
     RenderLayer*       m_prevLayer = nullptr; // +0x350
     CRITICAL_SECTION   m_lock;             // +0x354
     float              m_color[4];         // +0x36c white (DAT_006f8d8c)
-    int                m_unk37c = 0;       // +0x37c
+    float              m_shaderParam = 0;  // +0x37c x of the pixel shader's vShaderParams
     int                m_enabled = 1;      // +0x380 (name guessed)
 };
 
@@ -57,6 +64,9 @@ void RenderLayer_Add(RenderLayer* layer);
 void RenderLayer_Remove(RenderLayer* layer);
 
 RenderLayer* RenderLayer_First();   // DAT_0070b660
+
+// 0x004f47e0: renders every enabled layer, first to last.
+void RenderLayer_RenderAll();
 
 // 0x00505330: creates and adds g_uiLayer, loads the font (0x00505130).
 void UIBase_Init();

@@ -1,6 +1,7 @@
 // Src\RenderLayer.cpp, plus UIBase_Init from Src\UIBase.cpp
 #include "RenderLayer.h"
 #include "FontEmitter.h"
+#include "Graphics.h"
 
 namespace SMB_1 {
 
@@ -153,6 +154,32 @@ void RenderLayer_Remove(RenderLayer* layer)
 RenderLayer* RenderLayer_First()
 {
     return g_firstLayer;
+}
+
+// 0x004f46f0
+void RenderLayer::Render()
+{
+    ScopedLock lock(m_lock);
+    // The fog stage blends every draw towards the layer colour (pixel
+    // constant 1) by vShaderParams.x; 0 leaves it untouched.
+    g_graphics->SetFogStage(SRC_OUTCOLOR, 0, SRC_CONSTANT2, 0, OP_LERP_X);
+    g_graphics->SetShaderParams(m_shaderParam, 0.0f, 0.0f, 0.0f);
+    g_graphics->SetPixelConstant(1, m_color);
+    if (m_renderTarget)
+        g_graphics->SetRenderTarget(m_renderTarget);
+    for (RenderLayerObject* obj = m_first; obj; obj = obj->m_next)
+        obj->Render();
+    g_graphics->DisableFog();
+}
+
+// 0x004f47e0. The original also holds a second lock (DAT_0070b66c).
+void RenderLayer_RenderAll()
+{
+    ScopedLock lock(ListLock());
+    for (RenderLayer* layer = g_firstLayer; layer; layer = layer->m_nextLayer) {
+        if (layer->m_enabled == 1)
+            layer->Render();
+    }
 }
 
 // 0x00505330

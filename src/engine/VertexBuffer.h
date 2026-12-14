@@ -25,6 +25,9 @@ struct VertexBuffer
     uint32_t                frequencyType; // +0x10
     uint32_t                frequency;     // +0x14
     IDirect3DVertexBuffer9* d3d;           // +0x18
+    int                     lockCount = 0; // +0x1c
+    bool                    dynamic = false;
+    void*                   lockedData = nullptr;
     ~VertexBuffer() { if (d3d) d3d->Release(); }
 };
 
@@ -74,3 +77,18 @@ enum PrimitiveType { PRIM_TRIANGLELIST = 0, PRIM_TRIANGLEFAN = 1, PRIM_TRIANGLES
 VertexStream* VertexStream_Create(uint8_t numStreams, uint32_t primitiveCount, uint32_t vertexCount,
                                   uint32_t primitiveType, VertexBuffer* const* streams,
                                   VertexDeclaration* declaration);
+
+// 0x00515e60 / 0x00515f50: lock the whole buffer for writing (discarding
+// a dynamic buffer) and unlock it.
+void* VertexBuffer_Lock(VertexBuffer* vb);
+void  VertexBuffer_Unlock(VertexBuffer* vb);
+// 0x00515ea0: grows the buffer to at least `size` bytes (contents lost).
+void  VertexBuffer_Resize(VertexBuffer* vb, uint32_t size);
+
+// Shared device resources, created with the device (Engine.cpp, 0x005158a0).
+extern VertexDeclaration* g_declPos2Tex2;    // DAT_0070c264
+extern VertexDeclaration* g_declPos3Tex2;    // DAT_0070c268
+extern VertexDeclaration* g_declPos2Color;   // DAT_0070c26c
+extern VertexDeclaration* g_declPos2;        // DAT_0070c270
+// A triangle strip over -1..1 with 0..1 texcoords.
+extern VertexStream*      g_fullscreenQuad;  // DAT_0070c260

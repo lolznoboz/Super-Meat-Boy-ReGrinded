@@ -119,13 +119,45 @@ replacement" in the code.
 | `0x00516300` | `TextureAtlas` (texture + `_coords.itx`) | `src/engine/Texture.cpp` |
 | `0x004f3de0` `0x004f3f50` `0x004f4550` `0x004f4010` `0x004f4880` | `RenderLayer` constructor, add layer, remove layer, add object, swap layers | `src/engine/RenderLayer.cpp` |
 | `0x00505330` | `UIBase_Init` (UI layer + font) | `src/engine/RenderLayer.cpp` |
-| `0x004f4a50` `0x004f67d0` | `FontEmitter` constructor, `SetText` (layout `0x004f54c0` TODO) | `src/engine/FontEmitter.cpp` |
+| `0x004f4a50` `0x004f67d0` `0x004f5010` `0x004f53b0` | `FontEmitter` constructor, `SetText`, create / release page buffers | `src/engine/FontEmitter.cpp` |
 | `0x004fd200` | `FlashLibrary` constructor (.am loader) | `src/engine/Animation.cpp` |
 | `0x005005f0` `0x005005c0` `0x00500990` | texture atlas job, device created / released | `src/engine/Animation.cpp` |
 | `0x00501800` `0x00501a60` `0x00501320` `0x005016b0` | find movie clip, find text field, marker symbol, entry by index | `src/engine/Animation.cpp` |
 | `0x004fe900` `0x004fed40` | `FlashEditableTextField`, `FlashTextField` constructors | `src/engine/Animation.cpp` |
 | `0x00500260` `0x00502050` | load sound (existence only; cue TODO), new cue sets | `src/engine/Animation.cpp` |
 | `0x00453d80` | `PlatformPath` ("pc" / "pc_med" / "pc_low" + path) | `src/engine/Engine.cpp` |
+
+## Drawing
+
+| Address | Function | File |
+|---|---|---|
+| `0x004f8640` `0x004f8fe0` `0x004f96e0` `0x004f90c0` | engine frame, 16.666 ms wait, fixed-step update (timing part), render | `src/engine/Engine.cpp` |
+| `0x004f8d30` `0x004f9920` `0x004f99b0` | ticked flag, step in seconds, step in ms | `src/engine/Engine.h` |
+| `0x004f47e0` `0x004f46f0` | render all enabled layers, layer render (fog-stage tint, objects) | `src/engine/RenderLayer.cpp` |
+| `0x004f28d0` `0x004f26c0` `0x004f2c90` | push / pop matrix (product in MATRIX 1), set matrix | `src/engine/Graphics.cpp` |
+| `0x004f2190` `0x004f2e30` `0x004f2bc0` `0x004f2d20` | texgen, texgen matrix (vertex constants via `0x00628ac0`), fog stage, shader params | `src/engine/Graphics.cpp` |
+| `0x00451af0` `0x00452280` `0x004523d0` `0x00452c90` | scale, scale-rotate-translate, scale-skew-translate, to texture transform | `src/engine/Matrix.h` |
+| `0x005047e0` `0x00504750` | camera ortho, apply camera mode | `src/engine/Camera.cpp` |
+| `0x00516d00` | atlas sprite: bind texture, texcoord transform for one sprite | `src/engine/Texture.cpp` |
+| `0x00515ea0` `0x00515e60` `0x00515f50` | vertex buffer resize, lock, unlock | `src/engine/VertexBuffer.cpp` |
+| `0x004f54c0` `0x004f6440` `0x004f6250` `0x004f6790` | font layout (quads per page), font render, line offset, set height | `src/engine/FontEmitter.cpp` |
+| `0x004f6180` `0x004f61e0` | font glyph lookup, kerning | `src/engine/FontEmitter.cpp` |
+| `0x004feab0` `0x00503240` `0x00503a90` | `FlashLibraryInstance` constructor, render, aspect scale | `src/engine/Animation.cpp` |
+| `0x00503480` `0x005036b0` `0x00501600` | clip draw, timeline (wrap / clamp, keys, tweens), find key | `src/engine/Animation.cpp` |
+| `0x00503d10` | element draw (pivot, skew, tween, colour transform) | `src/engine/Animation.cpp` |
+| `0x005034c0` `0x005035e0` `0x00503b50` | symbol draw, text field draw, bind bitmap | `src/engine/Animation.cpp` |
+| `0x00464070` `0x00464580` `0x00464730` `0x00463c60` | cutscene manager render, loading screen draw, show / hide loading | `src/game/CutSceneManager.cpp` |
+
+Elements in a clip's keys are `FlashLibraryInstance`s (the loader builds
+them with the instance constructor `0x004feab0`), which is why an
+instance has tween links.
+
+Deviations: the frame clears the back buffer to black before the layers
+(the original does not clear there); timeline sounds (`0x00502af0`), the
+pause hand-off of `m_playState`, the letterbox bars (`0x00512d10`) and the
+input / UI / game updates inside `0x004f96e0` are TODO. Nothing shows the
+loading screen at startup: the game calls `ShowLoading` when it loads
+levels.
 
 The loader thread runs at the lowest priority, so where its "Creating
 Texture Package" / "Deleting texture package" lines fall in the engine log
@@ -138,9 +170,9 @@ some 1,800 lines later).
 2. D3D9 graphics: device, GPUState, shader assembly and compiling, vertex
    buffers, PNG textures, render test and the EFIGS font are done.
    buttonmap.cfg, render layers, the loader, texture packages and .am
-   loading are done. Next: drawing the layers (render loop), text layout
-   (`0x004f54c0`), animation playback and drawing, so the loading screen
-   shows; then characters (`0x004dee80`, "Loading Character"), audio cues
+   loading are done. The render loop, text layout and drawing, and
+   animation playback and drawing are done (the loading screen draws).
+   Next: characters (`0x004dee80`, "Loading Character"), audio cues
    (`0x004fab20`) and the title screen. Engine input object
    (`0x00506540`) is still TODO.
 3. Level load (`LevelBase.cpp`, `SMBPalette.cpp`) and `MeatBoyCharactor.cpp`

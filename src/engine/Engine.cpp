@@ -367,22 +367,101 @@ bool Engine::Run()
     return keepRunning;
 }
 
+// Time accumulated towards the next fixed step, and since the last step
+// (DAT_0070bee8 / DAT_0070bef0, microseconds).
+static int64_t g_stepAccumulator = 0;
+static int64_t g_sinceLastStep = 0;
+
+// 0x004f8fe0: spins (yielding) until 16.666 ms have passed since the last
+// frame, then records the wait.
+void Engine::WaitForFrame()
+{
+    LARGE_INTEGER now;
+    int64_t micros;
+    for (;;) {
+        QueryPerformanceCounter(&now);
+        micros = (now.QuadPart - g_perfStart.QuadPart) * 1000000 / g_perfFrequency.QuadPart;
+        if (micros > 0xffffffffLL)
+            break;
+        if (micros < 0x4114)
+            Sleep(0);
+        if (micros >= 0x411a)
+            break;
+    }
+    g_perfStart = now;
+    m_frameMicros = micros;
+    m_totalMicros += micros;
+    m_frameMs = (int)(micros / 1000);
+    m_totalMs += m_frameMs;
+}
+
+// 0x004f96e0. Only the timing is rebuilt; the input, sound, UI and game
+// updates that follow it in the original are TODO.
+void Engine::Update()
+{
+    // SteamAPI_RunCallbacks, 0x00510e70 (loader), 0x004539b0 (input) ...
+    m_ticked = 0;
+    g_stepAccumulator += m_frameMicros;
+    g_sinceLastStep += m_frameMicros;
+    if (g_stepAccumulator < m_fixedStepMicros)
+        return;
+    m_ticked = 1;
+    g_stepAccumulator %= m_fixedStepMicros;
+    if (g_sinceLastStep <= m_fixedStepMicros) {
+        m_stepMs = m_fixedStepMs;
+        m_stepMicros = m_fixedStepMicros;
+        m_stepSecondsF = m_fixedStepF;
+        m_stepSeconds = m_fixedStep;
+    } else {
+        // A slow frame: the step covers the real time since the last one.
+        m_stepMicros = g_sinceLastStep;
+        m_stepMs = (int)(g_sinceLastStep / 1000);
+        m_stepSecondsF = (float)g_sinceLastStep / 1e6f;
+        m_stepSeconds = (double)g_sinceLastStep / 1000000.0;
+    }
+    g_sinceLastStep = 0;
+    // TODO: pads (0x005069f0 / 0x00507000), 0x004fca80, 0x005040f0, sound
+    // (0x0051b510), 0x00454d70, then the game's update (vtable slot 1)
+    // and the UI (0x00505420).
+    if (m_game)
+        m_game->Update();
+}
+
+// 0x004f90c0
+void Engine::Render()
+{
+    g_graphics->BeginFrame();
+    // The original never clears here (each screen draws over the whole
+    // target); with nothing else drawn yet the back buffer is cleared so
+    // the frame starts from black.
+    static const Color black = { 0.0f, 0.0f, 0.0f, 1.0f };
+    g_graphics->Clear(black, 7);
+    if (m_ticked) {
+        SMB_1::RenderLayer_RenderAll();
+        // TODO: the Steam overlay hook (0x00454da0) and the letterbox
+        // bars (0x00512d10).
+    }
+    g_graphics->EndFrame();
+}
+
 // 0x004f8640
 void Engine::Frame()
 {
-    // TODO: timing (0x004f96e0), the game update/render callbacks and the
-    // worker thread hand-off. For now: clear to black and present.
     if (!g_graphics)
         return;
+    WaitForFrame();
     if (g_deviceLost) {
         // TODO: device reset (0x004f2a60 with the current resolution).
-        Sleep(50);
+        g_graphics->ClearTexGens();
+        g_graphics->ClearPixelStages();
         return;
     }
-    static const Color black = { 0.0f, 0.0f, 0.0f, 1.0f };
-    g_graphics->BeginFrame();
-    g_graphics->Clear(black, 7);
-    g_graphics->EndFrame();
+    // The original also keeps a timeGetTime() clock (+0x38..+0x54,
+    // DAT_0070bee0) for the game.
+    Update();
+    // TODO: the worker-thread hand-off (DAT_00711ed0 / DAT_00711ed8).
+    Render();
+    ++g_frameCounter;
 }
 
 // --- graphics setup ---------------------------------------------------------

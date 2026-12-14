@@ -49,6 +49,13 @@ public:
     // 0x004f8640
     void Frame();
 
+    // 0x004f8d30: whether this frame ran a fixed update step.
+    bool Ticked() const { return m_ticked != 0; }
+    // 0x004f9920: the step in seconds, 0 when the frame did not tick.
+    double TimeStep() const { return m_ticked ? m_stepSeconds : 0.0; }
+    // 0x004f99b0: the step in milliseconds, 0 when the frame did not tick.
+    int TimeStepMs() const { return m_ticked ? m_stepMs : 0; }
+
 private:
     void ParseCommandLine(const char* commandLine);
     void ParseArgument(const char* arg, bool singleArgument);
@@ -60,6 +67,24 @@ private:
     float RunRenderTest();          // 0x004f8850: "Initial Render Test" timings, picks g_detailLevel
     void DestroyGraphics();
     void InitSteam();               // SteamAPI_Init and friends
+
+    void WaitForFrame();            // 0x004f8fe0
+    void Update();                  // 0x004f96e0
+    void Render();                  // 0x004f90c0
+
+    // Frame timing. The original keeps the waits in microseconds.
+    int64_t        m_totalMicros = 0;          // +0x00
+    int64_t        m_frameMicros = 0;          // +0x08 last wait
+    int            m_totalMs = 0;              // +0x10
+    int            m_frameMs = 0;              // +0x14
+    float          m_fixedStepF = 1.0f / 60.0f;  // +0x18
+    int64_t        m_fixedStepMicros = 16666;  // +0x28
+    int            m_fixedStepMs = 16;         // +0x30
+    float          m_stepSecondsF = 1.0f / 60.0f; // +0x68
+    double         m_stepSeconds = 1.0 / 60.0; // +0x70
+    int64_t        m_stepMicros = 16666;       // +0x78
+    int            m_stepMs = 16;              // +0x80
+    int            m_ticked = 0;               // +0x88
 
     // Fields with known offsets (sizeof(Engine) == 0x90).
     double         m_fixedStep = 1.0 / 60.0;   // +0x20  0x3f91111120000000 (1/60)

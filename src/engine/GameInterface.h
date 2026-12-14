@@ -7,7 +7,7 @@ class GameInterface
 {
 public:
     virtual ~GameInterface() {}
-    virtual void Slot1() {}          // TODO: name from the vtable
+    virtual void Update() {}         // slot 1: called by Engine::Update on each fixed step
     virtual void Slot2() {}          // TODO
     virtual void Init() = 0;         // slot 3 (+0x0c): called at the end of Engine::Engine
 

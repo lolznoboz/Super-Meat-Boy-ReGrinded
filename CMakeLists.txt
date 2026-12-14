@@ -45,6 +45,7 @@ add_executable(SuperMeatBoy WIN32
     src/game/SuperMeatBoy.cpp
     src/game/CutSceneManager.cpp
     src/engine/Animation.cpp
+    src/engine/Camera.cpp
     src/engine/D3DGraphics.cpp
     src/engine/Engine.cpp
     src/engine/FilePackage.cpp

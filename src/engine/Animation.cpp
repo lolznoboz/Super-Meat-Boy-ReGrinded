@@ -1,7 +1,10 @@
-// Src\Animation.cpp (library loading and lookups; playback and drawing
-// are not rebuilt yet)
+// Src\Animation.cpp (library loading, lookups, playback and drawing;
+// timeline sounds are not rebuilt yet)
 #include "Animation.h"
+#include "Engine.h"
 #include "FontEmitter.h"
+#include "Graphics.h"
+#include "VertexBuffer.h"
 #include "Loader.h"
 #include "Log.h"
 #include "Texture.h"
@@ -12,6 +15,7 @@
 #include <mmsystem.h>
 #include <assert.h>
 #include <stdio.h>
+#include <math.h>
 #include <string.h>
 
 namespace SMB_1 {
@@ -46,12 +50,277 @@ FlashTextField::~FlashTextField()
     delete m_emitter;
 }
 
-// 0x00501800 (the inlined constructor)
-FlashLibraryInstance::FlashLibraryInstance(FlashLibrary* library, int clip)
-    : m_clip(clip), m_library(library)
+// 0x004feab0. The original multiplies the step by m_speed before setting
+// it (reading an uninitialised field); the speed it means is 1.
+FlashLibraryInstance::FlashLibraryInstance()
 {
-    // The original seeds m_time with the engine's time step (0x004f9920)
-    // times m_speed. TODO when the engine timing is rebuilt.
+    m_lastStep = g_engine ? g_engine->TimeStep() : 0.0;
+}
+
+// 0x00501800 (the inlined constructor)
+FlashLibraryInstance::FlashLibraryInstance(FlashLibrary* library, int entry)
+    : FlashLibraryInstance()
+{
+    m_entry = entry;
+    m_library = library;
+}
+
+// ---------------------------------------------------------------------------
+// Drawing
+
+// Set by the resolution code, which is not rebuilt yet.
+int   g_aspectMode = 0;
+float g_aspectExtra = 0.5f;
+
+// 0x00503a90: the scale of a placement, stretched for the aspect mode if
+// it asks to be (flip 1 grows, flip 2 shrinks).
+static void AspectScale(float out[2], uint8_t flip, const float scale[2])
+{
+    out[0] = scale[0];
+    out[1] = scale[1];
+    if (flip == 1) {
+        if (g_aspectMode == 1)
+            out[1] = (g_aspectExtra + 1.0f) * out[1];
+        else if (g_aspectMode == 2)
+            out[0] = (g_aspectExtra + 1.0f) * out[0];
+    } else if (flip == 2) {
+        if (g_aspectMode == 1)
+            out[0] = out[0] / (g_aspectExtra + 1.0f);
+        else if (g_aspectMode == 2)
+            out[1] = out[1] / (g_aspectExtra + 1.0f);
+    }
+}
+
+// 0x00503240
+void FlashLibraryInstance::Render()
+{
+    if (m_entry == -1 || m_visible == 0 || m_hidden != 0 || m_colorMult[3] == 0.0f)
+        return;
+    // The atlas may still be loading on the loader thread.
+    if (m_library->LoaderGroup() != -1)
+        Loader_WaitGroup(m_library->LoaderGroup(), 1);
+    // The original points DAT_0070c040 at m_position here, for the sounds
+    // the timeline triggers, and moves m_playState between 1 and 2 while
+    // the game is paused (DAT_0070c038). Sounds and pausing come later.
+    g_graphics->SetRenderState(RS_CULLMODE, 0);
+
+    double step = 0.0;
+    float time = m_time;
+    if (g_engine->Ticked())
+        step = g_engine->TimeStep() * m_speed + 0.0;
+    if (g_engine->Ticked() && m_playState == 1 && (double)m_time - step < (double)m_startTime)
+        m_time = 0.0f;
+
+    float scale[2];
+    AspectScale(scale, m_flip, m_scale);
+    Matrix44& world = g_graphics->EditMatrix(0);
+    world.SetScaleSkewTranslate(scale, m_skew, nullptr);
+    float x = m_position[0];
+    if (scale[0] != m_scale[0])
+        x += m_flipOffset;
+    world.m[3] = x;
+    world.m[7] = m_position[1];
+    world.m[11] = m_position[2];
+
+    m_library->Entry(m_entry)->Draw(time, m_colorOffset, m_colorMult, this);
+
+    if (g_engine->Ticked())
+        m_lastStep = step;
+    if (m_playState == 1)
+        m_time = (float)((double)m_time + step);
+}
+
+static void Lerp2(float out[2], const float a[2], const float b[2], float t)   // 0x00462310
+{
+    for (int i = 0; i < 2; ++i)
+        out[i] = a[i] * (1.0f - t) + b[i] * t;
+}
+
+static void Lerp4(float out[4], const float a[4], const float b[4], float t)   // 0x004622c0 / 0x004a1560
+{
+    for (int i = 0; i < 4; ++i)
+        out[i] = a[i] * (1.0f - t) + b[i] * t;
+}
+
+// 0x00503d10
+void FlashLibraryInstance::DrawElement(float time, float tween, const float* colorOffset, const float* colorMult)
+{
+    // The original first forces the flip of two symbols (0x24 and 0x39)
+    // when DAT_0070acb0 is set; that flag belongs to the unrebuilt
+    // resolution code.
+    if (m_entry == -1 || m_visible == 0)
+        return;
+    if (m_playState == 1)
+        time = time - m_startTime;
+    else
+        time = m_time;
+
+    float offset[4], mult[4];
+    Matrix44 pivot;
+    pivot.SetIdentity();
+    Matrix44& world = g_graphics->EditMatrix(0);
+    if (!m_next || tween <= 0.0f) {
+        pivot.m[3] = m_pivot[0];
+        pivot.m[7] = m_pivot[1];
+        float scale[2];
+        AspectScale(scale, m_flip, m_scale);
+        world.SetScaleSkewTranslate(scale, m_skew, nullptr);
+        float x = m_position[0] - m_pivot[0];
+        if (scale[0] != m_scale[0])
+            x += m_flipOffset;
+        world.m[3] = x;
+        world.m[7] = m_position[1] - m_pivot[1];
+        world.m[11] = m_position[2];
+        for (int i = 0; i < 4; ++i) {
+            offset[i] = m_colorOffset[i] + colorOffset[i];   // 0x004a5680
+            mult[i] = m_colorMult[i] * colorMult[i];         // 0x004ff920
+        }
+    } else {
+        const FlashLibraryInstance& to = *m_next;
+        float pv[2], skew[2], scale[2], pos[4], toPos[4];
+        Lerp2(pv, m_pivot, to.m_pivot, tween);
+        pivot.m[3] = pv[0];
+        pivot.m[7] = pv[1];
+        Lerp2(skew, m_skew, to.m_skew, tween);
+        Lerp2(scale, m_scale, to.m_scale, tween);
+        world.SetScaleSkewTranslate(scale, skew, nullptr);
+        // Position lerps as 4 floats (x, y, z and the unused +0x30).
+        memcpy(pos, m_position, sizeof(pos));
+        memcpy(toPos, to.m_position, sizeof(toPos));
+        Lerp4(pos, pos, toPos, tween);
+        world.m[3] = pos[0] - pv[0];
+        world.m[7] = pos[1] - pv[1];
+        world.m[11] = pos[2];
+        float a[4], b[4];
+        for (int i = 0; i < 4; ++i) {
+            a[i] = m_colorOffset[i] + colorOffset[i];
+            b[i] = to.m_colorOffset[i] + colorOffset[i];
+        }
+        Lerp4(offset, a, b, tween);
+        for (int i = 0; i < 4; ++i) {
+            a[i] = m_colorMult[i] * colorMult[i];
+            b[i] = to.m_colorMult[i] * colorMult[i];
+        }
+        Lerp4(mult, a, b, tween);
+    }
+    // Rotate and scale about the pivot.
+    Matrix44::Multiply(world, pivot, world);
+    m_library->Entry(m_entry)->Draw(time, offset, mult, this);
+}
+
+// 0x00503480
+void FlashMovieClip::Draw(float time, const float* colorOffset, const float* colorMult,
+                          FlashLibraryInstance* placement)
+{
+    g_graphics->PushMatrix(0);
+    DrawTimeline(time, colorOffset, colorMult, placement);
+    g_graphics->PopMatrix();
+}
+
+// 0x00501600
+double FlashMovieClip::FindKey(const FlashLayer& layer, double time, FlashKey** key, FlashKey** next)
+{
+    double end = 0.0, found = 9999999.9;
+    for (int i = 0; i < layer.numKeys; ++i) {
+        bool afterStart = end <= time;
+        end += layer.keys[i].duration;
+        found = end;
+        if (afterStart && time <= end) {
+            *key = &layer.keys[i];
+            *next = i + 1 < layer.numKeys ? &layer.keys[i + 1] : nullptr;
+            return end;
+        }
+    }
+    *key = nullptr;
+    *next = nullptr;
+    return found;
+}
+
+// 0x005036b0
+void FlashMovieClip::DrawTimeline(float time, const float* colorOffset, const float* colorMult,
+                                  FlashLibraryInstance* placement)
+{
+    double t = time;
+    m_playing = 1;
+    if (m_loops != 1 || time < m_duration) {
+        if (m_duration <= time) {
+            // A one-shot clip holds its last frame.
+            m_playing = 0;
+            t = (double)m_duration - 1.0 / (double)m_library->Fps();
+        }
+    } else {
+        float cycles = time / m_duration;
+        t = (double)((cycles - floorf(cycles)) * m_duration);
+    }
+    (void)placement;
+    for (int i = 0; i < m_numLayers; ++i) {
+        FlashKey* key;
+        FlashKey* next;
+        double end = FindKey(m_layers[i], t, &key, &next);
+        if (!key || !(t <= end))
+            continue;
+        // TODO: the key's sounds (0x00502af0) play when the playhead enters
+        // the key on a ticked frame (compared with m_lastTime).
+        float tween = key->tween == 1 ? (float)((t - (double)key->startTime) / (double)key->duration) : 0.0f;
+        for (int e = 0; e < key->numElements; ++e)
+            key->elements[e].DrawElement((float)t, tween, colorOffset, colorMult);
+    }
+    m_lastTime = t;
+}
+
+// 0x005034c0
+void FlashSymbol::Draw(float time, const float* colorOffset, const float* colorMult,
+                       FlashLibraryInstance* placement)
+{
+    (void)time;
+    (void)placement;
+    g_graphics->ClearPixelStages();
+    if (colorMult[3] == 0.0f)
+        return;
+    g_graphics->PushMatrix(0);
+    g_graphics->SetRenderState(RS_CULLMODE, 0);
+    int slot = m_library->BindBitmap(m_bitmap);
+    // texture * colorMult (c0) + colorOffset (c2)
+    g_graphics->SetPixelStage(SourceTexture(slot), 1, SRC_CONSTANT1, 0, OP_MODULATE, OUT_NONE);
+    g_graphics->SetPixelConstant(0, colorMult);
+    g_graphics->SetPixelStage(SRC_OUTCOLOR, 0, SRC_CONSTANT3, 0, OP_ADD, OUT_RESULT);
+    g_graphics->SetPixelConstant(2, colorOffset);
+    g_graphics->SetSamplerState(slot, SS_MAGFILTER, 2);
+    g_graphics->SetSamplerState(slot, SS_MINFILTER, 2);
+    g_graphics->EditMatrix(0).SetScale(m_halfWidth, m_halfHeight);
+    g_graphics->Draw(g_fullscreenQuad, nullptr);
+    g_graphics->ClearPixelStages();
+    g_graphics->PopMatrix();
+}
+
+// 0x005035e0
+void FlashTextField::Draw(float time, const float* colorOffset, const float* colorMult,
+                          FlashLibraryInstance* placement)
+{
+    (void)time;
+    if (m_unk10 == 0)
+        return;
+    const float unitScale[2] = { 1.0f, 1.0f };
+    const float position[2] = { placement->m_position[0], placement->m_position[1] };
+    g_graphics->EditMatrix(0).SetScaleRotateTranslate(unitScale, nullptr, position);
+    g_graphics->PushMatrix(0);
+    // Black (DAT_006f9178) through the colour transform.
+    static const float kBlack[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+    for (int i = 0; i < 4; ++i)
+        m_emitter->m_color[i] = kBlack[i] * colorMult[i] + colorOffset[i];
+    m_emitter->SetHeight(placement->m_scale[0]);
+    m_emitter->Render();
+    g_graphics->PopMatrix();
+}
+
+// 0x00503b50
+int FlashLibrary::BindBitmap(int bitmap)
+{
+    bool marker = bitmap == m_dotSymbol || bitmap == m_dot1Symbol;
+    int slot = m_atlas->Bind(0xff, bitmap, marker);
+    g_graphics->SetSamplerState(slot, SS_MINFILTER, 2);
+    g_graphics->SetSamplerState(slot, SS_MAGFILTER, 2);
+    return slot;
 }
 
 // ---------------------------------------------------------------------------
@@ -179,15 +448,15 @@ FlashLibrary::FlashLibrary(const char* path)
                 key.elements = new FlashElement[count];
                 for (uint32_t e = 0; e < count; ++e) {
                     FlashElement& el = key.elements[e];
-                    file.ReadValue(el.symbol);
-                    file.ReadValue(el.x);
-                    file.ReadValue(el.y);
-                    file.ReadValue(el.scaleX);
-                    file.ReadValue(el.scaleY);
-                    file.ReadValue(el.skewX);
-                    file.ReadValue(el.skewY);
-                    file.ReadValue(el.pivotX);
-                    file.ReadValue(el.pivotY);
+                    file.ReadValue(el.m_entry);
+                    file.ReadValue(el.m_position[0]);
+                    file.ReadValue(el.m_position[1]);
+                    file.ReadValue(el.m_scale[0]);
+                    file.ReadValue(el.m_scale[1]);
+                    file.ReadValue(el.m_skew[0]);
+                    file.ReadValue(el.m_skew[1]);
+                    file.ReadValue(el.m_pivot[0]);
+                    file.ReadValue(el.m_pivot[1]);
                     // Colour transform: {offset, percent} per channel, read
                     // as unsigned 16-bit (movzx), so negative values in the
                     // file come out large. Kept as the original does it.
@@ -197,11 +466,11 @@ FlashLibrary::FlashLibrary(const char* path)
                         file.ReadValue(percent[ch]);
                     }
                     for (int ch = 0; ch < 4; ++ch) {
-                        el.colorOffset[ch] = (float)offset[ch] / 255.0f;
-                        el.colorPercent[ch] = (float)percent[ch] / 100.0f;
+                        el.m_colorOffset[ch] = (float)offset[ch] / 255.0f;
+                        el.m_colorMult[ch] = (float)percent[ch] / 100.0f;
                     }
-                    file.ReadValue(el.flags);
-                    el.library = this;
+                    file.ReadValue(el.m_hidden);
+                    el.m_library = this;
                 }
             }
             if (longest < time)
@@ -218,16 +487,16 @@ FlashLibrary::FlashLibrary(const char* path)
                         FlashKey& nextKey = layer.keys[k + 1];
                         FlashElement* match = nullptr;
                         for (int n = 0; n < nextKey.numElements; ++n) {
-                            if (nextKey.elements[n].symbol == el.symbol) {
+                            if (nextKey.elements[n].m_entry == el.m_entry) {
                                 match = &nextKey.elements[n];
                                 break;
                             }
                         }
-                        el.next = match;
+                        el.m_next = match;
                         if (match)
-                            match->prev = &el;
+                            match->m_prev = &el;
                     }
-                    el.chainStart = el.prev ? el.prev->chainStart : keyStart;
+                    el.m_startTime = el.m_prev ? el.m_prev->m_startTime : keyStart;
                 }
                 keyStart += key.duration;
             }
@@ -400,11 +669,11 @@ int FlashLibrary::FindMarkerSymbol(const char* name)
     FlashLibraryInstance* inst = FindMovieClip(name);
     if (!inst)
         return result;
-    FlashLibraryEntry* entry = Entry(inst->m_clip);
+    FlashLibraryEntry* entry = Entry(inst->m_entry);
     if (entry->m_type == FLASH_MOVIECLIP) {
         FlashMovieClip* clip = (FlashMovieClip*)entry;
         if (clip->m_numLayers > 0 && clip->m_layers[0].numKeys > 0 && clip->m_layers[0].keys[0].numElements > 0) {
-            FlashLibraryEntry* first = Entry((int)clip->m_layers[0].keys[0].elements[0].symbol);
+            FlashLibraryEntry* first = Entry((int)clip->m_layers[0].keys[0].elements[0].m_entry);
             // The original reads +0x14 of whatever entry this is; for a
             // bitmap that is its atlas index.
             if (first && first->m_type == FLASH_SYMBOL)
