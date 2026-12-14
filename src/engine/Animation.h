@@ -89,6 +89,10 @@ public:
     void DrawTimeline(float time, const float* colorOffset, const float* colorMult,
                       FlashLibraryInstance* placement);
 
+    // 0x005009f0: the `skip`-th element (counting from 0) placed from
+    // entry `entryIndex`, searching every layer's keys; NULL if none.
+    FlashElement* FindElement(int entryIndex, int skip = 0) const;
+
     // 0x00501600: the key of `layer` containing `time` (and the one after
     // it). Returns the end time of the key found.
     static double FindKey(const FlashLayer& layer, double time, FlashKey** key, FlashKey** next);
@@ -125,6 +129,12 @@ public:
     // its x scale and coloured by the colour transform.
     void Draw(float time, const float* colorOffset, const float* colorMult,
               FlashLibraryInstance* placement) override;
+    // 0x00503c90: puts `format` (wide printf format) in the field; NULL
+    // clears it.
+    void SetText(const wchar_t* format, ...);
+    // 0x00503c40: the same with a narrow format.
+    void SetTextA(const char* format, ...);
+
     FontEmitter* m_emitter = nullptr;   // +0x0c
     int          m_unk10 = 1;           // +0x10
 };
@@ -160,6 +170,14 @@ public:
     // 0x00503d10: draws an element of a key. `tween` (0..1) interpolates
     // towards m_next.
     void DrawElement(float time, float tween, const float* colorOffset, const float* colorMult);
+
+    // 0x005028e0: true while a one-shot clip has not reached its end (and
+    // always for looping clips).
+    bool IsPlaying() const;
+    // 0x00503900: back to the start of the timeline.
+    void Restart();
+    // 0x00501da0: jumps to frame `frame` (at the library's frame rate).
+    void SetFrame(int frame);
 
     int           m_entry = -1;         // +0x10 entry (clip or symbol) index
     int           m_visible = 1;        // +0x14
@@ -201,6 +219,14 @@ public:
 
     // 0x005016b0
     FlashLibraryEntry* Entry(int index) const;
+
+    // 0x00501760: a new instance of entry `index` (no log line).
+    FlashLibraryInstance* CreateInstance(int index);
+    // 0x00501280: the index of clip `name`, or -1.
+    int FindClipIndex(const char* name) const;
+    // 0x00503cd0: puts printf-style `format` in text field `name`, if the
+    // library has it.
+    void SetText(const char* name, const char* format, ...);
 
     int         NumClips() const      { return m_numClips; }
     int         NumTextFields() const { return m_numTextFields; }

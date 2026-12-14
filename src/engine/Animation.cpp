@@ -1,6 +1,7 @@
 // Src\Animation.cpp (library loading, lookups, playback and drawing;
 // timeline sounds are not rebuilt yet)
 #include "Animation.h"
+#include <stdarg.h>
 #include "Audio.h"
 #include "Engine.h"
 #include "FontEmitter.h"
@@ -565,16 +566,146 @@ FlashLibrary::FlashLibrary(const char* path)
     Log_Printf(g_engineLog, "Animation Library: %s Loaded Successfully in %i milliseconds", path, (int)ms);
 }
 
+// 0x004ff110
 FlashLibrary::~FlashLibrary()
 {
-    // TODO: the original destructor is not located yet. This waits for the
-    // texture job and frees what the constructor made.
-    Loader_WaitGroup(m_loaderGroup, 1);
+    Log_Printf(g_engineLog, "Destroying Library: %s", m_path.c_str());
+    Log::Indent(g_engineLog);
+    Loader_WaitGroup(m_loaderGroup, 1);   // 0x00510ff0
+    delete m_atlas;
+    m_atlas = nullptr;
     for (FlashLibraryEntry* e : m_entries)
         delete e;
     delete[] m_namePtrs;
     delete[] m_names;
-    delete m_atlas;
+    // TODO: the original also releases the sound cue sets.
+    Log::Unindent(g_engineLog);
+    Log_Printf(g_engineLog, "Finished Destroying Library: %s", m_path.c_str());
+}
+
+// 0x00501760
+FlashLibraryInstance* FlashLibrary::CreateInstance(int index)
+{
+    if (index > m_numClips)
+        return nullptr;
+    FlashLibraryInstance* inst = new FlashLibraryInstance();
+    inst->m_entry = index;
+    inst->m_library = this;
+    return inst;
+}
+
+// 0x00501280
+int FlashLibrary::FindClipIndex(const char* name) const
+{
+    for (int i = 0; i < m_numClips; ++i)
+        if (strcmp(name, m_namePtrs[i]) == 0)
+            return i;
+    return -1;
+}
+
+// 0x00503cd0
+void FlashLibrary::SetText(const char* name, const char* format, ...)
+{
+    FlashTextField* field = FindTextField(name);
+    if (!field || !format)
+        return;
+    char buffer[0x400];   // DAT_00711380
+    va_list ap;
+    va_start(ap, format);
+    _vsnprintf(buffer, sizeof(buffer), format, ap);
+    va_end(ap);
+    buffer[sizeof(buffer) - 1] = '\0';
+    field->SetTextA("%s", buffer);
+}
+
+// 0x00503c90
+void FlashTextField::SetText(const wchar_t* format, ...)
+{
+    if (!format) {
+        m_emitter->SetText(nullptr);
+        return;
+    }
+    static wchar_t buffer[0x400];   // DAT_00711384
+    va_list ap;
+    va_start(ap, format);
+    _vsnwprintf(buffer, 0x400, format, ap);
+    va_end(ap);
+    buffer[0x3ff] = L'\0';
+    m_emitter->SetText(buffer);
+}
+
+// 0x00503c40
+void FlashTextField::SetTextA(const char* format, ...)
+{
+    if (!format) {
+        m_emitter->SetText(nullptr);
+        return;
+    }
+    char narrow[0x400];   // DAT_00711380
+    va_list ap;
+    va_start(ap, format);
+    _vsnprintf(narrow, sizeof(narrow), format, ap);
+    va_end(ap);
+    narrow[sizeof(narrow) - 1] = '\0';
+    static wchar_t wide[0x400];   // 0x0044bc70 widens byte by byte
+    size_t i = 0;
+    for (; narrow[i] && i < 0x3ff; ++i)
+        wide[i] = (unsigned char)narrow[i];
+    wide[i] = L'\0';
+    m_emitter->SetText(wide);
+}
+
+// 0x005009f0
+FlashElement* FlashMovieClip::FindElement(int entryIndex, int skip) const
+{
+    int found = 0;
+    for (int l = 0; l < m_numLayers; ++l) {
+        const FlashLayer& layer = m_layers[l];
+        for (int k = 0; k < layer.numKeys; ++k) {
+            const FlashKey& key = layer.keys[k];
+            for (int e = 0; e < key.numElements; ++e) {
+                if (key.elements[e].m_entry != entryIndex)
+                    continue;
+                if (found == skip)
+                    return &key.elements[e];
+                ++found;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// 0x005028e0
+bool FlashLibraryInstance::IsPlaying() const
+{
+    if (m_entry == -1)
+        return false;
+    FlashLibraryEntry* entry = m_library->Entry(m_entry);
+    int loops = 0;
+    float duration = 0.0f;
+    if (entry->m_type == FLASH_MOVIECLIP) {
+        loops = ((FlashMovieClip*)entry)->m_loops;
+        duration = ((FlashMovieClip*)entry)->m_duration;
+    }
+    return m_time <= duration || loops != 0;
+}
+
+// 0x00503900
+void FlashLibraryInstance::Restart()
+{
+    m_time = 0.0f;
+    m_lastStep = (g_engine ? g_engine->TimeStep() : 0.0) * m_speed;
+}
+
+// 0x00501da0
+void FlashLibraryInstance::SetFrame(int frame)
+{
+    float fps = m_library->Fps();
+    m_playState = 0;
+    if (frame < 0)
+        frame = 0;
+    m_time = (1.0f / fps) * (float)frame - 0.0001f;
+    m_lastStep = (g_engine ? g_engine->TimeStep() : 0.0) * m_speed;
 }
 
 // 0x00500260

@@ -169,6 +169,8 @@ void FontEmitter::ReleaseBuffers()
 // 0x004f67d0
 void FontEmitter::SetText(const wchar_t* text)
 {
+    if (!text)
+        text = L"";   // the original passes NULL to wcslen here
     int length = (int)wcslen(text);
     if (m_capacity < length + 2) {
         m_text = (wchar_t*)realloc(m_text, (length + 2) * sizeof(wchar_t));
