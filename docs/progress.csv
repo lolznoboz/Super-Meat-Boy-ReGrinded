@@ -1,0 +1,32 @@
+ghidra_name,our_function,file,status
+FUN_004f1c00,WinMain,src/game/main.cpp,done
+FUN_0044c570,Log::Log,src/engine/Log.cpp,done
+FUN_0044c5a0,Log::~Log,src/engine/Log.cpp,done
+FUN_0044c970,Log::~Log (deleting),src/engine/Log.cpp,done
+FUN_0044c670,Log::Open,src/engine/Log.cpp,done
+FUN_0044c730,Log::WriteBuffer,src/engine/Log.cpp,done
+FUN_0044c800,Log_Printf,src/engine/Log.cpp,done
+FUN_0044c870,Log::Indent,src/engine/Log.h,done
+FUN_0044c880,Log::Unindent,src/engine/Log.h,done
+FUN_0044c890,Log_Create,src/engine/Log.cpp,done
+FUN_00455fa0,FatalError,src/engine/Log.cpp,done
+FUN_0044c510,FileDesc (defaults),src/engine/Win32/File.h,done
+FUN_00453e30,File::IsAudioPath,src/engine/Win32/File.cpp,done
+FUN_00453e90,File::File,src/engine/Win32/File.cpp,done
+FUN_0044c610,File::~File,src/engine/Win32/File.cpp,done
+FUN_00454170,File::Read,src/engine/Win32/File.cpp,done
+FUN_004544e0,File::Exists,src/engine/Win32/File.cpp,done
+FUN_00458f70,FilePackage::FilePackage,src/engine/FilePackage.cpp,done
+FUN_00459ee0,FilePackage::Find,src/engine/FilePackage.cpp,done
+FUN_00455700,Registry::Registry,src/engine/Registry.cpp,done
+FUN_00455a70,Registry::Get,src/engine/Registry.cpp,done
+FUN_00455bd0,Registry::Save,src/engine/Registry.cpp,partial
+FUN_00454ea0,Window::Window,src/engine/Window.cpp,done
+FUN_004550e0,Window::~Window,src/engine/Window.cpp,done
+FUN_00455110,Window::DefaultProc,src/engine/Window.cpp,done
+FUN_00453020,LocalizedText_Load,src/engine/GameLocalizedText.cpp,done
+FUN_00453a00,LocalizedText_LanguageColumn,src/engine/GameLocalizedText.cpp,done
+FUN_004f6cd0,Engine::Engine,src/engine/Engine.cpp,partial
+FUN_004f8300,Engine::~Engine,src/engine/Engine.cpp,done
+FUN_004f91d0,Engine::Run,src/engine/Engine.cpp,partial
+FUN_00453990,(empty in the original),src/engine/Engine.cpp,done

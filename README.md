@@ -19,15 +19,18 @@ install. Never commit game files or the Ghidra export.
 ```
 src/core/       byte reader, VFS, gamedata.dat reader, text-config parser   (ported from SMB_PS3)
 src/formats/    loaders: .smbl .tp .itx .am .props .fnt .chapter .lp locdb, WAV info (ported from SMB_PS3)
-src/engine/     Tommunism engine, one file per original Src\*.cpp            (to do)
-src/game/       game code, one file per original SuperMeatBoy\Src\*.cpp      (to do)
-src/platform/   Win32 entry point and platform glue                          (to do)
+src/engine/     Tommunism engine, one file per original Src\*.cpp            (startup path so far)
+src/game/       game code, one file per original SuperMeatBoy\Src\*.cpp      (WinMain, GSuperMeatBoy shell)
 tools/smbcheck.cpp         runs every loader over the PC data
 tools/inventory.py         splits the Ghidra export into functions and maps them to source files
+tools/showfn.py            prints export functions by name (uses docs/inventory.csv)
+tools/peek.py              reads strings/data from SuperMeatBoy.exe by address
+tools/loctest.cpp, loccheck.py   checks the reconstructed locdb loader
 tools/ghidra/              Ghidra scripts
 docs/FORMATS.md            data formats (PC differences first)
 docs/DECOMP_MAP.md         where things are in the export
 docs/inventory_summary.md  functions per original source file (generated)
+docs/progress.csv          reconstructed functions: export name -> our function
 ```
 
 `src/core` and `src/formats` keep the `smb` namespace from the PS3 project.
@@ -46,11 +49,34 @@ build\Release\smbcheck.exe "..\Game"
 python -I tools\inventory.py "..\Game\SuperMeatBoy.exe.c" docs
 ```
 
+## Run
+
+`SuperMeatBoy_recon.exe` must run in a folder that looks like the game
+folder. It writes `UserData\TommunismEngine.log`, `SMBLog.log` and may write
+`Reg0.dat`, so don't run it inside your real install. Make a `run` folder
+(ignored by git) with hard links to the big archives and copies of the rest:
+
+```
+mkdir run\UserData
+mklink /H run\gamedata.dat ..\Game\gamedata.dat
+mklink /H run\gameaudio.dat ..\Game\gameaudio.dat
+copy ..\Game\locdb.txt run\ & copy ..\Game\buttonmap.cfg run\
+copy ..\Game\UserData\Reg0.dat run\UserData\
+cd run & ..\build\Release\SuperMeatBoy_recon.exe
+```
+
+(`mklink` is a cmd built-in.) It opens an empty window for now; close it
+to exit. Command-line switches from the original work (`-notest`,
+`-windowed`, `-lowdetail`, `-1280x720`, ...; see `Engine::ParseArgument`).
+
 ## Status
 
 - [x] Data loaders ported from SMB_PS3 and checked against the PC data (see docs/FORMATS.md)
 - [x] Function inventory: 19,062 functions in the export; 1,266 game functions mapped to 72 source files so far
-- [ ] Boot: WinMain, Log, File, archives, locdb (check: same `TommunismEngine.log` as the original)
+- [x] Boot: WinMain, Log, File, archives, registry (Reg0.dat), window, locdb. Our
+      `TommunismEngine.log` matches the original for every line this code
+      writes; graphics, shader, font and render-test lines are still missing.
+      The locdb loader matches a reference split on all 338 rows.
 - [ ] D3D9 graphics, textures and shaders to the title screen
 - [ ] Level loading and rendering, Meat Boy physics
 - [ ] Menus, audio (XAudio2, MS-ADPCM), input, saves, Steam (stubbed first)

@@ -1,0 +1,82 @@
+// Engine file stream (Src\Win32\File.cpp).
+//
+// A File is one of:
+//   - a Win32 handle, read with ReadFile             (no source flag)
+//   - a caller-supplied memory block                 (FILE_MEMORY)
+//   - the whole file read into memory at open        (FILE_PRELOADED): read
+//     mode files under 5 MB, or any file opened with FILE_PRELOAD
+//   - a range inside an open FilePackage             (FILE_IN_PACKAGE): read
+//     mode files found in gamedata.dat / gameaudio.dat (".wav" ->
+//     gameaudio.dat, everything else -> gamedata.dat)
+#pragma once
+
+#include <windows.h>
+#include <stdint.h>
+
+class FilePackage;
+
+enum FileFlags : uint32_t
+{
+    FILE_MEMORY     = 0x08,
+    FILE_PRELOADED  = 0x10,
+    FILE_IN_PACKAGE = 0x20,
+    FILE_PRELOAD    = 0x40,
+};
+
+// Argument block for File::File (0x2c bytes in the original; built on the
+// stack by every caller, default values from 0x0044c510).
+struct FileDesc
+{
+    const char* path = nullptr;         // +0x00
+    const char* mode = "rb";            // +0x04  'r', 'w' or 'a' first
+    uint32_t    flags = 2;              // +0x08  copied into File::m_flags
+    const void* memory = nullptr;       // +0x0c  FILE_MEMORY source
+    uint32_t    memorySize = 0;         // +0x10
+    int         unk14 = 1;              // +0x14
+    int         unk18 = 1;              // +0x18
+    int         noPackage = 0;          // +0x1c  1 = never look in the .dat archives
+    int         unk20 = 0;
+    int         unk24 = 0;
+    const char* tempExt = "TMP";        // +0x28
+};
+
+class File
+{
+public:
+    // 0x00453e90: logs "Loading file: <path>" to the engine log, then opens.
+    // A file that cannot be opened is a fatal error (except sharing
+    // violations, which are retried).
+    explicit File(const FileDesc& desc);
+    // 0x0044c610
+    ~File();
+
+    // 0x00454170: reads up to `size` bytes; returns the number read.
+    uint32_t Read(void* dst, uint32_t size);
+    template <class T> bool ReadValue(T& v) { return Read(&v, sizeof(T)) == sizeof(T); }
+
+    uint32_t Size() const     { return m_size; }
+    uint32_t Position() const { return m_pos; }
+    void     Seek(uint32_t pos) { m_pos = pos; }   // TODO: find the original seek (handle files need SetFilePointer)
+    HANDLE   Handle() const   { return m_handle; }
+    uint32_t Flags() const    { return m_flags; }
+    const uint8_t* Data() const { return m_data; }
+
+    // 0x004544e0: true if the file exists on disk or in a package.
+    static bool Exists(const char* path, int noPackage);
+
+    // 0x00453e30: true if `path` ends in ".wav" (those live in gameaudio.dat).
+    static bool IsAudioPath(const char* path);
+
+private:
+    HANDLE       m_handle;          // +0x00
+    uint32_t     m_size;            // +0x04
+    uint32_t     m_flags;           // +0x08
+    uint8_t*     m_data;            // +0x0c  FILE_MEMORY / FILE_PRELOADED
+    uint32_t     m_pos;             // +0x10
+    uint32_t     m_packageOffset;   // +0x14  FILE_IN_PACKAGE
+    FILETIME     m_writeTime;       // +0x18
+    FilePackage* m_package;         // +0x20  (sizeof(File) == 0x24)
+};
+
+// Serialises CreateFileA calls (DAT_00711e34).
+extern CRITICAL_SECTION g_fileOpenLock;

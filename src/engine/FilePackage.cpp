@@ -1,0 +1,110 @@
+// .dat archives. See FilePackage.h for the format.
+#include "FilePackage.h"
+#include "Win32/File.h"
+
+#include <ctype.h>
+#include <stdlib.h>
+#include <string.h>
+#include <string>
+
+FilePackage* g_gameData = nullptr;    // DAT_00711e08
+FilePackage* g_gameAudio = nullptr;   // DAT_00711e04
+
+// 0x00458f70
+FilePackage::FilePackage(const char* path)
+{
+    FileDesc desc;
+    desc.path = path;
+    desc.mode = "rb";
+    desc.flags = 0x42;   // 2 | FILE_PRELOAD: the whole archive is read into memory
+    desc.noPackage = 0;
+    m_file = new File(desc);
+
+    m_file->ReadValue(m_dirCount);
+    m_dirs = (DirEntry*)malloc(sizeof(DirEntry) * m_dirCount);
+    for (int i = 0; i < m_dirCount; ++i) {
+        m_file->ReadValue(m_dirs[i].dirIndex);
+        m_file->ReadValue(m_dirs[i].firstFile);
+    }
+
+    m_file->ReadValue(m_fileCount);
+    m_files = (FileEntry*)malloc(sizeof(FileEntry) * m_fileCount);
+    for (int i = 0; i < m_fileCount; ++i) {
+        m_file->ReadValue(m_files[i].offset);
+        m_file->ReadValue(m_files[i].size);
+        m_file->ReadValue(m_files[i].dir);
+    }
+
+    uint32_t dirNamesSize = 0, fileNamesSize = 0;
+    m_file->ReadValue(dirNamesSize);
+    m_file->ReadValue(fileNamesSize);
+    m_dirNames = (char*)malloc(dirNamesSize);
+    m_dirNamePtrs = (char**)malloc(sizeof(char*) * m_dirCount);
+    m_fileNames = (char*)malloc(fileNamesSize);
+    m_fileNamePtrs = (char**)malloc(sizeof(char*) * m_fileCount);
+    m_file->Read(m_dirNames, dirNamesSize);
+    m_file->Read(m_fileNames, fileNamesSize);
+
+    char* p = m_dirNames;
+    for (int i = 0; i < m_dirCount; ++i) {
+        m_dirNamePtrs[i] = p;
+        p += strlen(p) + 1;
+    }
+    p = m_fileNames;
+    for (int i = 0; i < m_fileCount; ++i) {
+        m_fileNamePtrs[i] = p;
+        p += strlen(p) + 1;
+    }
+}
+
+FilePackage::~FilePackage()
+{
+    free(m_dirs);
+    free(m_files);
+    free(m_dirNames);
+    free(m_dirNamePtrs);
+    free(m_fileNames);
+    free(m_fileNamePtrs);
+    delete m_file;
+}
+
+static std::string ToLower(std::string s)
+{
+    for (size_t i = 0; i < s.size(); ++i)
+        s[i] = (char)tolower((unsigned char)s[i]);
+    return s;
+}
+
+// 0x00459ee0: splits the path at its last '/' or '\', finds the directory,
+// then scans that directory's files (from firstFile on) for the full path.
+// Both compares are case-insensitive.
+bool FilePackage::Find(const char* path, uint32_t* size, uint32_t* offset, const uint8_t** data) const
+{
+    std::string full = ToLower(path);
+    std::string dir;
+    size_t slash = full.find_last_of("/\\");
+    if (slash != std::string::npos)
+        dir = full.substr(0, slash);
+
+    int first = 0;
+    for (int i = 0; i < m_dirCount; ++i) {
+        if (ToLower(m_dirNamePtrs[i]) == dir) {
+            first = (int)m_dirs[i].firstFile;
+            break;
+        }
+    }
+    for (int i = first; i < m_fileCount; ++i) {
+        if (ToLower(m_fileNamePtrs[i]) == full) {
+            *size = m_files[i].size;
+            *offset = m_files[i].offset;
+            if (data)
+                *data = m_file->Data() + m_files[i].offset;
+            return true;
+        }
+    }
+    *size = 0;
+    *offset = 0;
+    if (data)
+        *data = nullptr;
+    return false;
+}

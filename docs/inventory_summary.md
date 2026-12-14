@@ -6,11 +6,11 @@ Attribution evidence: none 11140, between 726, callers 291, file 181, vtable 68.
 
 | source file | address range | functions | export lines | reconstructed |
 |---|---|---|---|---|
-| SuperMeatBoy\\Src\\main.cpp | 00401420-00628980 | 40 | 1961 | 0 |
+| SuperMeatBoy\\Src\\main.cpp | 00401420-00628980 | 40 | 1961 | 4 |
 | SuperMeatBoy\\Src\\MeatHUD.cpp | 0044ade0-004f9910 | 43 | 1587 | 0 |
 | Src\\Win32\\TString.cpp | 0044b920-0044b920 | 1 | 7 | 0 |
-| Src\\Win32\\File.cpp | 0044db40-004596f0 | 56 | 2041 | 0 |
-| Src\\Engine.cpp | 00453020-005d5e0c | 24 | 1820 | 0 |
+| Src\\Win32\\File.cpp | 0044db40-004596f0 | 56 | 2041 | 5 |
+| Src\\Engine.cpp | 00453020-005d5e0c | 24 | 1820 | 5 |
 | Src\\D3DGraphics.cpp | 00455ef0-00628740 | 18 | 903 | 0 |
 | SuperMeatBoy\\Src\\SuperMeatBoy.cpp | 00455fe0-00512bd0 | 17 | 1062 | 0 |
 | Src\\Win32\\WinUserProfile.cpp | 004564c0-004564f0 | 2 | 24 | 0 |
@@ -78,4 +78,4 @@ Attribution evidence: none 11140, between 726, callers 291, file 181, vtable 68.
 | Src\\D3DVertexDeclaration.cpp | 00629330-006294d0 | 4 | 87 | 0 |
 | Src\\D3DVertexShader.cpp | 00629830-00629830 | 1 | 9 | 0 |
 | Src\\D3DPixelShader.cpp | 00629b80-00629b80 | 1 | 9 | 0 |
-| (unassigned) |  | 11140 | 328484 | 0 |
+| (unassigned) |  | 11140 | 328484 | 17 |

@@ -37,3 +37,27 @@ target_include_directories(smbdata PUBLIC src)
 
 add_executable(smbcheck tools/smbcheck.cpp)
 target_link_libraries(smbcheck smbdata)
+
+# The reconstructed game. Run it from the game folder (it opens
+# gamedata.dat, UserData/... relative to the working directory).
+add_executable(SuperMeatBoy WIN32
+    src/game/main.cpp
+    src/game/SuperMeatBoy.cpp
+    src/engine/Engine.cpp
+    src/engine/FilePackage.cpp
+    src/engine/GameLocalizedText.cpp
+    src/engine/Log.cpp
+    src/engine/Registry.cpp
+    src/engine/Window.cpp
+    src/engine/Win32/File.cpp
+)
+target_include_directories(SuperMeatBoy PRIVATE src)
+target_link_libraries(SuperMeatBoy winmm shell32)
+# Output named so it can't be confused with the original exe.
+set_target_properties(SuperMeatBoy PROPERTIES OUTPUT_NAME "SuperMeatBoy_recon")
+
+# Checks the reconstructed locdb loader against tools/loccheck.py.
+add_executable(loctest tools/loctest.cpp
+    src/engine/GameLocalizedText.cpp src/engine/Log.cpp src/engine/Window.cpp
+    src/engine/FilePackage.cpp src/engine/Win32/File.cpp)
+target_include_directories(loctest PRIVATE src)
