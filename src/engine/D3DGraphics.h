@@ -27,6 +27,20 @@ public:
     void EndScene();
     void Present();    // sets g_deviceLost on D3DERR_DEVICELOST
 
+    // 0x00628610: binds a render-target texture and a viewport covering it.
+    void SetRenderTarget(struct D3DTexture* target);
+    // 0x00628960: binds the back buffer again and resets the viewport.
+    void RestoreBackBuffer(int viewportMode);
+    // 0x00628530: viewport for the window (mode 0 full; 1/2 letterbox, TODO).
+    void ResetViewport(int viewportMode);
+
+    // 0x00627a70: sends the dirty parts of `desired` that differ from
+    // `current` to the device, building shaders as needed, then copies
+    // desired over current.
+    void ApplyState(struct GPUState& current, struct GPUState& desired);
+    // 0x006287e0: ApplyState, then the draw call.
+    void DrawState(struct GPUState& current, struct GPUState& desired);
+
     // 0x00628050: (re)loads the pixel and vertex shader libraries.
     static void LoadShaderLibraries();
 

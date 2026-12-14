@@ -78,17 +78,37 @@ Not reconstructed yet in the startup path: audio `FUN_004f9c80`,
 | `FUN_005158a0` / `FUN_00515850` | device resources: full-screen quad VB (`DAT_0070c260`) and 4 vertex declarations / release |
 | `FUN_004f8850` | render test: two 2048x2048 render targets, 10 frames of 8 passes, logs ms per frame and the average |
 
+| `FUN_004f1e70` | GPUState reset (0x33c bytes: memset 0xff, then clears; leaves the fog stage at 0xffffffff, so `FUN_004f2320` must run before drawing) |
+| `FUN_004f2060` | set pixel stage { ch1, ch1 texcoord, ch2, ch2 texcoord, op, output } (assert text names `GPUState::MAX_PIXEL_STAGES`) |
+| `FUN_004f2e50` / `FUN_004f2dc0` / `FUN_004f2df0` | set texture (one slot on PC) / render state slot / sampler state |
+| `FUN_004f2690` / `FUN_004f2ce0` | edit matrix N (marks dirty) / matrix mode (0: all but matrix 2, 1: all) |
+| `FUN_004f2390` | Draw(vertex stream, index buffer), appends the fog stage for the draw |
+| `FUN_006287e0` | apply state + DrawPrimitive / DrawIndexedPrimitive |
+| `FUN_00521830` / `FUN_00522460` / `FUN_005219f0` / `FUN_00521fe0` | shader library: add fragment call / begin / generate `_fragMain` / get-or-compile (cache) |
+| `FUN_0052d8a0` / `FUN_006296c0` / `FUN_00629a10` | Shader create / D3DXCompileShader vertex / pixel (macro COMPILEFORDX9=1, flags 0x1000) |
+| `FUN_00515d70` / `FUN_00628c20` | VertexBuffer create / D3D side |
+| `FUN_0051d700` / `FUN_00629330` | VertexDeclaration create / D3D element translation |
+| `FUN_00515fb0` | VertexStream (streams, primitive count, vertex count, primitive type, declaration) |
+| `FUN_00508790` / `FUN_00508b50` / `FUN_005091d0` | resource pool: tracked alloc / find by name / set name |
+| `FUN_00505330` / `FUN_00505130` | UIBase init (render layer, font) / load font for the language |
+| `FUN_004f4bf0` / `FUN_004f5120` / `FUN_004f53f0` | TextEmitterFont constructor (BMFont binary) / create page textures / release them |
+
+Shader fragment tables (names, declarations, arguments, and the 0x30-byte
+fragment-call descriptors at `0x006fd4d8`-`0x006fe5e8`) are copied into
+`src/engine/ShaderFragments.cpp` with their addresses.
+
 D3DX replacements: the reconstruction does not link d3dx9. Shader profiles
-come from the device caps; compiling will use d3dcompiler and image loading
-WIC. These are marked "D3DX replacement" in the code.
+come from the device caps, shaders compile with D3DCompile (d3dcompiler_47,
+part of Windows) and images load through WIC. These are marked "D3DX
+replacement" in the code.
 
 ## Next targets
 
 1. ~~Boot path~~ (done, see above).
-2. D3D9 graphics: device, shader libraries, render-target textures, render
-   test and clear/present are done. Next: GPUState (`FUN_004f2060` ...
-   `FUN_00627a70`), shader composition and compiling (`FUN_00522550`),
-   file/PNG textures, then fonts and the title screen.
+2. D3D9 graphics: device, GPUState, shader assembly and compiling, vertex
+   buffers, PNG textures, render test and the EFIGS font are done. Next:
+   input and buttonmap.cfg (`FUN_00506540`), the UI render layer, text
+   drawing, animation libraries (`loading.am`), then the title screen.
 3. Level load (`LevelBase.cpp`, `SMBPalette.cpp`) and `MeatBoyCharactor.cpp`
    / `DefaultMeatBoy.cpp` physics.
 

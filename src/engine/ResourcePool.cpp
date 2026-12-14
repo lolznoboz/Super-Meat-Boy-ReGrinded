@@ -5,8 +5,8 @@ ResourcePool* g_resourcePool = nullptr;   // DAT_0070c184
 
 // 0x005084c0
 ResourcePool::ResourcePool()
-    : m_slots(INITIAL_SLOTS), m_index(INITIAL_SLOTS, 0xffff)
 {
+    m_slots.reserve(INITIAL_SLOTS);
     g_resourcePool = this;
 }
 
@@ -15,4 +15,45 @@ ResourcePool::~ResourcePool()
 {
     if (g_resourcePool == this)
         g_resourcePool = nullptr;
+}
+
+// 0x00508790 (tracked = 1): adds a slot with an empty name.
+void ResourcePool::Track(void* resource)
+{
+    Slot slot = {};
+    slot.resource = resource;
+    m_slots.push_back(slot);
+}
+
+// 0x00509060
+void ResourcePool::Untrack(void* resource)
+{
+    for (size_t i = 0; i < m_slots.size(); ++i) {
+        if (m_slots[i].resource == resource) {
+            m_slots.erase(m_slots.begin() + i);
+            return;
+        }
+    }
+}
+
+// 0x005091d0: copies 0x80 bytes of name into the resource's slot.
+bool ResourcePool::SetName(void* resource, const char* name)
+{
+    for (Slot& slot : m_slots) {
+        if (slot.resource == resource) {
+            strncpy(slot.name, name, NAME_SIZE - 1);
+            slot.name[NAME_SIZE - 1] = '\0';
+            return true;
+        }
+    }
+    return false;
+}
+
+// 0x00508b50
+void* ResourcePool::Find(const char* name) const
+{
+    for (const Slot& slot : m_slots)
+        if (strcmp(slot.name, name) == 0)
+            return slot.resource;
+    return nullptr;
 }

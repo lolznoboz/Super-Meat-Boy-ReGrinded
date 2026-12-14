@@ -46,10 +46,13 @@ add_executable(SuperMeatBoy WIN32
     src/engine/D3DGraphics.cpp
     src/engine/Engine.cpp
     src/engine/FilePackage.cpp
+    src/engine/FontEmitter.cpp
     src/engine/Graphics.cpp
     src/engine/ResourcePool.cpp
+    src/engine/ShaderFragments.cpp
     src/engine/ShaderLibrary.cpp
     src/engine/Texture.cpp
+    src/engine/VertexBuffer.cpp
     src/engine/GameLocalizedText.cpp
     src/engine/Log.cpp
     src/engine/Registry.cpp

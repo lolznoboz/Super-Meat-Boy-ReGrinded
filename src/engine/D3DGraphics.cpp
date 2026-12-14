@@ -1,5 +1,10 @@
 // Src\D3DGraphics.cpp
 #include "D3DGraphics.h"
+#include "GPUState.h"
+#include "Graphics.h"
+#include "ShaderFragments.h"
+#include "Texture.h"
+#include "VertexBuffer.h"
 #include "Log.h"
 #include "ShaderLibrary.h"
 #include "Window.h"
@@ -179,4 +184,240 @@ void D3DGraphics_Destroy()
 {
     delete g_d3dGraphics;
     g_d3dGraphics = nullptr;
+}
+
+// --- state ------------------------------------------------------------------
+
+// 0x00628610
+void D3DGraphics::SetRenderTarget(D3DTexture* target)
+{
+    m_device->SetRenderTarget(0, target->surface);
+    D3DVIEWPORT9 vp = { 0, 0, target->width, target->height, 0.0f, 1.0f };
+    m_device->SetViewport(&vp);
+}
+
+// 0x00628960
+void D3DGraphics::RestoreBackBuffer(int viewportMode)
+{
+    m_device->SetRenderTarget(0, m_backBuffer);
+    ResetViewport(viewportMode);
+}
+
+// 0x00628530
+void D3DGraphics::ResetViewport(int viewportMode)
+{
+    DWORD width = g_window->Width();
+    DWORD height = g_window->Height();
+    // TODO: modes 1 and 2 shrink the height or width to keep the aspect
+    // ratio (the _ftol arguments are lost in the export).
+    (void)viewportMode;
+    D3DVIEWPORT9 vp = { (g_window->Width() - width) >> 1, (g_window->Height() - height) >> 1,
+                        width, height, 0.0f, 1.0f };
+    m_device->SetViewport(&vp);
+}
+
+// Render-state translation (DAT_006bbec0 ids, PTR_DAT_006fd3f8 tables).
+static const D3DRENDERSTATETYPE kRenderStateIds[RS_COUNT] = {
+    D3DRS_ZENABLE, D3DRS_ZFUNC, D3DRS_FILLMODE, D3DRS_ZWRITEENABLE, D3DRS_BLENDOP, D3DRS_SRCBLEND,
+    D3DRS_DESTBLEND, D3DRS_CULLMODE, D3DRS_ALPHABLENDENABLE, D3DRS_ALPHATESTENABLE, D3DRS_ALPHAFUNC,
+    D3DRS_ALPHAREF, D3DRS_COLORWRITEENABLE,
+};
+static const uint8_t kZEnable[] = { 0, 1, 2, 0 };                 // 0x006bbed0
+static const uint8_t kCompare[] = { 1, 2, 3, 4, 5, 6, 7, 8 };     // 0x006bbe8c / 0x006bbe94
+static const uint8_t kFillMode[] = { 1, 3, 2, 0 };                // 0x006bbe70
+static const uint8_t kBlendOp[] = { 1, 2, 3, 4, 5 };              // 0x006bbe74
+static const uint8_t kBlend[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };  // 0x006bbe7c
+static const uint8_t kCull[] = { 1, 3, 2, 0 };                    // 0x006bbe88
+static const uint8_t kColorWrite[] = { 0, 0xf };                  // 0x006bbe9c
+static const uint8_t* const kRenderStateValues[RS_COUNT] = {
+    kZEnable, kCompare, kFillMode, nullptr, kBlendOp, kBlend, kBlend, kCull,
+    nullptr, nullptr, kCompare, nullptr, kColorWrite,
+};
+
+// Sampler-state translation (DAT_006bbea0 ids, PTR_DAT_006fd42c tables).
+static const D3DSAMPLERSTATETYPE kSamplerStateIds[SS_COUNT] = {
+    D3DSAMP_ADDRESSU, D3DSAMP_ADDRESSV, D3DSAMP_ADDRESSW, D3DSAMP_MAGFILTER, D3DSAMP_MINFILTER,
+    D3DSAMP_MIPFILTER, D3DSAMP_MIPMAPLODBIAS, D3DSAMP_MAXMIPLEVEL, D3DSAMP_MAXANISOTROPY,
+};
+static const uint8_t kAddress[] = { 1, 2, 3, 4, 5 };   // 0x006bbeac
+static const uint8_t kFilter[] = { 0, 1, 2, 3 };       // 0x006bbeb4
+static const uint8_t* const kSamplerStateValues[SS_COUNT] = {
+    kAddress, kAddress, kAddress, kFilter, kFilter, kFilter, nullptr, nullptr, nullptr,
+};
+
+// DAT_006bbeb8
+static const D3DPRIMITIVETYPE kPrimitiveTypes[] = {
+    D3DPT_TRIANGLELIST, D3DPT_TRIANGLEFAN, D3DPT_TRIANGLESTRIP, D3DPT_TRIANGLELIST,
+    D3DPT_POINTLIST, D3DPT_LINELIST,
+};
+
+// Records the shader inputs the vertex declaration provides. The vertex
+// library gets the fragments that pass each element through; the pixel
+// library gets declaration-only calls for position and colour.
+static void RecordDeclaration(const GPUState& s, bool vertex, bool pixel)
+{
+    if (!s.declaration)
+        return;
+    int texCoord = 0;
+    for (int i = 0; i < s.declaration->numElements; ++i) {
+        const VertexElement& e = s.declaration->elements[i];
+        if (e.stream == 0xff)
+            break;
+        if (e.usage == VE_POSITION) {
+            if (vertex) g_vertexShaders->Add(kVsPositionTransform);
+            if (pixel) g_pixelShaders->Add(kPsInputPosition);
+        } else if (e.usage == VE_TEXCOORD) {
+            if (vertex) {
+                g_vertexShaders->Add(kVsTexCoordOut[texCoord]);
+                if (texCoord < s.numTexGens && s.texGens[texCoord].enabled)
+                    g_vertexShaders->Add(kVsTexCoordTransforms[s.texGens[texCoord].transform]);
+            }
+            ++texCoord;
+        } else if (e.usage == VE_COLOR) {
+            if (vertex) g_vertexShaders->Add(kVsColor);
+            if (pixel) g_pixelShaders->Add(kPsInputColor);
+        }
+    }
+}
+
+// 0x00627a70
+void D3DGraphics::ApplyState(GPUState& current, GPUState& s)
+{
+    IDirect3DDevice9* dev = m_device;
+    uint32_t dirty = s.dirty;
+    bool streamsOrShaders = (dirty & (DIRTY_STREAMS | DIRTY_INDICES | DIRTY_DECLARATION)) != 0;
+
+    if (dirty & (DIRTY_DECLARATION | DIRTY_PIXELSHADER | DIRTY_VERTEXSHADER)) {
+        // The declaration decides the shader inputs, so both shaders are
+        // rebuilt.
+        streamsOrShaders = true;
+        dirty |= DIRTY_PIXELSHADER | DIRTY_VERTEXSHADER;
+    }
+
+    if (dirty & DIRTY_TEXTURE) {
+        if (!s.texture)
+            dev->SetTexture(0, nullptr);
+        else if (current.texture != s.texture)
+            dev->SetTexture(0, s.texture->m_d3d->texture);
+    }
+
+    if (dirty & DIRTY_SAMPLERS) {
+        // Only sampler 0 is sent on PC.
+        for (int i = 0; i < SS_COUNT; ++i) {
+            uint32_t v = s.samplerStates[0][i];
+            if (v == current.samplerStates[0][i] || v == 0xffffffff)
+                continue;
+            if (kSamplerStateValues[i])
+                v = kSamplerStateValues[i][v];
+            dev->SetSamplerState(0, kSamplerStateIds[i], v);
+        }
+    }
+
+    if (dirty & DIRTY_PIXELSHADER) {
+        // The original records the declaration inputs only when the
+        // declaration changes and appends the stages to whatever the pixel
+        // library already holds; recording from scratch gives the shader
+        // that was meant.
+        g_pixelShaders->Begin();
+        RecordDeclaration(s, false, true);
+        for (int i = 0; i < s.numPixelStages; ++i) {
+            const PixelStage& st = s.pixelStages[i];
+            if (st.channel1) {
+                if (st.channel1TexCoord)
+                    g_pixelShaders->Add(kPsTexCoordToRegister[st.channel1TexCoord]);
+                g_pixelShaders->Add(kPsChannel1Sources[st.channel1]);
+            }
+            if (st.channel2) {
+                if (st.channel2TexCoord)
+                    g_pixelShaders->Add(kPsTexCoordToRegister[st.channel2TexCoord]);
+                g_pixelShaders->Add(kPsChannel2Sources[st.channel2]);
+            }
+            if (st.operation)
+                g_pixelShaders->Add(kPsOperations[st.operation]);
+            if (st.output)
+                g_pixelShaders->Add(kPsOutputs[st.output]);
+        }
+        s.pixelShader = g_pixelShaders->GetShader();
+        if (current.pixelShader != s.pixelShader)
+            dev->SetPixelShader((IDirect3DPixelShader9*)s.pixelShader);
+        dev->SetPixelShaderConstantF(3, s.shaderParams, 1);   // 0x004f2da0
+    }
+
+    if (streamsOrShaders) {
+        if (dirty & DIRTY_STREAMS) {
+            for (int i = 0; i < GPUState::MAX_STREAMS; ++i) {
+                VertexBuffer* vb = s.streams[i];
+                if (current.streams[i] != vb)
+                    dev->SetStreamSource(i, vb ? vb->d3d : nullptr, 0, vb ? vb->stride : 0);
+                if (vb && vb->frequencyType == 1)
+                    dev->SetStreamSourceFreq(i, vb->frequency | D3DSTREAMSOURCE_INDEXEDDATA);
+                else if (vb && vb->frequencyType == 2)
+                    dev->SetStreamSourceFreq(i, vb->frequency | D3DSTREAMSOURCE_INSTANCEDATA);
+            }
+        }
+        if (dirty & DIRTY_INDICES)
+            dev->SetIndices(nullptr);   // TODO: IndexBuffer (+0x14 of the object)
+        if (dirty & DIRTY_DECLARATION) {
+            dev->SetVertexDeclaration(s.declaration ? s.declaration->d3d : nullptr);
+            dirty |= DIRTY_VERTEXSHADER;
+        }
+        if (dirty & DIRTY_VERTEXSHADER) {
+            g_vertexShaders->Begin();
+            RecordDeclaration(s, true, false);
+            s.vertexShader = g_vertexShaders->GetShader();
+            if (current.vertexShader != s.vertexShader)
+                dev->SetVertexShader((IDirect3DVertexShader9*)s.vertexShader);
+        }
+    }
+
+    if (dirty & DIRTY_RENDERSTATES) {
+        for (int i = 0; i < RS_COUNT; ++i) {
+            uint32_t v = s.renderStates[i];
+            if (v == 0xffffffff || current.renderStates[i] == v)
+                continue;
+            if (kRenderStateValues[i])
+                v = kRenderStateValues[i][v];
+            dev->SetRenderState(kRenderStateIds[i], v);
+        }
+    }
+
+    if (dirty & DIRTY_MATRICES) {
+        if (s.matricesChanged == 1) {
+            Matrix44 world;
+            world.SetIdentity();
+            bool any = false;
+            for (int i = 0; i < Graphics::NUM_MATRICES; ++i) {
+                if ((s.matrixMode == 0 && i != 2) || s.matrixMode == 1) {
+                    Matrix44::Multiply(world, world, g_graphics->Matrix(i));
+                    any = true;
+                }
+            }
+            // Rows of the matrix go to c0..c3; HLSL reads them as the
+            // columns of matWorld, and _fragPosTrans does mul(pos, matWorld).
+            if (any)
+                dev->SetVertexShaderConstantF(0, world.m, 4);
+        }
+        s.matricesChanged = 0;
+    }
+
+    s.dirty = 0;
+    current = s;
+}
+
+// 0x006287e0
+void D3DGraphics::DrawState(GPUState& current, GPUState& desired)
+{
+    ApplyState(current, desired);
+    HRESULT hr;
+    if (!current.indices)
+        hr = m_device->DrawPrimitive(kPrimitiveTypes[current.primitiveType], 0, current.primitiveCount);
+    else
+        hr = m_device->DrawIndexedPrimitive(kPrimitiveTypes[current.primitiveType], 0, 0, current.vertexCount, 0,
+                                            current.primitiveCount);
+    (void)hr;   // the original calls DebugBreak on a failed DrawPrimitive
+    for (int i = 0; i < current.numStreams; ++i) {
+        VertexBuffer* vb = current.streams[i];
+        if (vb && (vb->frequencyType == 1 || vb->frequencyType == 2))
+            m_device->SetStreamSourceFreq(i, 1);
+    }
 }

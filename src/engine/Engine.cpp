@@ -1,9 +1,11 @@
 // Src\Engine.cpp: engine start-up, main loop and shutdown.
 #include "Engine.h"
+#include "FontEmitter.h"
 #include "D3DGraphics.h"
 #include "Graphics.h"
 #include "ResourcePool.h"
 #include "Texture.h"
+#include "VertexBuffer.h"
 #include "FilePackage.h"
 #include "GameInterface.h"
 #include "GameLocalizedText.h"
@@ -19,6 +21,7 @@
 #include <string.h>
 #include <time.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 #pragma comment(lib, "winmm.lib")
@@ -267,8 +270,10 @@ Engine::Engine(const EngineParams& params)
         CreateGraphics();
     }
 
-    // 0x00505330, 0x00520f90, 0x00506540 (0x38 bytes), 0x0051a9c0 (0x34
-    // bytes): TODO. In the original log the EFIGS font loads here.
+    // 0x00505330 (UIBase init): creates the UI render layer (TODO,
+    // 0x004f3de0 / 0x004f3f50) and loads the font. 0x00520f90,
+    // 0x00506540 (input, 0x38 bytes) and 0x0051a9c0 (0x34 bytes): TODO.
+    UIBase_LoadFont();
     Log::Unindent(g_engineLog);
     // 0x00512b90 (4 bytes), 0x004f2af0, 0x004f2320, 0x00458ea0, 0x00505040: TODO
     g_startTime = timeGetTime();
@@ -370,39 +375,61 @@ void Engine::Frame()
 
 // --- graphics setup ---------------------------------------------------------
 
-// Device resources shared by the engine (Src\Engine.cpp, globals
-// DAT_0070c260..DAT_0070c270).
-static IDirect3DVertexBuffer9* g_fullscreenQuad = nullptr;   // DAT_0070c260
+// Device resources shared by the engine (Src\Engine.cpp). Created by the
+// device-created callback and released by the device-released one.
+static VertexBuffer*      g_quadVertices = nullptr;         // local in 0x005158a0
+VertexDeclaration*        g_declPos2Tex2 = nullptr;         // DAT_0070c264: float2 pos, float2 uv
+VertexDeclaration*        g_declPos3Tex2 = nullptr;         // DAT_0070c268: float3 pos, float2 uv
+VertexDeclaration*        g_declPos2Color = nullptr;        // DAT_0070c26c: float2 pos, D3DCOLOR
+VertexDeclaration*        g_declPos2 = nullptr;             // DAT_0070c270: float2 pos
+VertexStream*             g_fullscreenQuad = nullptr;       // DAT_0070c260
 
-// 0x005158a0: device-created callback. A 4-vertex quad of (x, y, u, v)
-// floats for full-screen passes, plus four vertex declarations (TODO,
-// 0x0051d700).
+// 0x005158a0
 static void CreateDeviceResources()
 {
-    static const float quad[4][4] = {
-        { -1.0f,  1.0f, 0.0f, 0.0f },
-        {  1.0f,  1.0f, 1.0f, 0.0f },
-        { -1.0f, -1.0f, 0.0f, 1.0f },
-        {  1.0f, -1.0f, 1.0f, 1.0f },
+    // Triangle strip over the whole target: (x, y, u, v).
+    static const float quad[16] = {
+        -1.0f,  1.0f, 0.0f, 0.0f,
+         1.0f,  1.0f, 1.0f, 0.0f,
+        -1.0f, -1.0f, 0.0f, 1.0f,
+         1.0f, -1.0f, 1.0f, 1.0f,
     };
-    IDirect3DDevice9* device = g_d3dGraphics->Device();
-    if (SUCCEEDED(device->CreateVertexBuffer(sizeof(quad), D3DUSAGE_WRITEONLY, 0, D3DPOOL_MANAGED,
-                                             &g_fullscreenQuad, nullptr))) {
-        void* dst = nullptr;
-        if (SUCCEEDED(g_fullscreenQuad->Lock(0, sizeof(quad), &dst, 0))) {
-            memcpy(dst, quad, sizeof(quad));
-            g_fullscreenQuad->Unlock();
-        }
-    }
+    VertexBufferDesc vbDesc = {};
+    vbDesc.size = sizeof(quad);
+    vbDesc.stride = 0x10;
+    vbDesc.usage = 5;          // as the original: dynamic + write-only
+    vbDesc.data = quad;
+    vbDesc.frequencyType = 0;
+    vbDesc.frequency = 1;
+    vbDesc.tracked = 0;
+    g_quadVertices = VertexBuffer_Create(vbDesc);
+
+    static const VertexElement pos2Tex2[] = {
+        { 0, 0, VE_POSITION, VF_FLOAT2, 0 }, { 0, 8, VE_TEXCOORD, VF_FLOAT2, 0 }, { 0xff, 0, 0, 0, 0 } };
+    static const VertexElement pos3Tex2[] = {
+        { 0, 0, VE_POSITION, VF_FLOAT3, 0 }, { 0, 12, VE_TEXCOORD, VF_FLOAT2, 0 }, { 0xff, 0, 0, 0, 0 } };
+    static const VertexElement pos2Color[] = {
+        { 0, 0, VE_POSITION, VF_FLOAT2, 0 }, { 0, 8, VE_COLOR, VF_COLOR, 0 }, { 0xff, 0, 0, 0, 0 } };
+    static const VertexElement pos2[] = {
+        { 0, 0, VE_POSITION, VF_FLOAT2, 0 }, { 0xff, 0, 0, 0, 0 } };
+    g_declPos2Tex2 = VertexDeclaration_Create(pos2Tex2, 3);
+    g_declPos3Tex2 = VertexDeclaration_Create(pos3Tex2, 3);
+    g_fullscreenQuad = VertexStream_Create(1, 2, 4, PRIM_TRIANGLESTRIP, &g_quadVertices, g_declPos2Tex2);
+    // The stream holds its own reference to the buffer; the original drops
+    // the creation reference here (0x00508e30).
+    g_declPos2Color = VertexDeclaration_Create(pos2Color, 3);
+    g_declPos2 = VertexDeclaration_Create(pos2, 2);
 }
 
-// 0x00515850: device-released callback.
+// 0x00515850
 static void ReleaseDeviceResources()
 {
-    if (g_fullscreenQuad) {
-        g_fullscreenQuad->Release();
-        g_fullscreenQuad = nullptr;
-    }
+    delete g_fullscreenQuad;   g_fullscreenQuad = nullptr;
+    delete g_quadVertices;     g_quadVertices = nullptr;
+    delete g_declPos2Tex2;     g_declPos2Tex2 = nullptr;
+    delete g_declPos3Tex2;     g_declPos3Tex2 = nullptr;
+    delete g_declPos2Color;    g_declPos2Color = nullptr;
+    delete g_declPos2;         g_declPos2 = nullptr;
 }
 
 // 0x005084c0
@@ -416,8 +443,13 @@ void Engine::CreateResourcePool()
 void Engine::CreateGraphics()
 {
     new Graphics();
-    // TODO: the callbacks are kept in lists for device resets.
+    // 0x00510930 clears DAT_0070c1cc. TODO: the callbacks are kept in
+    // lists (0x004f3570 / 0x004f3610) for device resets.
     CreateDeviceResources();
+    // GPUState::Reset leaves the fog stage at 0xffffffff, so fog must be
+    // switched off before the first draw.
+    g_graphics->ClearPixelStages();
+    g_graphics->DisableFog();
 }
 
 // The teardown after the render test: graphics (thunk 0x006287b0),
@@ -435,17 +467,16 @@ void Engine::DestroyGraphics()
 void Engine::CreateAudio() {}
 void Engine::InitSteam() {}
 
-static int RandomInt(int lo, int hi)   // 0x00452f00
+// 0x00452f00: rand() scaled into [lo, hi].
+static int RandomInt(int lo, int hi)
 {
-    return lo + rand() % (hi - lo + 1);
+    return (int)((float)rand() * 3.0517578e-05f * (float)((hi - lo) + 1) + (float)lo);
 }
 
 // 0x004f8850: renders ten test frames and logs how long each took. Each
-// frame draws eight passes, ping-ponging between two 2048x2048 render
-// targets, then one pass to the back buffer, and presents.
-//
-// The original draws the full-screen quad through the shader system in
-// every pass; until that exists, the passes only clear the targets.
+// frame draws the full-screen quad eight times, each pass sampling the
+// previous pass's 2048x2048 render target into the other one, then once
+// to the back buffer, and presents.
 float Engine::RunRenderTest()
 {
     TextureDesc desc;
@@ -454,41 +485,84 @@ float Engine::RunRenderTest()
     desc.format = 1;                    // A8R8G8B8
     desc.flags = TEX_RENDER_TARGET;
     desc.levels = 1;
-    SMB_1::Texture* targets[2];
-    targets[0] = Texture_Create(desc);
-    targets[1] = Texture_Create(desc);
+    SMB_1::Texture* first = Texture_Create(desc);
+    SMB_1::Texture* second = Texture_Create(desc);
 
-    IDirect3DDevice9* device = g_d3dGraphics->Device();
-    IDirect3DSurface9* backBuffer = nullptr;
-    device->GetRenderTarget(0, &backBuffer);
-
+    Graphics* g = g_graphics;
     float total = 0.0f;
+    float elapsed = 0.0f;
     Log::Indent(g_engineLog);
     for (int frame = 0; frame < 10; ++frame) {
         DWORD start = timeGetTime();
-        g_graphics->BeginFrame();
+        g->BeginFrame();
+        g->RestoreBackBuffer();
+        g->ClearPixelStages();
+        g->DisableFog();
+        g->ClearTexGens();
+
+        SMB_1::Texture* source = second;
+        SMB_1::Texture* target = first;
         for (int pass = 0; pass < 8; ++pass) {
+            g->SetRenderTarget(target);
             Color c;
             c.r = RandomInt(0, 500) / 500.0f;
             c.g = RandomInt(0, 500) / 500.0f;
             c.b = RandomInt(0, 500) / 500.0f;
             c.a = 1.0f;
-            device->SetRenderTarget(0, targets[pass & 1]->m_d3d->surface);
-            g_graphics->Clear(c, 1);
+            g->Clear(c, 1);
+            // The original passes the pass number as the texture slot; the
+            // PC build only tracks one texture, so it lands in sampler 0.
+            g->SetTexture(pass, source);
+            g->SetRenderState(RS_CULLMODE, 0);
+            g->SetRenderState(RS_ALPHABLENDENABLE, 1);
+            g->SetRenderState(RS_ZWRITEENABLE, 1);
+            g->SetRenderState(RS_ZFUNC, 7);   // always
+            g->ClearPixelStages();
+            g->SetPixelStage(SourceTexture(0), 1, SRC_NONE, 0, OP_ADD, OUT_CHANNEL1);
+            g->SetSamplerState(pass, SS_MINFILTER, 2);   // linear
+            g->SetSamplerState(pass, SS_MAGFILTER, 2);
+            // Matrix 3 is a (random-sized) orthographic projection; the
+            // size comes from 0x00452f00(1), which the export cuts short.
+            float half = (float)RandomInt(1, 1);
+            g->EditMatrix(3).SetOrtho(half, -half, -half, half, -1.0f, 1.0f);
+            g->EditMatrix(0).SetIdentity();
+            g->SetMatrixMode(0);
+            g->EditMatrix(1).SetIdentity();
+            g->Draw(g_fullscreenQuad, nullptr);
+            g->ReleaseRenderTarget();
+            std::swap(source, target);
         }
-        device->SetRenderTarget(0, backBuffer);
-        static const Color black = { 0.0f, 0.0f, 0.0f, 1.0f };   // DAT_0070bf64
-        g_graphics->Clear(black, 3);
-        g_graphics->EndFrame();
-        int elapsed = (int)(timeGetTime() - start);
-        total += elapsed / 10.0f;
-        Log_Printf(g_engineLog, "Initial Render Test: %i", elapsed);
+
+        // Final pass to the back buffer: the last target, tinted by the
+        // clear colour in cColorConstant1.
+        static const float clearColor[4] = { 0.0f, 0.0f, 0.0f, 1.0f };   // DAT_0070bf64
+        g->RestoreBackBuffer();
+        g->Clear(*(const Color*)clearColor, 1);
+        g->SetTexture(0, source);
+        g->SetRenderState(RS_CULLMODE, 0);
+        g->SetRenderState(RS_ALPHABLENDENABLE, 1);
+        g->SetRenderState(RS_ZWRITEENABLE, 1);
+        g->SetRenderState(RS_ZFUNC, 7);
+        for (int slot = 1; slot < 8; ++slot)
+            g->SetTexture(slot, nullptr);   // lands on sampler 0 too, so this pass draws untextured
+        g->ClearPixelStages();
+        g->SetPixelStage(SourceTexture(0), 1, SRC_CONSTANT1, 0, OP_MODULATE, OUT_RESULT);
+        g->SetPixelConstant(0, clearColor);
+        g->EditMatrix(3).SetOrtho(1.0f, -1.0f, -1.0f, 1.0f, -1.0f, 1.0f);
+        g->EditMatrix(0).SetIdentity();
+        g->SetMatrixMode(0);
+        g->EditMatrix(1).SetIdentity();
+        g->Draw(g_fullscreenQuad, nullptr);
+        g->EndFrame();
+
+        int ms = (int)(timeGetTime() - start);
+        elapsed = ms / 10.0f + total;
+        total = elapsed;
+        Log_Printf(g_engineLog, "Initial Render Test: %i", ms);
     }
     Log_Printf(g_engineLog, "Average Time: %f", (double)total);
 
-    if (backBuffer)
-        backBuffer->Release();
-    delete targets[0];   // 0x00508e30
-    delete targets[1];
-    return total;
+    delete first;    // 0x00508e30
+    delete second;
+    return elapsed;
 }

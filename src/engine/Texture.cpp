@@ -2,6 +2,14 @@
 #include "Texture.h"
 #include "D3DGraphics.h"
 #include "Log.h"
+#include "ResourcePool.h"
+#include "Win32/File.h"
+
+#include <wincodec.h>
+#include <vector>
+
+#pragma comment(lib, "windowscodecs.lib")
+#pragma comment(lib, "ole32.lib")
 
 // DAT_006bc278: format index -> D3DFORMAT
 static const D3DFORMAT kTextureFormats[] = { D3DFMT_R8G8B8, D3DFMT_A8R8G8B8, D3DFMT_A16B16G16R16F };
@@ -11,12 +19,79 @@ static int g_textureCount = 0;   // DAT_0070c2b4
 namespace SMB_1 {
 Texture::~Texture()
 {
+    if (g_resourcePool)
+        g_resourcePool->Untrack(this);
     if (m_d3d) {
         if (m_d3d->surface) m_d3d->surface->Release();
         if (m_d3d->texture) m_d3d->texture->Release();
         delete m_d3d;
     }
 }
+}
+
+// D3DX replacement for D3DXCreateTextureFromFileExA and
+// D3DXCreateTextureFromFileInMemoryEx: decodes the image with WIC into a
+// single-level A8R8G8B8 texture of the image's own size. (D3DX with
+// D3DX_DEFAULT sizes rounds up to a power of two and rescales; texture
+// coordinates are 0..1 either way.) Returns the texture and the image size.
+static IDirect3DTexture9* LoadImageTexture(const void* data, uint32_t size, uint32_t& width, uint32_t& height)
+{
+    static bool comStarted = false;
+    if (!comStarted) {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        comStarted = true;
+    }
+    IWICImagingFactory* factory = nullptr;
+    IWICStream* stream = nullptr;
+    IWICBitmapDecoder* decoder = nullptr;
+    IWICBitmapFrameDecode* frame = nullptr;
+    IWICFormatConverter* converter = nullptr;
+    IDirect3DTexture9* result = nullptr;
+    std::vector<uint8_t> pixels;
+    UINT w = 0, h = 0;
+
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))))
+        goto done;
+    if (FAILED(factory->CreateStream(&stream)) ||
+        FAILED(stream->InitializeFromMemory((BYTE*)data, size)) ||
+        FAILED(factory->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) ||
+        FAILED(decoder->GetFrame(0, &frame)) ||
+        FAILED(factory->CreateFormatConverter(&converter)) ||
+        FAILED(converter->Initialize(frame, GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0.0,
+                                     WICBitmapPaletteTypeCustom)) ||
+        FAILED(converter->GetSize(&w, &h)))
+        goto done;
+    pixels.resize((size_t)w * h * 4);
+    if (FAILED(converter->CopyPixels(nullptr, w * 4, (UINT)pixels.size(), pixels.data())))
+        goto done;
+
+    {
+        // Fill a system-memory copy, then upload to the default pool
+        // (where D3DX puts it too).
+        IDirect3DDevice9* device = g_d3dGraphics->Device();
+        IDirect3DTexture9* staging = nullptr;
+        if (FAILED(device->CreateTexture(w, h, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &staging, nullptr)))
+            goto done;
+        D3DLOCKED_RECT lr;
+        if (SUCCEEDED(staging->LockRect(0, &lr, nullptr, 0))) {
+            for (UINT y = 0; y < h; ++y)
+                memcpy((uint8_t*)lr.pBits + y * lr.Pitch, &pixels[(size_t)y * w * 4], w * 4);
+            staging->UnlockRect(0);
+        }
+        if (SUCCEEDED(device->CreateTexture(w, h, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &result, nullptr)))
+            device->UpdateTexture(staging, result);
+        staging->Release();
+        width = w;
+        height = h;
+    }
+
+done:
+    if (converter) converter->Release();
+    if (frame) frame->Release();
+    if (decoder) decoder->Release();
+    if (stream) stream->Release();
+    if (factory) factory->Release();
+    return result;
 }
 
 // 0x00628f30
@@ -29,12 +104,23 @@ D3DTexture* D3DTexture_Create(TextureDesc& desc)
     if (desc.width > g_maxTextureWidth) desc.width = g_maxTextureWidth;
 
     if (desc.fileName) {
-        // TODO: D3DXCreateTextureFromFileExA (D3DX replacement: WIC).
+        // D3DX reads the file from disk itself (not through File, so it
+        // isn't logged and never comes from the .dat archives).
+        HANDLE h = CreateFileA(desc.fileName, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h != INVALID_HANDLE_VALUE) {
+            DWORD size = GetFileSize(h, nullptr), got = 0;
+            std::vector<uint8_t> bytes(size);
+            if (size && ReadFile(h, bytes.data(), size, &got, nullptr) && got == size)
+                texture = LoadImageTexture(bytes.data(), size, desc.width, desc.height);
+            CloseHandle(h);
+        }
     } else if (desc.flags & TEX_PROCEDURAL) {
         // The original creates the texture, then asserts "Procedural
         // Textures need to be implemented, wait for material system".
     } else if (desc.flags & TEX_FROM_MEMORY) {
-        // TODO: D3DXCreateTextureFromFileInMemoryEx (D3DX replacement: WIC).
+        if (!desc.data)
+            FatalError("Invalid Texture ID to create from package");
+        texture = LoadImageTexture(desc.data, desc.dataSize, desc.width, desc.height);
     } else {
         DWORD usage = ((desc.flags >> 4) & 1) | ((desc.flags & 1) << 9);   // RENDERTARGET, DYNAMIC
         device->CreateTexture(desc.width, desc.height, (UINT)(uint8_t)desc.levels, usage,
@@ -59,17 +145,24 @@ SMB_1::Texture* Texture_Create(TextureDesc& desc)
     if (!desc.fileName) {
         Log_Printf(g_engineLog, "Creating Texture in Memory");
     } else {
-        // TODO: the original first checks the resource cache (0x00508b50)
-        // and returns the cached texture if the file was loaded before.
+        File::Exists(desc.fileName, 1);
+        SMB_1::Texture* cached = (SMB_1::Texture*)g_resourcePool->Find(desc.fileName);
         Log_Printf(g_engineLog, "Creating Texture From File: %s", desc.fileName);
+        if (cached) {
+            Log_Printf(g_engineLog, "Finished Creating Texture");
+            return cached;
+        }
     }
     SMB_1::Texture* tex = new SMB_1::Texture;   // 0x00508790(0x1c, desc.tracked)
+    if (desc.tracked == 1)
+        g_resourcePool->Track(tex);
     tex->m_d3d = D3DTexture_Create(desc);
     tex->m_width = desc.width;
     tex->m_height = desc.height;
     tex->m_isRenderTarget = (desc.flags & TEX_RENDER_TARGET) ? 1 : 0;
     desc.created = 1;
-    // TODO: named textures are registered with the resource cache (0x005091d0).
+    if (desc.fileName)
+        g_resourcePool->SetName(tex, desc.fileName);
     ++g_textureCount;
     Log_Printf(g_engineLog, "Finished Creating Texture");
     return tex;
