@@ -56,17 +56,39 @@ Reconstructed functions are listed in `docs/progress.csv`.
 | `FUN_00453020` | locdb.txt loader; `FUN_00453a00` maps the Steam language to a column |
 | `FUN_00467060` (SuperMeatBoy.cpp) | reads `UserData/savegame.dat` |
 
-Not reconstructed yet in the startup path: resource pool `FUN_005084c0`,
-graphics `FUN_004f1ee0` and shader setup (`FUN_00510930` ... `FUN_004f2320`),
-audio `FUN_004f9c80`, render test `FUN_004f8850`, `FUN_004f8ef0`
-(resolution fit), fonts and UI (`FUN_00505330`, `FUN_00520f90`,
-`FUN_00506540`, `FUN_0051a9c0`), the worker thread at `LAB_004f95c0`,
-Steam, and the frame `FUN_004f8640`.
+Not reconstructed yet in the startup path: audio `FUN_004f9c80`,
+`FUN_004f8ef0` (resolution fit), fonts and UI (`FUN_00505330`,
+`FUN_00520f90`, `FUN_00506540`, `FUN_0051a9c0`), the worker thread at
+`LAB_004f95c0`, Steam, and most of the frame `FUN_004f8640`.
+
+## Graphics
+
+| function | meaning |
+|---|---|
+| `FUN_005084c0` | ResourcePool constructor (0x4c bytes, `DAT_0070c184`): 100 slots of 0x84 bytes + u16 index table |
+| `FUN_004f1ee0` | Graphics constructor (0x9cc bytes, `DAT_0070b590`): 4 matrices, desired/current GPUState (+0x688 / +0x34c, 0x33c bytes each), creates D3DGraphics |
+| `FUN_00628740` / `FUN_006271d0` | D3DGraphics create / constructor (0xc bytes: device, IDirect3D9, back buffer; `DAT_00711148`). Present params at `DAT_00711100`, shader profiles from D3DX (`DAT_007111b4` ps, `DAT_0071119c` vs), PS/VS 2.0 required |
+| `FUN_006278d0` | D3DGraphics destructor: releases, deletes both shader libraries |
+| `FUN_00628050` | loads `psshaders.frags` / `vsshaders.frags` into ShaderLibrary objects (`DAT_00711140` / `DAT_00711144`); also the device-reset callback |
+| `FUN_00521060` | ShaderLibrary constructor (0x9f0 bytes): source = `"\n#define SHADER_DX 1\n\n"` + ShaderMacros.h + frags, parsed by `FUN_00522550` |
+| `FUN_00627a70` | applies the desired GPUState to the device (diffs against the current one), then copies it over |
+| `FUN_00628690` | Clear (flag bit 1 = Z, bits 0/2 = target) |
+| `FUN_006285f0` / `FUN_00628880` / `FUN_006288a0` | BeginScene / EndScene / Present (sets `DAT_0070b588` on device lost) |
+| `FUN_005167e0` / `FUN_00628f30` | Texture create ("Creating Texture in Memory") / D3D texture create (D3DX for files and memory images, CreateTexture otherwise); formats at `DAT_006bc278` = R8G8B8, A8R8G8B8, A16B16G16R16F |
+| `FUN_005158a0` / `FUN_00515850` | device resources: full-screen quad VB (`DAT_0070c260`) and 4 vertex declarations / release |
+| `FUN_004f8850` | render test: two 2048x2048 render targets, 10 frames of 8 passes, logs ms per frame and the average |
+
+D3DX replacements: the reconstruction does not link d3dx9. Shader profiles
+come from the device caps; compiling will use d3dcompiler and image loading
+WIC. These are marked "D3DX replacement" in the code.
 
 ## Next targets
 
 1. ~~Boot path~~ (done, see above).
-2. D3D9 graphics (`D3DGraphics.cpp`, `Texture.cpp`, `Shader.cpp`) to the title screen.
+2. D3D9 graphics: device, shader libraries, render-target textures, render
+   test and clear/present are done. Next: GPUState (`FUN_004f2060` ...
+   `FUN_00627a70`), shader composition and compiling (`FUN_00522550`),
+   file/PNG textures, then fonts and the title screen.
 3. Level load (`LevelBase.cpp`, `SMBPalette.cpp`) and `MeatBoyCharactor.cpp`
    / `DefaultMeatBoy.cpp` physics.
 

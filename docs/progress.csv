@@ -30,3 +30,20 @@ FUN_004f6cd0,Engine::Engine,src/engine/Engine.cpp,partial
 FUN_004f8300,Engine::~Engine,src/engine/Engine.cpp,done
 FUN_004f91d0,Engine::Run,src/engine/Engine.cpp,partial
 FUN_00453990,(empty in the original),src/engine/Engine.cpp,done
+FUN_005084c0,ResourcePool::ResourcePool,src/engine/ResourcePool.cpp,partial
+FUN_004f1ee0,Graphics::Graphics,src/engine/Graphics.cpp,partial
+FUN_00628740,D3DGraphics_Create,src/engine/D3DGraphics.cpp,done
+FUN_006271d0,D3DGraphics::D3DGraphics,src/engine/D3DGraphics.cpp,partial
+FUN_006278d0,D3DGraphics::~D3DGraphics,src/engine/D3DGraphics.cpp,done
+FUN_00628050,D3DGraphics::LoadShaderLibraries,src/engine/D3DGraphics.cpp,done
+FUN_00521060,ShaderLibrary::ShaderLibrary,src/engine/ShaderLibrary.cpp,partial
+FUN_006285f0,D3DGraphics::BeginScene,src/engine/D3DGraphics.cpp,done
+FUN_00628880,D3DGraphics::EndScene,src/engine/D3DGraphics.cpp,done
+FUN_006288a0,D3DGraphics::Present,src/engine/D3DGraphics.cpp,done
+FUN_00628690,Graphics::Clear,src/engine/Graphics.cpp,done
+FUN_005167e0,Texture_Create,src/engine/Texture.cpp,partial
+FUN_00628f30,D3DTexture_Create,src/engine/Texture.cpp,partial
+FUN_005158a0,CreateDeviceResources,src/engine/Engine.cpp,partial
+FUN_00515850,ReleaseDeviceResources,src/engine/Engine.cpp,partial
+FUN_004f8850,Engine::RunRenderTest,src/engine/Engine.cpp,partial
+FUN_004f8640,Engine::Frame,src/engine/Engine.cpp,partial

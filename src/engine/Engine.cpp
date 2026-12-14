@@ -1,5 +1,9 @@
 // Src\Engine.cpp: engine start-up, main loop and shutdown.
 #include "Engine.h"
+#include "D3DGraphics.h"
+#include "Graphics.h"
+#include "ResourcePool.h"
+#include "Texture.h"
 #include "FilePackage.h"
 #include "GameInterface.h"
 #include "GameLocalizedText.h"
@@ -349,21 +353,142 @@ bool Engine::Run()
 // 0x004f8640
 void Engine::Frame()
 {
-    // TODO: update and render. Until then, don't spin a core.
-    Sleep(1);
+    // TODO: timing (0x004f96e0), the game update/render callbacks and the
+    // worker thread hand-off. For now: clear to black and present.
+    if (!g_graphics)
+        return;
+    if (g_deviceLost) {
+        // TODO: device reset (0x004f2a60 with the current resolution).
+        Sleep(50);
+        return;
+    }
+    static const Color black = { 0.0f, 0.0f, 0.0f, 1.0f };
+    g_graphics->BeginFrame();
+    g_graphics->Clear(black, 7);
+    g_graphics->EndFrame();
+}
+
+// --- graphics setup ---------------------------------------------------------
+
+// Device resources shared by the engine (Src\Engine.cpp, globals
+// DAT_0070c260..DAT_0070c270).
+static IDirect3DVertexBuffer9* g_fullscreenQuad = nullptr;   // DAT_0070c260
+
+// 0x005158a0: device-created callback. A 4-vertex quad of (x, y, u, v)
+// floats for full-screen passes, plus four vertex declarations (TODO,
+// 0x0051d700).
+static void CreateDeviceResources()
+{
+    static const float quad[4][4] = {
+        { -1.0f,  1.0f, 0.0f, 0.0f },
+        {  1.0f,  1.0f, 1.0f, 0.0f },
+        { -1.0f, -1.0f, 0.0f, 1.0f },
+        {  1.0f, -1.0f, 1.0f, 1.0f },
+    };
+    IDirect3DDevice9* device = g_d3dGraphics->Device();
+    if (SUCCEEDED(device->CreateVertexBuffer(sizeof(quad), D3DUSAGE_WRITEONLY, 0, D3DPOOL_MANAGED,
+                                             &g_fullscreenQuad, nullptr))) {
+        void* dst = nullptr;
+        if (SUCCEEDED(g_fullscreenQuad->Lock(0, sizeof(quad), &dst, 0))) {
+            memcpy(dst, quad, sizeof(quad));
+            g_fullscreenQuad->Unlock();
+        }
+    }
+}
+
+// 0x00515850: device-released callback.
+static void ReleaseDeviceResources()
+{
+    if (g_fullscreenQuad) {
+        g_fullscreenQuad->Release();
+        g_fullscreenQuad = nullptr;
+    }
+}
+
+// 0x005084c0
+void Engine::CreateResourcePool()
+{
+    new ResourcePool();
+}
+
+// 0x004f1ee0, then 0x00510930, 0x004f3570 / 0x004f3610 (register the
+// device callbacks), 0x005158a0, 0x004f2af0, 0x004f2320.
+void Engine::CreateGraphics()
+{
+    new Graphics();
+    // TODO: the callbacks are kept in lists for device resets.
+    CreateDeviceResources();
+}
+
+// The teardown after the render test: graphics (thunk 0x006287b0),
+// 0x00515850, then the resource pool (0x005086a0). Engine::Engine deletes
+// the window itself.
+void Engine::DestroyGraphics()
+{
+    delete g_graphics;
+    ReleaseDeviceResources();
+    delete g_resourcePool;
 }
 
 // --- not reconstructed yet -------------------------------------------------
 
-void Engine::CreateResourcePool() {}
-void Engine::CreateGraphics() {}
 void Engine::CreateAudio() {}
-void Engine::DestroyGraphics() {}
 void Engine::InitSteam() {}
 
-void Engine::RunRenderTest()
+static int RandomInt(int lo, int hi)   // 0x00452f00
 {
-    // The original's test logs its timings one level in ("\tInitial Render
-    // Test: 332" ...) and the engine unindents after creating the fonts.
+    return lo + rand() % (hi - lo + 1);
+}
+
+// 0x004f8850: renders ten test frames and logs how long each took. Each
+// frame draws eight passes, ping-ponging between two 2048x2048 render
+// targets, then one pass to the back buffer, and presents.
+//
+// The original draws the full-screen quad through the shader system in
+// every pass; until that exists, the passes only clear the targets.
+float Engine::RunRenderTest()
+{
+    TextureDesc desc;
+    desc.width = 0x800;
+    desc.height = 0x800;
+    desc.format = 1;                    // A8R8G8B8
+    desc.flags = TEX_RENDER_TARGET;
+    desc.levels = 1;
+    SMB_1::Texture* targets[2];
+    targets[0] = Texture_Create(desc);
+    targets[1] = Texture_Create(desc);
+
+    IDirect3DDevice9* device = g_d3dGraphics->Device();
+    IDirect3DSurface9* backBuffer = nullptr;
+    device->GetRenderTarget(0, &backBuffer);
+
+    float total = 0.0f;
     Log::Indent(g_engineLog);
+    for (int frame = 0; frame < 10; ++frame) {
+        DWORD start = timeGetTime();
+        g_graphics->BeginFrame();
+        for (int pass = 0; pass < 8; ++pass) {
+            Color c;
+            c.r = RandomInt(0, 500) / 500.0f;
+            c.g = RandomInt(0, 500) / 500.0f;
+            c.b = RandomInt(0, 500) / 500.0f;
+            c.a = 1.0f;
+            device->SetRenderTarget(0, targets[pass & 1]->m_d3d->surface);
+            g_graphics->Clear(c, 1);
+        }
+        device->SetRenderTarget(0, backBuffer);
+        static const Color black = { 0.0f, 0.0f, 0.0f, 1.0f };   // DAT_0070bf64
+        g_graphics->Clear(black, 3);
+        g_graphics->EndFrame();
+        int elapsed = (int)(timeGetTime() - start);
+        total += elapsed / 10.0f;
+        Log_Printf(g_engineLog, "Initial Render Test: %i", elapsed);
+    }
+    Log_Printf(g_engineLog, "Average Time: %f", (double)total);
+
+    if (backBuffer)
+        backBuffer->Release();
+    delete targets[0];   // 0x00508e30
+    delete targets[1];
+    return total;
 }

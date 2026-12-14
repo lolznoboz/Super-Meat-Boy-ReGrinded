@@ -53,7 +53,7 @@ private:
     void CreateResourcePool();      // 0x005084c0 (new, 0x4c bytes)
     void CreateGraphics();          // 0x004f1ee0 (new, 0x9cc bytes) + 0x00510930 ... 0x004f2320 (shaders)
     void CreateAudio();             // 0x004f9c80 (new, 0x80 bytes)
-    void RunRenderTest();           // 0x004f8850: "Initial Render Test" timings, picks g_detailLevel
+    float RunRenderTest();          // 0x004f8850: "Initial Render Test" timings, picks g_detailLevel
     void DestroyGraphics();
     void InitSteam();               // SteamAPI_Init and friends
 

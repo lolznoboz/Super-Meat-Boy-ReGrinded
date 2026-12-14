@@ -1,0 +1,62 @@
+// Textures (Src\Texture.cpp, Src\D3DTexture.cpp).
+#pragma once
+
+#include <d3d9.h>
+#include <stdint.h>
+
+// Creation block (0x2c bytes) passed to Texture_Create.
+struct TextureDesc
+{
+    const char*  fileName = nullptr;   // [0]  load from a file (D3DX in the original)
+    const void*  data = nullptr;       // [1]  in-memory image (with flag TEX_FROM_MEMORY)
+    uint32_t     dataSize = 0;         // [2]
+    uint32_t     width = 0;            // [3]  clamped to the device maximum
+    uint32_t     height = 0;           // [4]
+    uint32_t     unk5 = 0;             // [5]
+    uint32_t     format = 1;           // [6]  index into kTextureFormats
+    uint32_t     flags = 0;            // [7]  TextureFlags
+    uint32_t     levels = 1;           // [8]
+    uint32_t     tracked = 0;          // [9]  1 = allocate through the resource pool
+    uint32_t     created = 0;          // [10] set to 1 by Texture_Create
+};
+
+enum TextureFlags : uint32_t
+{
+    TEX_DYNAMIC       = 0x01,
+    TEX_UNK04         = 0x04,
+    TEX_RENDER_TARGET = 0x10,
+    TEX_FROM_MEMORY   = 0x20,
+    TEX_PROCEDURAL    = 0x40,
+};
+
+// D3D side of a texture (0x10 bytes, 0x00628f30).
+struct D3DTexture
+{
+    uint32_t           width, height;
+    IDirect3DTexture9* texture;
+    IDirect3DSurface9* surface;   // level 0, for render targets
+};
+
+namespace SMB_1 {
+
+// BaseResource { vtable; refCount; } + Texture fields (0x1c bytes).
+class Texture
+{
+public:
+    virtual ~Texture();
+    int         m_refCount = 1;     // +0x04
+    uint32_t    m_width = 0;        // +0x08
+    uint32_t    m_height = 0;       // +0x0c
+    int         m_isRenderTarget = 0; // +0x10
+    D3DTexture* m_d3d = nullptr;    // +0x14
+    int         m_unk18 = 0;        // +0x18
+};
+
+} // namespace SMB_1
+
+// 0x005167e0: logs "Creating Texture in Memory" / "Creating Texture From
+// File: %s" ... "Finished Creating Texture".
+SMB_1::Texture* Texture_Create(TextureDesc& desc);
+
+// 0x00628f30
+D3DTexture* D3DTexture_Create(TextureDesc& desc);
