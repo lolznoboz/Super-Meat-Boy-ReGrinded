@@ -141,8 +141,6 @@ GSuperMeatBoy::GSuperMeatBoy(const char* commandLine)
     if (commandLine && strstr(commandLine, "-devmode"))
         m_devMode = 1;
     g_game = this;
-    // The chapter object (0x0046f400, TODO) creates the save data.
-    new SMBChapterData();
 }
 
 // 0x00467060
@@ -331,8 +329,13 @@ void GSuperMeatBoy::ChangeState(int state)
     case GAMESTATE_TITLE:
         g_menu->HideTitle();
         break;
+    case GAMESTATE_CHAPTERMAP:
+        // 0x00466cf0 (its last line does say "World Map")
+        Log_Printf(g_engineLog, "Hiding Chapter Map");
+        g_menu->HideLevelMenu();
+        Log_Printf(g_engineLog, "Finished Hiding World Map");
+        break;
     default:
-        // TODO: 9 (0x00466cf0).
         break;
     }
     switch (state) {
@@ -353,8 +356,14 @@ void GSuperMeatBoy::ChangeState(int state)
         g_menu->ShowWorldMap(0);
         Log_Printf(g_engineLog, "Finished Showing World Map");
         break;
+    case GAMESTATE_CHAPTERMAP:
+        // 0x004695b0
+        Log_Printf(g_engineLog, "Showing Chapter Map");
+        g_menu->ShowLevelMenu(0);
+        Log_Printf(g_engineLog, "Finished Showing Chapter Map");
+        break;
     default:
-        // TODO: 0 (0x00469a30), 1, 9 (0x004695b0), ...
+        // TODO: 0 (0x00469a30), 1, ...
         break;
     }
     RenderLayer_Add(g_cutSceneManager);

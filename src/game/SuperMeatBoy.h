@@ -3,6 +3,7 @@
 // line. The GameInterface base sits at +0x10.
 #pragma once
 
+#include "SMBChapter.h"
 #include "engine/GameInterface.h"
 
 namespace SMB_1 {
@@ -17,6 +18,7 @@ enum GameState
     GAMESTATE_INTRO = 3,      // the intro player (save notice, intro movies)
     GAMESTATE_MAINMENU = 0xc,
     GAMESTATE_TITLE = 0xd,    // "press start"
+    GAMESTATE_CHAPTERMAP = 9, // a chapter's level select
     GAMESTATE_WORLDMAP = 10,  // the chapter select
 };
 
@@ -52,6 +54,7 @@ public:
     int m_state = GAMESTATE_GAME;   // +0x18
     int m_prevState = 0;            // +0x1c
     RenderLayer* m_gameLayer = nullptr;   // +0x4c (the interface's +0x3c)
+    SMBChapter m_chapter;           // +0x50 (its constructor creates the save data)
     int m_devMode = 0;              // +0x370 "-devmode"
 };
 

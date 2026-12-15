@@ -1,10 +1,12 @@
 // GSMBMenu (SuperMeatBoy\Src\SMBMenu.cpp): the front-end menus, a render
 // layer of 0x1040 bytes. Rebuilt so far: the title screen ("press start",
-// the main menu) and the world map (chapter select).
+// the main menu), the world map (chapter select) and a chapter's level
+// select (SMBMenuLevelSelect.cpp).
 #pragma once
 
 #include "engine/RenderLayer.h"
 #include <stdint.h>
+#include <vector>
 
 namespace SMB_1 {
 
@@ -19,8 +21,12 @@ typedef FlashLibraryInstance FlashElement;
 enum MenuState
 {
     MENU_NONE = 0,
+    MENU_LEVELS = 1,            // a chapter's level select
+    MENU_LEVELS_FALL = 2,       // the same, Meat Boy falling onto the pad ("fallstart")
     MENU_WORLDMAP = 3,          // the chapter select ("idle")
-    MENU_LEVELSELECT = 8,       // a chapter picked (TODO)
+    MENU_CHAPTER_INTRO = 6,     // the chapter's intro cutscene
+    MENU_LEVELS_START = 7,      // a level picked (TODO: starting it)
+    MENU_LEVELSELECT = 8,       // a chapter picked ("levelselect" playing)
     MENU_TITLE_START = 0xb,     // "press start"
     MENU_TITLE_STARTOUT = 0xc,  // start pressed, "startout" playing
     MENU_TITLE_OUT = 0xd,       // leaving the title ("titleout")
@@ -51,6 +57,65 @@ enum MainMenuChoice
     MAINMENU_UNLOCK = 5,   // the demo's "unlock full game"; skipped otherwise
     MAINMENU_EXIT = 6,
     MAINMENU_COUNT = 7,
+};
+
+// A pad on a chapter's level select (0x30 bytes, array at +0x898).
+struct LevelMenuItem
+{
+    int16_t       level = -1;     // +0x00 level index; a warp zone's index; 99 boss; 0x62 glitch
+    uint32_t      flags = 0;      // +0x04 LEVELITEM_*
+    FlashElement* pad[2] = {};    // +0x08 light, +0x0c dark world pad
+    LevelMenuItem* next[2][4] = {};   // +0x10 per world: up, down, left, right
+};
+
+enum LevelItemFlags : uint32_t
+{
+    LEVELITEM_WARP = 0x01,         // a warp zone's pad
+    LEVELITEM_WARP_FOUND = 0x02,   // ... found, so it is shown and can be picked
+    LEVELITEM_BOSS = 0x04,
+    LEVELITEM_BOSS_OPEN = 0x08,
+    LEVELITEM_GLITCH = 0x10,
+    LEVELITEM_GLITCH_OPEN = 0x20,
+};
+
+enum LevelItemDir { LEVELDIR_UP = 0, LEVELDIR_DOWN = 1, LEVELDIR_LEFT = 2, LEVELDIR_RIGHT = 3 };
+
+// A warp zone's pad and the line drawn to it (0x0c bytes, array at
+// +0x840).
+struct LevelMenuWarp
+{
+    FlashElement* pad = nullptr;
+    FlashElement* line = nullptr;
+    int           item = 0;   // the item's index + 1
+};
+
+// SMB_1::Tweening::Basic<FPUVector> (vtable 0x00684b38, 0x48 bytes): moves
+// *target from `from` to `to` in `duration` seconds.
+struct VectorTween
+{
+    float* target = nullptr;          // +0x04
+    float  from[4] = {};              // +0x08
+    float  to[4] = {};                // +0x18
+    float  rate = 1.0f;               // +0x28 t' = t ^ (1 / rate)
+    float  time = 0.0f;               // +0x2c
+    float  duration = 0.0f;           // +0x30
+    float  delay = 0.0f;              // +0x34
+    int    delaying = 0;              // +0x38
+    int    reverse = 0;               // +0x3c
+    int    paused = 0;                // +0x40
+    int    running = 1;               // +0x44
+
+    // 0x004be2d0
+    void Init(float* target, const float* from, const float* to, int rate, float duration, float delay);
+    // 0x004cdc60 (slot 1)
+    void Update(float dt);
+    // 0x004c8340 (slot 2): from the start; `snap` 1 puts the target at
+    // `from` now.
+    void Start(int snap);
+    // 0x004c0990 (slot 0)
+    void Interpolate(float time);
+    // 0x004c2620 (slot 5)
+    bool IsRunning() const { return running != 0; }
 };
 
 class UILabel;
@@ -122,7 +187,46 @@ public:
     // 0x004cd880: back out of the world map to the title.
     void LeaveWorldMap();
 
+    // Chapter level select (SMBMenuLevelSelect.cpp).
+
+    // 0x004c11c0: select on the world map: loads the chapter (state 8).
+    void PickChapter();
+    // 0x004cd800: "levelselect" has ended: covers the screen, then plays
+    // the chapter's intro (0x004cce80).
+    void EnterChapter();
+    void StartChapterIntro();
+    // 0x004c2be0: loads the chapter's level menu library, finds its clips
+    // and texts and builds the pads.
+    void LoadLevelMenu(int chapter);
+    // 0x004cd900
+    void UnloadLevelMenu();
+    // 0x004cb520 (from 0x004695b0): the level select (state 1 or 2).
+    void ShowLevelMenu(int keepState);
+    // 0x004c1c80 (from 0x00466cf0)
+    void HideLevelMenu();
+    // 0x004c8630 / 0x004c69b0: the level select's keys.
+    void BindLevelMenuKeys();
+    void UnbindMenuKeys();
+    // 0x004cace0: picks pad `level` (99 the boss); with `quiet` 0 Meat Boy
+    // hops there and the texts follow.
+    void SelectLevel(int level, int quiet);
+    // 0x004c62a0 / 0x004c5e10 / 0x004c5f50 / 0x004c6160
+    void MoveLevel(int dir);
+    // 0x004ca180: the selected level's name, times, grade and bandage.
+    void RefreshLevelInfo();
+    // 0x004c9c40: the boss pad's frame and the boss counters.
+    void RefreshBossPad();
+    // 0x004c2650 / 0x004ccdd0: light <-> dark world.
+    void SwitchWorld();
+    void SwitchWorldCovered();
+    // 0x004c8d80 / 0x004cd380: back to the world map.
+    void LeaveLevelMenu();
+    // 0x004c17e0: "1-1 Hello World", "1-1x oh, hello".
+    const char* LevelTitle() const;
+    void RenderLevelMenu();
+
 private:
+    LevelMenuItem* ItemForLevel(int level);
     void BuildMainMenuItem(int index, FlashLibrary* library, class FlashMovieClip* clip,
                            MainMenuItem* items);
 
@@ -137,6 +241,53 @@ public:
     FlashLibraryInstance* m_worldIdle = nullptr;            // +0x408 "idle" (menumeatboy.am)
     FlashLibraryInstance* m_worldLevelSelect = nullptr;     // +0x40c "levelselect"
 
+    int                   m_levelMenuChapter = 0;           // +0x384 the chapter the level menu was built for
+    int                   m_side = 0;                       // +0x38c 0 light, 1 dark world
+    int                   m_levelMenuNumber = 0;            // +0x390 chapter number in pad names ("1-1")
+    VectorTween           m_boyTween;                       // +0x3bc Meat Boy hopping between pads
+    FlashLibraryInstance* m_levelIdle = nullptr;            // +0x410 "idle"
+    FlashLibraryInstance* m_levelSelectBoy = nullptr;       // +0x414 "levelselect"
+    FlashLibraryInstance* m_levelFallStart = nullptr;       // +0x418 "fallstart"
+    FlashLibrary*         m_levelLibrary = nullptr;         // +0x41c "levelmenu.am" etc.
+    FlashLibraryInstance* m_levelMenu = nullptr;            // +0x420 "levelmenu"
+    FlashLibraryInstance* m_levelMenuAlt = nullptr;         // +0x424 "levelmenualt"
+    FlashLibraryInstance* m_levelPopup = nullptr;           // +0x428 "menupopup"
+    FlashTextField*       m_leaderText = nullptr;           // +0x42c
+    FlashTextField*       m_unlockText = nullptr;           // +0x430
+    FlashTextField*       m_darkText = nullptr;             // +0x434
+    FlashTextField*       m_levelName = nullptr;            // +0x438
+    FlashTextField*       m_parTime = nullptr;              // +0x43c
+    FlashTextField*       m_bestTime = nullptr;             // +0x440
+    FlashTextField*       m_levelGrade = nullptr;           // +0x444
+    FlashTextField*       m_bandageText = nullptr;          // +0x448
+    FlashTextField*       m_chapterPercent = nullptr;       // +0x44c
+    FlashTextField*       m_completeText = nullptr;         // +0x450
+    int                   m_dwButtonClip = -1;              // +0x454 "dwbutton"
+    int                   m_yButtonClip = -1;               // +0x45c "buttony"
+    int                   m_clockClip = -1;                 // +0x460 "clockx"
+    int                   m_flagClip = -1;                  // +0x464 "flagx"
+    FlashElement*         m_dwButton[2] = {};               // +0x468 light, dark
+    FlashElement*         m_yButton[2] = {};                // +0x470
+    FlashElement*         m_clock[2] = {};                  // +0x478
+    FlashElement*         m_flag[2] = {};                   // +0x480
+    FlashLibraryInstance* m_levelB = nullptr;               // +0x488 "levelb"
+    FlashLibraryInstance* m_levelA = nullptr;               // +0x48c "levela" (the A+ mark)
+    FlashLibraryInstance* m_levelBandage = nullptr;         // +0x490 "levelbandaid"
+    FlashLibraryInstance* m_levelLoad = nullptr;            // +0x494 "levelload"
+    FlashLibraryInstance* m_levelDisabled = nullptr;        // +0x498 "leveldisabled"
+    FlashElement*         m_hudBandage[2] = {};             // +0x49c "hudbandaid"
+    FlashElement*         m_bossPad[2] = {};                // +0x564 / +0x570 "bosspad"
+    FlashLibraryInstance* m_bossBreak = nullptr;            // +0x568
+    FlashLibraryInstance* m_bossBeat = nullptr;             // +0x56c
+    FlashElement*         m_glitchPad = nullptr;            // +0x574
+    FlashElement*         m_glitchLine = nullptr;           // +0x578
+    std::vector<LevelMenuWarp> m_levelWarps;                // +0x840
+    std::vector<LevelMenuItem> m_levelItems;                // +0x898
+    LevelMenuItem*        m_selectedItem = nullptr;         // +0x8cc
+    LevelMenuItem*        m_bossItem = nullptr;             // +0x8d0
+    LevelMenuItem*        m_returnItem = nullptr;           // +0x8d4
+    LevelMenuItem*        m_glitchItem = nullptr;           // +0x8d8
+    int                   m_selectedLevel = 0;              // +0x8dc 99: the boss
     FlashLibrary*         m_menuMeatBoyLibrary = nullptr;   // +0x404
     FlashLibrary*         m_transLibrary = nullptr;         // +0x4a4
     FlashLibraryInstance* m_menuTransIn = nullptr;          // +0x4a8
@@ -172,10 +323,20 @@ public:
 };
 
 extern GSMBMenu* g_menu;   // DAT_0070ac90
+
+// The 853 x 480 menu camera and blending.
+void SetMenuCamera();
+// 0x004ccd40: the keyboard pictures in the "buttony", "buttona",
+// "buttonax", "buttonb" and "dwbutton" clips of `instance`.
+void SetButtonIcons(FlashLibrary* library, FlashLibraryInstance* instance);
 extern class AudioCue* g_titleMusic;
 extern UILabel* g_versionLabel;      // DAT_0070aca0 "version 1.2.5"
 extern int g_isDemo;                 // DAT_007117a0 (0x004539c0 reads it)
 extern int g_menuStartsLevel;        // DAT_0070aca8
 extern int g_menuInputLock;          // DAT_0070ad00 1 while a menu transition plays
+extern int g_levelInputLock;         // DAT_0070ad04 1 while the level menu waits for the HUD
+extern int g_fromChapterIntro;       // DAT_0070ad14 the level menu opens after the chapter intro
+extern int g_chapterIntroPlaying;    // DAT_0070ad18
+extern int g_darkUnlockAll;          // DAT_0070ad10 dark levels open without the A+
 
 } // namespace SMB_1

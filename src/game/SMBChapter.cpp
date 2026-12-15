@@ -1,0 +1,354 @@
+// SuperMeatBoy\Src\SMBChapter.cpp
+#include "SMBChapter.h"
+#include "CutSceneManager.h"
+#include "SMBChapterData.h"
+#include "engine/Animation.h"
+#include "engine/Audio.h"
+#include "engine/Engine.h"
+#include "engine/Keyboard.h"
+#include "engine/Log.h"
+#include "engine/PropertiesFile.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+namespace SMB_1 {
+
+extern int g_isDemo;   // SMBMenu.cpp
+
+SMBChapter* g_chapter = nullptr;
+
+// 0x006f6980: the chapter files, by chapter number.
+static const char* const kChapterFiles[10] = {
+    nullptr,
+    "Levels/Forest.chapter",
+    "Levels/Hospital.chapter",
+    "Levels/SaltFactory.chapter",
+    "Levels/Hell.chapter",
+    "Levels/Rapture.chapter",
+    "Levels/DrFetus.chapter",
+    "Levels/Bandage.chapter",
+    "Levels/demo.chapter",
+    "Levels/Internets.chapter",   // 0x006f69a4
+};
+
+static void CopyName(char* out, const PropertiesValue* value)
+{
+    strncpy_s(out, 0x20, value->value, _TRUNCATE);   // 0x005ce720(.., 0x20)
+}
+
+// 0x0046f400
+SMBChapter::SMBChapter()
+{
+    new SMBChapterData();
+    g_chapter = this;
+}
+
+// 0x00474ba0: a looping music cue "audio/<name>" for `value`, or NULL.
+static AudioCue* CreateMusic(const PropertiesValue* value)
+{
+    if (!value)
+        return nullptr;
+    std::string path = "audio/";
+    path += value->value;
+    AudioCueDesc desc;
+    desc.flags = AUDIOCUE_MUSIC | AUDIOCUE_LOOP;   // 5
+    desc.path = path.c_str();
+    return AudioCue::Create(desc);
+}
+
+// 0x00474830: a level block. Needs "file", "name" and "par".
+static bool ReadLevel(const PropertiesBlock* block, ChapterLevel* level)
+{
+    if (!block)
+        return false;
+    const PropertiesValue* file = PropertiesFile::FindValue(block, "file");
+    const PropertiesValue* name = PropertiesFile::FindValue(block, "name");
+    const PropertiesValue* par = PropertiesFile::FindValue(block, "par");
+    const PropertiesValue* warp = PropertiesFile::FindValue(block, "warpid");
+    const PropertiesValue* id = PropertiesFile::FindValue(block, "id");
+    if (!file)
+        return false;
+    CopyName(level->file, file);
+    if (!name)
+        return false;
+    CopyName(level->name, name);
+    if (!par)
+        return false;
+    level->par = (float)atof(par->value);   // 0x0044b880
+    level->warpId = warp ? atoi(warp->value) : -1;
+    level->id = id ? atoi(id->value) : -1;
+    return true;
+}
+
+// 0x00470f50: the "bosslevel" block.
+static bool ReadBoss(const PropertiesBlock* block, BossLevel* boss)
+{
+    if (!block)
+        return false;
+    const PropertiesValue* file = PropertiesFile::FindValue(block, "file");
+    const PropertiesValue* alt = PropertiesFile::FindValue(block, "altfile");
+    const PropertiesValue* name = PropertiesFile::FindValue(block, "name");
+    const PropertiesValue* par = PropertiesFile::FindValue(block, "par");
+    if (file)
+        CopyName(boss->file, file);
+    if (alt)
+        CopyName(boss->altFile, alt);
+    if (name)
+        CopyName(boss->name, name);
+    if (par)
+        boss->par = (float)atof(par->value);
+    boss->valid = 1;
+    return true;
+}
+
+// 0x004710c0
+void SMBChapter::Load(int chapter)
+{
+    // TODO: DAT_0070a2e8 = 0 and DAT_006f690c = 0x1e; the demo's chapter 8
+    // (0x004724c0) and the online chapter's level list (0x00476660).
+    const char* path = chapter >= 1 && chapter <= 9 ? kChapterFiles[chapter] : nullptr;
+    if (!path)
+        return;
+
+    PropertiesFile file;
+    file.Load(path, 0);
+
+    // 0x00477290: forget the last chapter.
+    m_levels.clear();
+    m_altLevels.clear();
+    m_warps.clear();
+    m_boss = BossLevel();
+    // TODO: the old cues are not freed (AudioCue::Create shares sounds by
+    // path, so loading a chapter twice does not load its music twice).
+
+    const PropertiesBlock* header = nullptr;
+    file.FindBlock(&header, "chapter");
+    if (header) {
+        const PropertiesValue* music = PropertiesFile::FindValue(header, "music");
+        const PropertiesValue* altMusic = PropertiesFile::FindValue(header, "altmusic");
+        const PropertiesValue* warpTrans = PropertiesFile::FindValue(header, "warptrans");
+        const PropertiesValue* warpMusic = PropertiesFile::FindValue(header, "warpmusic");
+        const PropertiesValue* menuNormal = PropertiesFile::FindValue(header, "menunormalmusic");
+        const PropertiesValue* menuRetro = PropertiesFile::FindValue(header, "menuretromusic");
+        const PropertiesValue* intro = PropertiesFile::FindValue(header, "intro");
+        const PropertiesValue* bossMusic = PropertiesFile::FindValue(header, "bossmusic");
+        const PropertiesValue* bossIntro = PropertiesFile::FindValue(header, "bossintro");
+        const PropertiesValue* bossOutro = PropertiesFile::FindValue(header, "bossoutro");
+        const PropertiesValue* overrideChar = PropertiesFile::FindValue(header, "overridechar");
+        m_overrideChar = overrideChar ? atoi(overrideChar->value) - 1 : -1;
+        m_introPath = PlatformPath((std::string("/Intro/") + (intro ? intro->value : "")).c_str());
+        m_bossIntro = PlatformPath((std::string("/Intro/") + (bossIntro ? bossIntro->value : "")).c_str());
+        m_bossOutro = PlatformPath((std::string("/Intro/") + (bossOutro ? bossOutro->value : "")).c_str());
+        m_music[chapter] = CreateMusic(music);
+        m_warpMusic = CreateMusic(warpMusic);
+        m_menuNormalMusic = CreateMusic(menuNormal);
+        if (chapter != 9)
+            m_menuRetroMusic = CreateMusic(menuRetro);
+        m_bossMusic = CreateMusic(bossMusic);
+        m_altMusic[chapter] = CreateMusic(altMusic);
+        if (warpTrans)
+            m_warpTrans = PlatformPath((std::string("/LevelPalettes/") + warpTrans->value).c_str());
+    }
+
+    // 0x00512130: count the blocks of each kind.
+    const PropertiesBlock* block = nullptr;
+    m_normCount = m_altCount = m_warpCount = 0;
+    for (int at = file.FindBlock(&block, "normlevel"); block; at = file.FindBlock(&block, "normlevel", at))
+        ++m_normCount;
+    for (int at = file.FindBlock(&block, "altlevel"); block; at = file.FindBlock(&block, "altlevel", at))
+        ++m_altCount;
+    for (int at = file.FindBlock(&block, "warp"); block; at = file.FindBlock(&block, "warp", at))
+        ++m_warpCount;
+    m_total = m_normCount + m_altCount;
+
+    const PropertiesBlock* boss = nullptr;
+    file.FindBlock(&boss, "bosslevel");
+    if (!boss || !ReadBoss(boss, &m_boss))
+        m_boss.valid = 0;
+
+    // TODO: the play order list (+0x1d0), shuffled with DAT_0070acc0 & 1
+    // and filtered by DAT_0070acbc, for the speed run modes.
+    unsigned at = 0;
+    for (int i = 0; i < m_normCount; ++i) {
+        at = file.FindBlock(&block, "normlevel", at);
+        if (!block)
+            break;
+        m_levels.emplace_back();
+        if (!ReadLevel(block, &m_levels.back()))
+            break;
+    }
+    at = 0;
+    for (int i = 0; i < m_altCount; ++i) {
+        at = file.FindBlock(&block, "altlevel", at);
+        if (!block)
+            break;
+        m_altLevels.emplace_back();
+        if (!ReadLevel(block, &m_altLevels.back()))
+            break;
+    }
+
+    m_warps.resize(m_warpCount);
+    at = 0;
+    for (int i = 0; i < m_warpCount; ++i) {
+        at = file.FindBlock(&block, "warp", at);
+        const PropertiesValue* intro = PropertiesFile::FindValue(block, "intro");
+        const PropertiesValue* character = PropertiesFile::FindValue(block, "char");
+        const PropertiesValue* id = PropertiesFile::FindValue(block, "id");
+        const PropertiesValue* name = PropertiesFile::FindValue(block, "name");
+        if (!intro || !character || !id)
+            Log_Printf(g_engineLog, "Invalid Warpzone in chapter file");   // 0x00455fa0
+        int warpId = id ? atoi(id->value) : 0;
+        if (warpId < 1 || warpId > m_warpCount) {
+            Log_Printf(g_engineLog, "Invalid Warpzone ID");
+            continue;
+        }
+        WarpZone& warp = m_warps[warpId - 1];
+        warp.index = warpId - 1;
+        warp.unk28 = warp.unk2c = 0;
+        warp.levels.clear();
+        warp.character = character ? atoi(character->value) : 0;
+        if (intro)
+            CopyName(warp.intro, intro);
+        if (name)
+            CopyName(warp.name, name);
+        else
+            strcpy_s(warp.name, "Warp");
+        char levelBlock[32];
+        sprintf_s(levelBlock, "warp%ilevel", warpId);
+        const PropertiesBlock* levelData = nullptr;
+        unsigned levelAt = 0;
+        for (;;) {
+            levelAt = file.FindBlock(&levelData, levelBlock, levelAt);
+            if (!levelData)
+                break;
+            warp.levels.emplace_back();
+            if (!ReadLevel(levelData, &warp.levels.back()))
+                break;
+            ++m_total;
+        }
+    }
+
+    // TODO: the online chapter's level list (0x00474950, DAT_0070aca8).
+    m_chapter = chapter;
+    g_chapterData->Load(chapter);
+}
+
+// 0x00470970
+const ChapterLevel* SMBChapter::Level(int index, int side, int raw) const
+{
+    // TODO: index -1 means the level being played (DAT_0070a348 - 1); the
+    // online chapter (9) takes its levels from DAT_0070a3fc unless `raw`.
+    (void)raw;
+    if (side == 0xb)
+        side = m_side;
+    const std::vector<ChapterLevel>* levels = &m_levels;
+    if (side == 1) {
+        levels = &m_altLevels;
+    } else if (side >= 2 && side <= 9) {
+        const WarpZone* warp = Warp(side - 2);
+        if (!warp)
+            return nullptr;
+        levels = &warp->levels;
+    }
+    if (index < 0 || index >= (int)levels->size())
+        return nullptr;
+    return &(*levels)[index];
+}
+
+// 0x0046fba0
+const WarpZone* SMBChapter::Warp(int index) const
+{
+    if (index < 0 || index >= (int)m_warps.size())
+        return nullptr;
+    return &m_warps[index];
+}
+
+// 0x00476f50
+void SMBChapter::SetSide(int side)
+{
+    m_side = side;
+    g_chapterData->m_side = side;   // 0x0047b920
+}
+
+// 0x00476e50: any key or the pad's A button skips the intro.
+static int IntroSkipPressed(void*)
+{
+    // TODO: the first pad (0x00505010(0)) button state.
+    return g_keyboard && g_keyboard->m_anyDown == 1 ? 1 : 0;
+}
+
+// 0x00475a70
+void SMBChapter::PlayIntro(CutSceneDone onFinished)
+{
+    delete m_introLibrary;   // 0x004ff110
+    m_introLibrary = nullptr;
+    delete m_introClip;
+    m_introClip = nullptr;
+    m_introLibrary = new FlashLibrary(m_introPath.c_str());
+    m_introClip = m_introLibrary->CreateInstance(0);
+    CutSceneDesc desc;
+    desc.clip = m_introClip;
+    desc.onFinished = onFinished;
+    desc.arg = this;
+    desc.skipPressed = IntroSkipPressed;
+    desc.loadingText = 1;
+    desc.showLayers = 0;
+    desc.clearScreen = 1;
+    g_cutSceneManager->Play(desc);
+}
+
+// 0x00475ba0
+void SMBChapter::PlayIntroOut(CutSceneDone onFinished)
+{
+    if (!m_introLibrary)
+        m_introLibrary = new FlashLibrary(m_introPath.c_str());
+    m_introClip = m_introLibrary->CreateInstance(1);
+    CutSceneDesc desc;
+    desc.clip = m_introClip;
+    desc.onFinished = onFinished;
+    desc.arg = this;
+    desc.showLayers = 1;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);
+}
+
+// 0x00470730
+void SMBChapter::StopIntro()
+{
+    delete m_introClip;
+    m_introClip = nullptr;
+    // TODO: 0x004fb090(0) stops the clip's sounds.
+}
+
+// 0x00470760
+void SMBChapter::UnloadIntro()
+{
+    delete m_introClip;
+    m_introClip = nullptr;
+    delete m_introLibrary;
+    m_introLibrary = nullptr;
+}
+
+// 0x00475ca0
+void SMBChapter::PlayMenuMusic()
+{
+    // TODO: music playback (0x004fbd00(1, volume, 0, cue)): the normal loop
+    // at the music volume (g_profileSetting0) and the retro loop silent on
+    // the light side, the other way round on the dark side.
+}
+
+// 0x00476c70
+void SMBChapter::StopMenuMusic()
+{
+    // TODO: 0x004fca00 fades the two menu loops.
+}
+
+// 0x00477180
+void SMBChapter::StopMusic()
+{
+    // TODO: 0x004fca30 twice, unless +0x2fc is set.
+}
+
+} // namespace SMB_1

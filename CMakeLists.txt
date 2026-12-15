@@ -46,6 +46,8 @@ add_executable(SuperMeatBoy WIN32
     src/game/MeatBoyCharactor.cpp
     src/game/MeatHUD.cpp
     src/game/SMBMenu.cpp
+    src/game/SMBMenuLevelSelect.cpp
+    src/game/SMBChapter.cpp
     src/game/SMBChapterData.cpp
     src/game/SMBEditor.cpp
     src/game/SMBInstructions.cpp

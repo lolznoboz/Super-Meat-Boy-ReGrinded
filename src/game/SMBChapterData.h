@@ -68,6 +68,30 @@ public:
     // when the menu started a level).
     bool IsFlagSet(int bit) const;
 
+    // 0x00479040: the record of the current chapter's level `index` on
+    // world `side` (0 light, 1 dark, 2..9 warp zone side - 2, 0xb the
+    // current side; index -1 the current level). The original keeps
+    // pointer tables (+0x34 ...) filled by Load; this looks the level's id
+    // up in the chapter instead.
+    LevelRecord* Record(int index, int side);
+    // 0x0047b8d0
+    void SetCurrentLevel(int index) { m_currentLevel = index; }
+    // 0x00479440: the bandages chapter `chapter` has (0 = current).
+    int MaxBandages(int chapter) const;
+    // 0x00479480: the bandages found in the current chapter.
+    int Bandages() const { return m_chapters[m_currentChapter].bandages; }
+    // 0x00479860 / 0x00479820: the light boss can be fought / was beaten.
+    bool IsBossUnlocked() const;
+    bool IsBossBeaten() const { return (m_chapters[m_currentChapter].flags & 4) != 0; }
+    // 0x00479790 / 0x00479750: the same for the dark boss (chapter 6).
+    bool IsDarkBossUnlocked() const;
+    bool IsDarkBossBeaten() const { return (m_chapters[m_currentChapter].flags & 8) != 0; }
+    // 0x00478ea0: light (or, with `dark`, all dark) levels beaten, and
+    // how many the boss needs.
+    void BossProgress(int* beaten, int* needed, int dark) const;
+    // 0x00479960: the chapter's glitch level is open (flag 0x20).
+    bool IsGlitchOpen() const { return (m_chapters[m_currentChapter].flags >> 5 & 1) != 0; }
+
 private:
     // 0x0047a080: reads savegame.dat through the current profile.
     void ReadSave();
@@ -87,6 +111,8 @@ public:
     int           m_unk38a0 = 0;                             // +0x38a0 saved
     int           m_unk38ac = 0;                             // +0x38ac saved
     int           m_currentChapter = 0;                      // +0x38bc
+    int           m_side = 0;                                // +0x38c0
+    int           m_currentLevel = 0;                        // +0x38c4
     int           m_noSave = 0;                              // +0x38c8 1: no profile, nothing loaded
     ChapterRecord m_chapters[kNumChapters];                  // +0x38cc
     uint32_t      m_flags = 1;                               // +0x3950 unlocks and story flags

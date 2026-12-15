@@ -1,0 +1,1096 @@
+// A chapter's level select. Part of SuperMeatBoy\Src\SMBMenu.cpp in the
+// original; kept in its own file here because the menu file is long.
+//
+// The flow: select on the world map (0x004c11c0) loads the chapter and
+// plays "levelselect"; then "worldtrans1" covers the screen (0x004cd800),
+// the chapter's intro plays (0x004cce80) while the level menu loads, the
+// game moves to state 9 (0x004cb520) and the intro's second clip uncovers
+// the level select.
+#include "SMBMenu.h"
+#include "CutSceneManager.h"
+#include "SMBChapter.h"
+#include "SMBChapterData.h"
+#include "SuperMeatBoy.h"
+#include "engine/Animation.h"
+#include "engine/Engine.h"
+#include "engine/GameLocalizedText.h"
+#include "engine/Graphics.h"
+#include "engine/Keyboard.h"
+#include "engine/Log.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+namespace SMB_1 {
+
+int g_levelInputLock = 0;       // DAT_0070ad04
+int g_fromChapterIntro = 0;     // DAT_0070ad14
+int g_chapterIntroPlaying = 0;  // DAT_0070ad18
+int g_darkUnlockAll = 0;        // DAT_0070ad10
+int g_levelIndex = 0;           // DAT_0070a348 the level being played, from 1
+
+// DAT_006f7a4c: Meat Boy stands 10 above a pad.
+static const float kBoyOffset[4] = { 0.0f, 10.0f, 0.0f, 0.0f };
+
+static void PadPosition(const FlashElement* pad, float out[4])
+{
+    out[0] = pad->m_position[0] + kBoyOffset[0];
+    out[1] = pad->m_position[1] + kBoyOffset[1];
+    out[2] = pad->m_position[2] + kBoyOffset[2];
+    out[3] = pad->m_unk30 + kBoyOffset[3];
+}
+
+static void CopyPosition(FlashLibraryInstance* to, const FlashElement* from)
+{
+    to->m_position[0] = from->m_position[0];
+    to->m_position[1] = from->m_position[1];
+    to->m_position[2] = from->m_position[2];
+    to->m_unk30 = from->m_unk30;
+}
+
+// ---------------------------------------------------------------------------
+// VectorTween
+
+// 0x004be2d0
+void VectorTween::Init(float* target_, const float* from_, const float* to_, int rate_,
+                       float duration_, float delay_)
+{
+    target = target_;
+    memcpy(from, from_, sizeof(from));
+    memcpy(to, to_, sizeof(to));
+    reverse = 0;
+    paused = 0;
+    running = 1;
+    if (rate_ < 0)
+        rate = fabsf(1.0f / (float)rate_);
+    else
+        rate = rate_ == 0 ? 1.0f : (float)rate_;
+    duration = duration_;
+    time = 0.0f;
+    delay = delay_;
+    delaying = 0.0f <= delay_ && delay_ != 0.0f;
+    memcpy(target, from, sizeof(from));
+}
+
+// 0x004cdc60
+void VectorTween::Update(float dt)
+{
+    if (delaying == 1 && paused == 0) {
+        time += dt;
+        if (delay <= time) {
+            delaying = 0;
+            time = 0.0f;
+        }
+    }
+    if (delaying == 0 && paused == 0) {
+        time += dt;
+        if (time < duration) {
+            Interpolate(time);
+            return;
+        }
+        memcpy(target, reverse ? from : to, sizeof(from));
+        running = 0;
+    }
+}
+
+// 0x004c8340
+void VectorTween::Start(int snap)
+{
+    time = 0.0f;
+    if (snap == 1)
+        memcpy(target, from, sizeof(from));
+    reverse = 0;
+    running = 1;
+    delaying = 0.0f <= delay && delay != 0.0f;
+}
+
+// 0x004c0990
+void VectorTween::Interpolate(float t)
+{
+    double x = t / duration;
+    const float* a = from;
+    const float* b = to;
+    if (reverse == 0) {
+        x = pow(x, 1.0 / rate);   // 0x005d0890
+    } else {
+        x = pow(x, (double)rate);
+        a = to;
+        b = from;
+    }
+    float f = (float)x;
+    for (int i = 0; i < 4; ++i)   // 0x004622c0
+        target[i] = a[i] * (1.0f - f) + b[i] * f;
+    running = 1;
+}
+
+// 0x004cb260: Meat Boy hops from pad `from` to pad `to`.
+static void HopBetween(VectorTween& tween, const FlashElement* from, const FlashElement* to)
+{
+    PadPosition(from, tween.from);
+    PadPosition(to, tween.to);
+    tween.Start(1);
+}
+
+// ---------------------------------------------------------------------------
+// Entering a chapter
+
+// 0x004c11c0
+void GSMBMenu::PickChapter()
+{
+    g_chapter->Load(m_worldChapter);
+    m_selectedLevel = 0;
+    g_levelIndex = 0;
+    m_side = 0;
+    m_state = MENU_LEVELSELECT;
+    m_worldLevelSelect->Restart();
+    UnbindMenuKeys();
+}
+
+static void OnCoverDone(void*, int, int)   // 0x004c8d70
+{
+    g_menuInputLock = 0;
+}
+
+static void OnChapterIntroOutDone(void*, int, int forced)   // 0x004c8c10
+{
+    g_menuInputLock = 0;
+    g_chapterIntroPlaying = 0;
+    g_chapter->UnloadIntro();
+    if (forced == 0)
+        g_chapter->PlayMenuMusic();
+    else
+        g_game->ChangeState(GAMESTATE_CHAPTERMAP);
+}
+
+static void OnChapterIntroDone(void*, int, int forced)   // 0x004c8c60
+{
+    g_chapter->StopIntro();
+    if (forced == 0) {
+        g_chapterIntroPlaying = 1;
+        g_fromChapterIntro = 1;
+        g_game->ChangeState(GAMESTATE_CHAPTERMAP);
+        // 0x00476bf0: back to the chapter's first level.
+        g_levelIndex = 0;
+        g_chapterData->SetCurrentLevel(0);
+        g_chapter->PlayIntroOut(OnChapterIntroOutDone);
+    } else {
+        g_game->ChangeState(GAMESTATE_CHAPTERMAP);
+    }
+}
+
+static void OnWorldCovered(void* arg, int, int)   // 0x004c8eb0
+{
+    ((GSMBMenu*)arg)->StartChapterIntro();
+}
+
+// 0x004cd800
+void GSMBMenu::EnterChapter()
+{
+    if (g_menuInputLock == 1)
+        return;
+    g_menuInputLock = 1;
+    CutSceneDesc desc;
+    desc.clip = m_worldTrans1;
+    desc.onFinished = OnWorldCovered;
+    desc.arg = this;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);
+}
+
+// 0x004cce80
+void GSMBMenu::StartChapterIntro()
+{
+    g_chapter->PlayIntro(OnChapterIntroDone);
+    // TODO: 0x004fca30 stops the world music; the pads' bindings.
+    if (g_keyboard) {
+        static const int kKeys[7] = { 0x76, 0x6c, 0x71, 0x41, 0x6d, 0x7f, 0x1f };
+        for (int key : kKeys)
+            g_keyboard->SetCallback(key, nullptr, nullptr);
+    }
+    LoadLevelMenu(g_chapter->m_chapter);
+    // TODO: 0x00511180 waits for the loader's jobs (none are started yet).
+    // The intro drew from the loading thread while the menu loaded; from
+    // here the main loop draws it.
+    g_engine->StopLoadingThread();   // 0x004f8470
+    m_state = MENU_CHAPTER_INTRO;
+}
+
+// ---------------------------------------------------------------------------
+// Loading the level menu
+
+// 0x004c1090 and the inlined copies in 0x004c2be0: links two pads on world
+// `side` by where they sit: the one above (greater y) is "up" of the
+// other, and so on, the axis with the larger distance deciding.
+static void LinkItems(LevelMenuItem* item, LevelMenuItem* other, int side)
+{
+    const FlashElement* a = item->pad[side];
+    const FlashElement* b = other->pad[side];
+    if (!a || !b)
+        return;
+    float ax = a->m_position[0], ay = a->m_position[1];
+    float bx = b->m_position[0], by = b->m_position[1];
+    if (fabsf(ax - bx) <= fabsf(ay - by)) {
+        if (ay <= by) {
+            item->next[side][LEVELDIR_UP] = other;
+            other->next[side][LEVELDIR_DOWN] = item;
+        } else {
+            item->next[side][LEVELDIR_DOWN] = other;
+            other->next[side][LEVELDIR_UP] = item;
+        }
+    } else if (ax <= bx) {
+        item->next[side][LEVELDIR_RIGHT] = other;
+        other->next[side][LEVELDIR_LEFT] = item;
+    } else {
+        item->next[side][LEVELDIR_LEFT] = other;
+        other->next[side][LEVELDIR_RIGHT] = item;
+    }
+}
+
+// 0x004c2be0
+void GSMBMenu::LoadLevelMenu(int chapter)
+{
+    if (chapter == m_levelMenuChapter)
+        return;   // TODO: 0x00475350
+    UnloadLevelMenu();
+    // TODO: 0x00470630 drops the chapter's preloaded boss intro.
+
+    if (chapter == 7) {
+        m_levelIdle = m_menuMeatBoyLibrary->FindMovieClip("idle2");
+        m_levelSelectBoy = m_menuMeatBoyLibrary->FindMovieClip("levelselect2");
+        m_levelFallStart = m_menuMeatBoyLibrary->FindMovieClip("fallstart2");
+    } else {
+        m_levelIdle = m_menuMeatBoyLibrary->FindMovieClip("idle");
+        m_levelSelectBoy = m_menuMeatBoyLibrary->FindMovieClip("levelselect");
+        m_levelFallStart = m_menuMeatBoyLibrary->FindMovieClip("fallstart");
+    }
+    static const float kZero[4] = {};
+    m_boyTween.Init(m_levelIdle->m_position, kZero, kZero, 0, 0.25f, 0.0f);
+    m_levelMenuChapter = m_worldChapter;
+
+    struct LevelMenuFile { const char* path; int nameRow; int number; };
+    static const LevelMenuFile kMenus[9] = {
+        { "/Menus/levelmenu.am", 0xfb, 1 },
+        { "/Menus/hlevelmenu.am", 0xfc, 2 },
+        { "/Menus/flevelmenu.am", 0xfd, 3 },
+        { "/Menus/helllevelmenu.am", 0xfe, 4 },
+        { "/Menus/rlevelmenu.am", 0xff, 5 },
+        { "/Menus/elevelmenu.am", 0x100, 6 },
+        { "/Menus/blevelmenu.am", 0x101, 7 },
+        { "/Menus/demomenu.am", 0x103, 8 },
+        { "/Menus/internets2menu.am", 0x13a, 1 },
+    };
+    m_levelMenuNumber = 0;
+    if (m_worldChapter >= 1 && m_worldChapter <= 9) {
+        const LevelMenuFile& menu = kMenus[m_worldChapter - 1];
+        m_levelMenuNumber = menu.number;
+        m_levelLibrary = new FlashLibrary(PlatformPath(menu.path).c_str());
+        if (FlashTextField* name = m_levelLibrary->FindTextField("chaptername"))
+            name->SetText(LocalizedText_Get(menu.nameRow));
+    }
+    if (!m_levelLibrary)
+        return;
+    // TODO: the online chapter's name (DAT_0070a3fc + 0x50) and the demo's
+    // text (rows 0x16 and 0x48).
+    if (FlashTextField* text = m_levelLibrary->FindTextField("backtext"))
+        text->SetText(LocalizedText_Get(10));
+    if (FlashTextField* text = m_levelLibrary->FindTextField("select"))
+        text->SetText(LocalizedText_Get(0xb7));
+
+    FlashLibrary* lib = m_levelLibrary;
+    m_leaderText = lib->FindTextField("leadertext");
+    m_darkText = lib->FindTextField("darktext");
+    m_levelName = lib->FindTextField("levelname");
+    m_bestTime = lib->FindTextField("besttime");
+    m_parTime = lib->FindTextField("partime");
+    m_levelGrade = lib->FindTextField("levelgrade");
+    m_bandageText = lib->FindTextField("bandagetext");
+    m_completeText = lib->FindTextField("completetext");
+    m_chapterPercent = lib->FindTextField("chpercent");
+    m_unlockText = lib->FindTextField("unlock");
+    m_levelMenu = lib->FindMovieClip("levelmenu");
+    m_levelMenuAlt = lib->FindMovieClip("levelmenualt");
+    m_levelA = lib->FindMovieClip("levela");
+    m_levelB = lib->FindMovieClip("levelb");
+    m_levelBandage = lib->FindMovieClip("levelbandaid");
+    m_levelLoad = lib->FindMovieClip("levelload");
+    m_levelDisabled = lib->FindMovieClip("leveldisabled");
+    m_levelPopup = lib->FindMovieClip("menupopup");
+    if (m_levelPopup)
+        m_levelPopup->m_time = 30.0f;
+    if (!m_levelMenu || !m_levelMenuAlt)
+        return;
+
+    FlashMovieClip* clip[2] = {
+        (FlashMovieClip*)lib->Entry(m_levelMenu->m_entry),
+        (FlashMovieClip*)lib->Entry(m_levelMenuAlt->m_entry),
+    };
+    m_dwButtonClip = lib->FindClipIndex("dwbutton");
+    m_yButtonClip = lib->FindClipIndex("buttony");
+    m_flagClip = lib->FindClipIndex("flagx");
+    m_clockClip = lib->FindClipIndex("clockx");
+    int hudBandage = lib->FindClipIndex("hudbandaid");
+    for (int side = 0; side < 2; ++side) {
+        m_dwButton[side] = clip[side]->FindElement(m_dwButtonClip);
+        m_yButton[side] = clip[side]->FindElement(m_yButtonClip);
+        m_clock[side] = clip[side]->FindElement(m_clockClip);
+        m_flag[side] = clip[side]->FindElement(m_flagClip);
+        m_hudBandage[side] = clip[side]->FindElement(hudBandage);
+    }
+
+    // The level pads, "<chapter>-<n>" in both worlds' clips ("1-<n>" in the
+    // demo). A light level without a dark one gets no dark pad.
+    char name[32];
+    int light = 1, dark = 1, warps = 0;
+    m_levelItems.clear();
+    m_levelWarps.clear();
+    m_levelItems.reserve(64);
+    for (;;) {
+        const ChapterLevel* level = g_chapter->Level(light - 1, 0, 1);
+        if (!level)
+            break;
+        const ChapterLevel* darkLevel = m_worldChapter != 9 ? g_chapter->Level(dark - 1, 1, 0) : nullptr;
+        if (m_levelMenuChapter == 8)
+            sprintf_s(name, "1-%i", light);
+        else
+            sprintf_s(name, "%i-%i", m_levelMenuNumber, light);
+        FlashElement* lightPad = clip[0]->FindElement(lib->FindClipIndex(name));
+        ++light;
+        FlashElement* darkPad = nullptr;
+        if (darkLevel) {
+            if (m_levelMenuChapter == 8)
+                sprintf_s(name, "1-%i", dark);
+            else
+                sprintf_s(name, "%i-%i", m_levelMenuNumber, dark);
+            darkPad = clip[1]->FindElement(lib->FindClipIndex(name));
+            ++dark;
+        }
+        if (!lightPad)
+            break;
+        if (darkLevel && !darkPad)
+            continue;
+        LevelMenuItem item;
+        item.pad[0] = lightPad;
+        item.pad[1] = darkPad;
+        m_levelItems.push_back(item);
+        if (level->warpId != -1)
+            ++warps;
+        if (darkLevel && darkLevel->warpId != -1)
+            ++warps;
+    }
+    int levelCount = (int)m_levelItems.size();
+    // One item and one line entry for each warp zone.
+    for (int i = 0; i < warps; ++i) {
+        LevelMenuItem item;
+        item.flags = LEVELITEM_WARP | LEVELITEM_WARP_FOUND;
+        m_levelItems.push_back(item);
+        LevelMenuWarp warp;
+        warp.item = (int)m_levelItems.size();
+        m_levelWarps.push_back(warp);
+    }
+
+    int bossPadClip = lib->FindClipIndex("bosspad");
+    int glitchPadClip = lib->FindClipIndex("glitchpad");
+    int glitchLineClip = lib->FindClipIndex("glitchline");
+    m_bossPad[0] = clip[0]->FindElement(bossPadClip);
+    m_bossPad[1] = clip[1]->FindElement(bossPadClip);
+    m_bossBreak = lib->FindMovieClip("bossbreak");
+    m_bossBeat = lib->FindMovieClip("bossbeat");
+    for (FlashElement* pad : m_bossPad)
+        if (pad)
+            pad->SetFrame(1);
+    m_glitchPad = clip[0]->FindElement(glitchPadClip);
+    m_glitchLine = clip[0]->FindElement(glitchLineClip);
+    if (m_glitchPad) {
+        m_glitchPad->m_visible = 0;
+        m_glitchPad->SetFrame(1);
+    }
+    if (m_glitchLine)
+        m_glitchLine->m_visible = 0;
+    m_bossItem = nullptr;
+    m_glitchItem = nullptr;
+    bool glitch = m_glitchPad && m_glitchLine;
+    if (glitch) {
+        LevelMenuItem item;
+        item.flags = LEVELITEM_GLITCH;
+        m_levelItems.push_back(item);
+    }
+    bool boss = g_chapter->m_boss.valid == 1 && bossPadClip != -1;
+    if (boss) {
+        LevelMenuItem item;
+        item.flags = LEVELITEM_BOSS | LEVELITEM_BOSS_OPEN;
+        m_levelItems.push_back(item);
+        m_bossItem = &m_levelItems.back();
+    }
+    if (glitch)
+        m_glitchItem = &m_levelItems[m_levelItems.size() - 2];
+    m_selectedItem = &m_levelItems[0];
+
+    // The levels' indices, their links to each other and to their warp
+    // zones' pads.
+    for (int i = 0; i < levelCount; ++i) {
+        LevelMenuItem& item = m_levelItems[i];
+        const ChapterLevel* level = g_chapter->Level(i, 0, 1);
+        const ChapterLevel* darkLevel = m_worldChapter != 9 ? g_chapter->Level(i, 1, 0) : nullptr;
+        item.level = (int16_t)i;
+        memset(item.next, 0, sizeof(item.next));
+        if (i > 0) {
+            LinkItems(&item, &m_levelItems[i - 1], 0);
+            if (darkLevel)
+                LinkItems(&item, &m_levelItems[i - 1], 1);
+        }
+        for (int side = 0; side < 2; ++side) {
+            const ChapterLevel* lv = side == 0 ? level : darkLevel;
+            if (!lv || lv->warpId == -1)
+                continue;
+            int w = lv->warpId - 1;
+            if (levelCount + w >= (int)m_levelItems.size() || w >= (int)m_levelWarps.size())
+                continue;
+            LevelMenuItem& warpItem = m_levelItems[levelCount + w];
+            warpItem.level = (int16_t)w;
+            sprintf_s(name, "warp%i", lv->warpId);
+            FlashElement* pad = clip[side]->FindElement(lib->FindClipIndex(name));
+            sprintf_s(name, "warp%iline", lv->warpId);
+            FlashElement* line = clip[side]->FindElement(lib->FindClipIndex(name));
+            warpItem.flags |= LEVELITEM_WARP | LEVELITEM_WARP_FOUND;
+            warpItem.pad[side] = pad;
+            warpItem.pad[side ^ 1] = nullptr;
+            m_levelWarps[w].pad = pad;
+            m_levelWarps[w].line = line;
+            LinkItems(&warpItem, &item, side);
+        }
+    }
+
+    // The boss pad follows the last level (in both worlds in chapter 6).
+    int total = (int)m_levelItems.size();
+    if (bossPadClip != -1 && m_levelMenuChapter != 8 && m_levelMenuChapter != 9 &&
+        m_levelMenuChapter != 7 && boss && levelCount > 0) {
+        LevelMenuItem& item = m_levelItems[total - 1];
+        item.pad[0] = clip[0]->FindElement(bossPadClip);
+        item.level = 99;
+        LinkItems(&item, &m_levelItems[levelCount - 1], 0);
+        if (m_levelMenuChapter == 6) {
+            item.pad[1] = clip[1]->FindElement(bossPadClip);
+            LinkItems(&item, &m_levelItems[levelCount - 1], 1);
+        }
+    }
+    // The glitch pad hangs off the first level.
+    if (glitch) {
+        LevelMenuItem& item = m_levelItems[total - (boss ? 2 : 1)];
+        item.level = 0x62;
+        item.pad[0] = m_glitchPad;
+        LinkItems(&item, &m_levelItems[0], 0);
+    }
+    // TODO: 0x004c4a30 loads the character select (chartrans.am,
+    // charactermenu.am) and the warp zone's warp.am.
+}
+
+// 0x004cd900
+void GSMBMenu::UnloadLevelMenu()
+{
+    for (FlashLibraryInstance** clip : { &m_levelIdle, &m_levelSelectBoy, &m_levelFallStart,
+                                         &m_levelA, &m_levelB, &m_levelBandage, &m_levelLoad,
+                                         &m_levelDisabled, &m_levelMenu, &m_levelMenuAlt,
+                                         &m_levelPopup, &m_bossBreak, &m_bossBeat }) {
+        delete *clip;
+        *clip = nullptr;
+    }
+    delete m_levelLibrary;
+    m_levelLibrary = nullptr;
+    // TODO: the character select (+0xafc ...), unless DAT_0070ad0c.
+    m_levelMenuChapter = 0;
+    m_levelItems.clear();
+    m_levelWarps.clear();
+    m_selectedItem = m_bossItem = m_returnItem = m_glitchItem = nullptr;
+    m_leaderText = m_unlockText = m_darkText = m_levelName = m_parTime = m_bestTime = nullptr;
+    m_levelGrade = m_bandageText = m_chapterPercent = m_completeText = nullptr;
+    memset(m_dwButton, 0, sizeof(m_dwButton));
+    memset(m_yButton, 0, sizeof(m_yButton));
+    memset(m_clock, 0, sizeof(m_clock));
+    memset(m_flag, 0, sizeof(m_flag));
+    memset(m_hudBandage, 0, sizeof(m_hudBandage));
+    memset(m_bossPad, 0, sizeof(m_bossPad));
+    m_glitchPad = m_glitchLine = nullptr;
+}
+
+// ---------------------------------------------------------------------------
+// Showing it
+
+// 0x004cb520
+void GSMBMenu::ShowLevelMenu(int keepState)
+{
+    BindLevelMenuKeys();
+    if (keepState == 1)
+        return;
+    // TODO: the rich presence (0x00456f50 / 0x00456f40).
+    LevelMenuItem* previous = m_selectedItem;
+    LoadLevelMenu(g_chapter->m_chapter);
+    if (m_levelItems.empty())
+        return;
+    g_chapter->SetSide(m_side);
+    if (m_selectedLevel != 99 && m_returnItem == nullptr)
+        SelectLevel(m_selectedLevel, 0);
+    g_chapter->SetSide(m_side);
+    // TODO: 0x00476440(1, 1) preloads the first level and 0x00477200 its
+    // palette on a loader thread.
+    RenderLayer_Add(this);   // 0x004f3f50
+    m_state = g_fromChapterIntro != 1 ? MENU_LEVELS_FALL : MENU_LEVELS;
+    if (m_bossBeat)
+        m_bossBeat->Restart();
+    if (m_bossBreak)
+        m_bossBreak->Restart();
+    g_fromChapterIntro = 0;
+    m_levelFallStart->Restart();
+    if (m_glitchPad && m_glitchLine && m_glitchItem) {
+        bool open = g_menuStartsLevel == 0 && g_chapterData->IsGlitchOpen();
+        m_glitchPad->m_visible = open;
+        m_glitchLine->m_visible = open;
+        if (open)
+            m_glitchItem->flags |= LEVELITEM_GLITCH_OPEN;
+        else
+            m_glitchItem->flags &= ~LEVELITEM_GLITCH_OPEN;
+    }
+    // TODO: side 10 (the chapter's characters), from +0x352 of the game.
+    RefreshBossPad();
+    const FlashElement* pad = nullptr;
+    if ((!m_selectedItem || (m_selectedItem->flags & LEVELITEM_BOSS) == 0) && m_selectedLevel != 99) {
+        if (m_returnItem == nullptr) {
+            if (LevelMenuItem* item = ItemForLevel(m_selectedLevel))
+                pad = item->pad[0];
+        } else {
+            m_selectedItem = m_returnItem;
+            pad = m_selectedItem->pad[m_side == 0 ? 0 : 1];
+        }
+    } else {
+        m_selectedItem = previous;
+        if (m_selectedItem)
+            pad = m_selectedItem->pad[0];
+    }
+    if (pad)
+        HopBetween(m_boyTween, pad, pad);
+    m_returnItem = nullptr;
+    if (g_menuStartsLevel == 0 && g_chapterIntroPlaying == 0)
+        g_chapter->PlayMenuMusic();
+    RefreshLevelInfo();
+    // 0x004614a0: the HUD shows its waiting messages first, then lets the
+    // keys through (0x004c9560). TODO: the HUD's message queue.
+    g_levelInputLock = 0;
+}
+
+// 0x004c1c80
+void GSMBMenu::HideLevelMenu()
+{
+    if (g_menuStartsLevel == 0)
+        UnloadLevelMenu();
+    RenderLayer_Remove(this);   // 0x004f4550
+    UnbindMenuKeys();
+    m_state = MENU_NONE;
+    g_chapter->StopMusic();
+}
+
+// ---------------------------------------------------------------------------
+// Keys
+
+static bool LevelKeyUsable(KeyState* key)
+{
+    return key->state == KEYSTATE_PRESSED && g_levelInputLock == 0;
+}
+static void OnLevelUp(KeyState* key, void*)     { if (LevelKeyUsable(key)) g_menu->MoveLevel(LEVELDIR_UP); }     // 0x004c9180
+static void OnLevelDown(KeyState* key, void*)   { if (LevelKeyUsable(key)) g_menu->MoveLevel(LEVELDIR_DOWN); }   // 0x004c9090
+static void OnLevelLeft(KeyState* key, void*)   { if (LevelKeyUsable(key)) g_menu->MoveLevel(LEVELDIR_LEFT); }   // 0x004c90f0
+static void OnLevelRight(KeyState* key, void*)  { if (LevelKeyUsable(key)) g_menu->MoveLevel(LEVELDIR_RIGHT); }  // 0x004c9150
+
+// 0x004c8fc0: select a level.
+static void OnLevelSelect(KeyState* key, void*)
+{
+    if (key->state != KEYSTATE_PRESSED || g_menuInputLock != 0 || g_menu->m_state == MENU_LEVELS_START ||
+        g_levelInputLock != 0)
+        return;
+    // TODO: 0x004c1270 starts the level (or the warp zone, or the boss)
+    // once the level and the character select are rebuilt.
+    Log_Printf(g_engineLog, "TODO: start level %d (world %d)", g_menu->m_selectedLevel, g_menu->m_side);
+}
+
+// 0x004c8f80: light / dark world.
+static void OnLevelSwitchWorld(KeyState* key, void*)
+{
+    if (g_menuInputLock != 0 || key->state != KEYSTATE_PRESSED)
+        return;
+    int state = g_menu->m_state;
+    if (state == MENU_LEVELSELECT || state == MENU_LEVELS_START || g_levelInputLock != 0)
+        return;
+    g_menu->SwitchWorld();
+}
+
+// 0x004c8d80
+static void OnLevelBack(KeyState* key, void*)
+{
+    if (key && key->state != KEYSTATE_PRESSED)
+        return;
+    g_menu->LeaveLevelMenu();
+}
+
+// 0x004c91d0: the level's leaderboard.
+static void OnLevelLeaderboard(KeyState* key, void*)
+{
+    // TODO: the leaderboards (0x004c9210 ...).
+    (void)key;
+}
+
+// 0x004c8630
+void GSMBMenu::BindLevelMenuKeys()
+{
+    // TODO: DAT_0070ad0c (the boss break) unbinds everything instead; the
+    // pads (0x00504cc0 / 0x00504c80) and the demo's button 7.
+    if (!g_keyboard)
+        return;
+    g_keyboard->SetCallback(0x7f, OnLevelUp, nullptr);           // up
+    g_keyboard->SetCallback(0x1f, OnLevelDown, nullptr);         // down
+    g_keyboard->SetCallback(0x41, OnLevelLeft, nullptr);         // left
+    g_keyboard->SetCallback(0x6d, OnLevelRight, nullptr);        // right
+    g_keyboard->SetCallback(0x76, OnLevelSelect, nullptr);       // space
+    g_keyboard->SetCallback(0x6c, OnLevelSelect, nullptr);       // enter
+    g_keyboard->SetCallback(0x43, OnLevelSwitchWorld, nullptr);  // shift
+    g_keyboard->SetCallback(0x6f, OnLevelSwitchWorld, nullptr);  // right shift
+    g_keyboard->SetCallback(0x71, OnLevelSelect, nullptr);       // s
+    g_keyboard->SetCallback(0x1b, OnLevelSwitchWorld, nullptr);  // d
+    g_keyboard->SetCallback(0x23, OnLevelBack, nullptr);         // escape
+    g_keyboard->SetCallback(0x83, OnLevelLeaderboard, nullptr);  // w
+}
+
+// 0x004c69b0: every menu key off.
+void GSMBMenu::UnbindMenuKeys()
+{
+    // TODO: the pads.
+    if (!g_keyboard)
+        return;
+    static const int kKeys[12] = { 0x7f, 0x1f, 0x41, 0x6d, 0x76, 0x6c,
+                                   0x43, 0x6f, 0x1b, 0x71, 0x23, 0x83 };
+    for (int key : kKeys)
+        g_keyboard->SetCallback(key, nullptr, nullptr);
+}
+
+// ---------------------------------------------------------------------------
+// Moving between pads
+
+// 0x004c0200
+LevelMenuItem* GSMBMenu::ItemForLevel(int level)
+{
+    if (level < 0 || level >= (int)m_levelItems.size())
+        return nullptr;
+    return &m_levelItems[level];
+}
+
+// 0x004cace0
+void GSMBMenu::SelectLevel(int level, int quiet)
+{
+    m_selectedLevel = level;
+    if (quiet != 0)
+        return;
+    LevelMenuItem* item = ItemForLevel(level);
+    if (!item)
+        return;
+    m_selectedItem = item;
+    if (item->pad[0])
+        HopBetween(m_boyTween, item->pad[0], item->pad[0]);
+    RefreshLevelInfo();
+}
+
+// 0x004c62a0 (up) / 0x004c5e10 (down) / 0x004c5f50 (left) / 0x004c6160
+// (right)
+void GSMBMenu::MoveLevel(int dir)
+{
+    if (m_state != MENU_LEVELS || g_menuInputLock == 1 || m_boyTween.IsRunning())
+        return;
+    if (m_side != 0 && m_side != 1)
+        return;
+    if (!m_selectedItem)
+        return;
+    LevelMenuItem* target = m_selectedItem->next[m_side][dir];
+    if (target) {
+        // TODO: 0x004c08f0 also refuses the online chapter's empty slots.
+        uint32_t flags = target->flags;
+        if ((flags & LEVELITEM_WARP) && !(flags & LEVELITEM_WARP_FOUND))
+            return;
+        if ((flags & LEVELITEM_BOSS) && !(flags & LEVELITEM_BOSS_OPEN))
+            return;
+        const FlashElement* from = m_selectedItem->pad[m_side];
+        if (!(flags & LEVELITEM_WARP))
+            m_selectedLevel = target->level;
+        m_selectedItem = target;
+        if (from && target->pad[m_side])
+            HopBetween(m_boyTween, from, target->pad[m_side]);
+    }
+    RefreshLevelInfo();
+}
+
+// ---------------------------------------------------------------------------
+// The texts
+
+// 0x004c17e0
+const char* GSMBMenu::LevelTitle() const
+{
+    static char s_title[128];   // DAT_00711380
+    const ChapterLevel* level = g_chapter->Level(m_selectedLevel, m_side);
+    const char* name = level ? level->name : "Error";
+    int number = m_levelMenuNumber;
+    int n = m_selectedLevel + 1;
+    // TODO: the demo numbers its levels after the full game's (0x004c1560).
+    if (m_side != 0)
+        sprintf_s(s_title, "%i-%ix %s", number, n, name);
+    else if (m_levelMenuChapter == 9)
+        sprintf_s(s_title, "I-%i %s", n, name);
+    else
+        sprintf_s(s_title, "%i-%i %s", number, n, name);
+    return s_title;
+}
+
+static void SetVisible(FlashTextField* field, int visible)
+{
+    if (field)
+        field->m_unk10 = visible;
+}
+
+static void SetText(FlashTextField* field, const wchar_t* text)
+{
+    if (field)
+        field->SetText(L"%s", text);
+}
+
+static void SetEntry(FlashElement* element, int entry)
+{
+    if (element)
+        element->m_entry = entry;
+}
+
+// 0x004ca180
+void GSMBMenu::RefreshLevelInfo()
+{
+    if (!m_selectedItem)
+        return;
+    uint32_t flags = m_selectedItem->flags;
+    FlashElement* hudBandage = m_hudBandage[m_side == 0 ? 0 : 1];
+    if ((flags & LEVELITEM_BOSS) || m_selectedLevel == 99) {
+        if (m_levelName)
+            m_levelName->SetTextA("%s", g_chapter->m_boss.name);
+        for (FlashElement* hud : m_hudBandage)
+            if (hud)
+                hud->SetFrame(2);
+        SetText(m_darkText, L"");
+        SetText(m_leaderText, L"");
+        for (int side = 0; side < 2; ++side) {
+            SetEntry(m_dwButton[side], -1);
+            SetEntry(m_yButton[side], -1);
+            SetEntry(m_clock[side], -1);
+            SetEntry(m_flag[side], -1);
+        }
+        SetText(m_levelGrade, L"");
+        SetVisible(m_bestTime, 0);
+        SetVisible(m_parTime, 0);
+        return;
+    }
+    if (flags & (LEVELITEM_WARP | LEVELITEM_GLITCH)) {
+        int warpIndex = (flags & LEVELITEM_GLITCH) ? 4 : m_selectedItem->level;
+        const WarpZone* warp = g_chapter->Warp(warpIndex);
+        if (m_levelName)
+            m_levelName->SetTextA("%s", warp ? warp->name : "");
+        int bandages = 0;
+        if (!(flags & LEVELITEM_GLITCH))
+            for (int i = 0; i < 3; ++i)
+                bandages += g_chapterData->Record(i, m_selectedItem->level + 2)->flags & LEVEL_BANDAGE;
+        if (hudBandage)
+            hudBandage->SetFrame(bandages == 0 ? 2 : bandages == 1 ? 1 : 3);
+        SetText(m_darkText, L"");
+        SetText(m_leaderText, L"");
+        SetText(m_levelGrade, L"");
+        SetVisible(m_bestTime, 0);
+        SetVisible(m_parTime, 0);
+        for (int side = 0; side < 2; ++side) {
+            SetEntry(m_dwButton[side], -1);
+            SetEntry(m_yButton[side], -1);
+            SetEntry(m_clock[side], -1);
+            SetEntry(m_flag[side], -1);
+        }
+        return;
+    }
+    // TODO: the online chapter with no level list (DAT_0070a3fc).
+    const ChapterLevel* level = g_chapter->Level(m_selectedLevel, m_side);
+    const LevelRecord* record = g_chapterData->Record(m_selectedLevel, 0xb);
+    if (!level)
+        return;
+    SetVisible(m_parTime, 1);
+    SetVisible(m_bestTime, 1);
+    for (int side = 0; side < 2; ++side) {
+        SetEntry(m_yButton[side], m_yButtonClip);
+        SetEntry(m_clock[side], m_clockClip);
+        SetEntry(m_flag[side], m_flagClip);
+    }
+    SetText(m_leaderText, LocalizedText_Get(0x1d));
+    if (m_levelName)
+        m_levelName->SetTextA("%s", LevelTitle());
+    float best = record->time;
+    if (m_bestTime) {
+        if (best > 1000.0f) {
+            SetText(m_bestTime, LocalizedText_Get(0x4a));
+        } else {
+            if (best >= 999.99f)
+                best = 999.99f;
+            m_bestTime->SetText(L"%.02f", (double)best);
+        }
+    }
+    if (m_parTime)
+        m_parTime->SetText(L"%.02f", (double)level->par);
+    bool noGrade = level->par < record->time;
+    SetText(m_levelGrade, noGrade ? L"" : L"A+");
+    if (g_chapter->m_chapter != 9) {
+        if (noGrade) {
+            if (m_side != 0) {
+                SetText(m_darkText, LocalizedText_Get(0x2a));
+            } else {
+                SetText(m_darkText, L"");
+                SetEntry(m_dwButton[0], -1);
+            }
+        } else if (m_side == 0) {
+            SetText(m_darkText, LocalizedText_Get(0x2b));
+            SetEntry(m_dwButton[0], m_dwButtonClip);
+        } else {
+            SetText(m_darkText, LocalizedText_Get(0x2a));
+        }
+        SetEntry(m_dwButton[1], m_dwButtonClip);
+    }
+    if (hudBandage)
+        hudBandage->SetFrame((record->flags & LEVEL_BANDAGE) ? 1 : 2);
+}
+
+// 0x004c9c40
+void GSMBMenu::RefreshBossPad()
+{
+    FlashElement* pad = m_bossPad[0];
+    if (m_side == 1 && m_bossPad[1])
+        pad = m_bossPad[1];
+    if (!pad)
+        return;
+    pad->m_visible = 1;
+    // TODO: DAT_0070ad08 / DAT_0070ad0c (state 0x16 / 0x17, the boss pad
+    // breaking open after a level).
+    int dark = 0;
+    bool open, beaten;
+    if (m_levelMenuChapter == 6 && m_side == 1) {
+        open = g_chapterData->IsDarkBossUnlocked();
+        beaten = g_chapterData->IsDarkBossBeaten();
+        dark = 1;
+    } else {
+        open = g_chapterData->IsBossUnlocked();
+        beaten = g_chapterData->IsBossBeaten();
+    }
+    pad->SetFrame(open ? (beaten ? 3 : 2) : 1);
+    if (m_bossItem) {
+        if (open)
+            m_bossItem->flags |= LEVELITEM_BOSS_OPEN;
+        else
+            m_bossItem->flags &= ~LEVELITEM_BOSS_OPEN;
+    }
+    int beatenCount = 0, needed = 0;
+    g_chapterData->BossProgress(&beatenCount, &needed, dark);
+    if (FlashTextField* text = m_levelLibrary->FindTextField("bossnumbertext"))
+        text->SetText(L"%i", needed);
+    if (FlashTextField* text = m_levelLibrary->FindTextField("bosstotaltext"))
+        text->SetText(L"%i", beatenCount);
+}
+
+// ---------------------------------------------------------------------------
+// Light and dark world, and leaving
+
+static void OnWorldSwitchCovered(void* arg, int, int)   // 0x004c93b0
+{
+    ((GSMBMenu*)arg)->SwitchWorldCovered();
+}
+
+// 0x004c2650
+void GSMBMenu::SwitchWorld()
+{
+    if (!m_selectedItem)
+        return;
+    uint32_t flags = m_selectedItem->flags;
+    if ((flags & (LEVELITEM_WARP | LEVELITEM_BOSS)) != 0 || m_levelMenuChapter == 9 ||
+        (flags & LEVELITEM_GLITCH) != 0)
+        return;
+    if (m_boyTween.IsRunning())
+        return;
+    g_menuInputLock = 1;
+    CutSceneDesc desc;
+    desc.clip = m_menuTransIn;
+    desc.onFinished = OnWorldSwitchCovered;
+    desc.arg = this;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);
+}
+
+// 0x004ccdd0
+void GSMBMenu::SwitchWorldCovered()
+{
+    m_side = m_side == 0;
+    RefreshBossPad();
+    g_chapter->SetSide(m_side);
+    RefreshLevelInfo();
+    // TODO: 0x004704d0 swaps the audible menu loop.
+    CutSceneDesc desc;
+    desc.clip = m_menuTransOut;
+    desc.onFinished = OnCoverDone;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);
+}
+
+static void OnLevelMenuCovered(void* arg, int, int)   // 0x004c8f70 -> 0x004cd300
+{
+    GSMBMenu* menu = (GSMBMenu*)arg;
+    CutSceneDesc desc;
+    desc.clip = menu->m_worldTrans2;
+    desc.onFinished = OnCoverDone;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);
+    g_aspectMode = 0;   // DAT_0070acb4
+    g_game->ChangeState(GAMESTATE_WORLDMAP);
+}
+
+// 0x004c8d80 / 0x004cd380
+void GSMBMenu::LeaveLevelMenu()
+{
+    if (g_menuInputLock != 0 || m_state == MENU_LEVELS_START)
+        return;
+    // TODO: the online chapter asks first (0x004a0030).
+    g_menuInputLock = 1;
+    CutSceneDesc desc;
+    desc.clip = m_worldTrans1;
+    desc.onFinished = OnLevelMenuCovered;
+    desc.arg = this;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);
+    UnbindMenuKeys();
+}
+
+// ---------------------------------------------------------------------------
+// Drawing (the level select part of 0x004c6c30)
+
+void GSMBMenu::RenderLevelMenu()
+{
+    SetMenuCamera();
+    g_graphics->EditMatrix(0).SetIdentity();
+    int side = m_side == 0 ? 0 : 1;
+
+    // The pads' frames: 1 not beaten, 2 beaten, 3 a dark level still
+    // locked; the warp zones found show their pads and lines.
+    for (size_t i = 0; i < m_levelItems.size(); ++i) {
+        LevelMenuItem& item = m_levelItems[i];
+        if ((item.flags & (LEVELITEM_WARP | LEVELITEM_BOSS | LEVELITEM_GLITCH)) == 0) {
+            if (!g_chapter->Level((int)i, 0))
+                continue;
+            const ChapterLevel* level = g_chapter->Level((int)i, m_side);
+            const LevelRecord* record = g_chapterData->Record((int)i, m_side);
+            const LevelRecord* lightRecord = g_chapterData->Record((int)i, 0);
+            if (!level)
+                continue;
+            if (level->warpId != -1 && level->warpId - 1 < (int)m_levelWarps.size()) {
+                LevelMenuWarp& warp = m_levelWarps[level->warpId - 1];
+                int found = (record->flags & LEVEL_FLAG8) != 0;
+                if (warp.line)
+                    warp.line->m_visible = found;
+                if (warp.pad)
+                    warp.pad->m_visible = found;
+                if (LevelMenuItem* warpItem = ItemForLevel(warp.item - 1)) {
+                    if (found)
+                        warpItem->flags |= LEVELITEM_WARP_FOUND;
+                    else
+                        warpItem->flags &= ~LEVELITEM_WARP_FOUND;
+                }
+            }
+            FlashElement* pad = item.pad[side];
+            if (!pad)
+                continue;
+            if (record->time >= 1e8f) {
+                if (side == 0)
+                    pad->SetFrame(1);
+                else
+                    pad->SetFrame(lightRecord->time > level->par && g_darkUnlockAll == 0 ? 3 : 1);
+            } else {
+                pad->SetFrame(2);
+            }
+        } else if (item.flags & LEVELITEM_WARP_FOUND) {
+            if (FlashElement* pad = item.pad[side])
+                pad->Render();
+        }
+    }
+
+    if (m_bandageText)
+        m_bandageText->SetText(L"%ls: %i/%i", LocalizedText_Get(0x17), g_chapterData->Bandages(),
+                               g_chapterData->MaxBandages(0));
+    if (m_chapterPercent)
+        m_chapterPercent->SetText(L"%ls: %i%ls", LocalizedText_Get(0x18),
+                                  (int)ceil((double)g_chapterData->ChapterPercent(0)), L"%");
+
+    FlashLibraryInstance* menu = side == 0 ? m_levelMenu : m_levelMenuAlt;
+    SetButtonIcons(m_levelLibrary, menu);
+    menu->Render();
+
+    // The bandage and A+ marks on the levels.
+    size_t count = m_levelMenuChapter != 9 ? m_levelItems.size() : 20;
+    for (size_t i = 0; i < count && i < m_levelItems.size(); ++i) {
+        LevelMenuItem& item = m_levelItems[i];
+        if (item.flags & (LEVELITEM_BOSS | LEVELITEM_WARP | LEVELITEM_GLITCH))
+            continue;
+        const FlashElement* pad = item.pad[side];
+        if (!pad)
+            continue;
+        const LevelRecord* record = g_chapterData->Record((int)i, m_side);
+        // TODO: the online chapter's empty slots ("leveldisabled").
+        if ((record->flags & LEVEL_BANDAGE) && m_levelBandage) {
+            CopyPosition(m_levelBandage, pad);
+            m_levelBandage->Render();
+        }
+        const ChapterLevel* level = g_chapter->Level((int)i, m_side);
+        if (level && level->par > record->time && m_levelA) {
+            CopyPosition(m_levelA, pad);
+            m_levelA->m_time = menu->m_time;
+            m_levelA->Render();
+        }
+    }
+    if (g_chapterData->IsGlitchOpen() && m_glitchPad && side == 0 && m_levelA) {
+        CopyPosition(m_levelA, m_glitchPad);
+        m_levelA->m_time = m_levelMenu->m_time;
+        m_levelA->Render();
+    }
+
+    // Meat Boy.
+    const FlashElement* selectedPad = nullptr;
+    if (m_selectedItem)
+        selectedPad = m_selectedItem->pad[side] ? m_selectedItem->pad[side] : m_selectedItem->pad[0];
+    if (m_state == MENU_LEVELS_FALL) {
+        if (selectedPad) {
+            float pos[4];
+            PadPosition(selectedPad, pos);
+            memcpy(m_levelFallStart->m_position, pos, sizeof(float) * 3);
+            m_levelFallStart->m_unk30 = pos[3];
+        }
+        m_levelFallStart->Render();
+        if (!m_levelFallStart->IsPlaying())
+            m_state = MENU_LEVELS;
+    } else if (m_state == MENU_LEVELS || m_state == MENU_CHAPTER_INTRO || m_state == 0x14 ||
+               m_state == 0x17 || m_state == 0x16) {
+        m_levelIdle->Render();
+    } else {
+        if (selectedPad) {
+            float pos[4];
+            PadPosition(selectedPad, pos);
+            memcpy(m_levelSelectBoy->m_position, pos, sizeof(float) * 3);
+            m_levelSelectBoy->m_unk30 = pos[3];
+        }
+        m_levelSelectBoy->Render();
+    }
+    // TODO: states 0x16 / 0x17, the boss pad breaking open ("bossbreak",
+    // "bossbeat").
+    if (m_levelPopup)
+        m_levelPopup->Render();
+    // TODO: the online chapter's overlay (0x004a0230).
+}
+
+} // namespace SMB_1

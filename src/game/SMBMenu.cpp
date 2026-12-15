@@ -217,7 +217,7 @@ void GSMBMenu::BuildMainMenuItem(int index, FlashLibrary* library, FlashMovieCli
 }
 
 // The menu screens all draw on the 853 x 480 camera.
-static void SetMenuCamera()
+void SetMenuCamera()
 {
     g_graphics->SetRenderState(RS_SRCBLEND, 4);
     g_graphics->SetRenderState(RS_DESTBLEND, 5);
@@ -246,7 +246,7 @@ static void SetButtonIcon(FlashLibrary* library, FlashLibraryInstance* instance,
 }
 
 // 0x004ccd40
-static void SetButtonIcons(FlashLibrary* library, FlashLibraryInstance* instance)
+void SetButtonIcons(FlashLibrary* library, FlashLibraryInstance* instance)
 {
     SetButtonIcon(library, instance, "buttony");
     SetButtonIcon(library, instance, "buttona");
@@ -319,16 +319,44 @@ void GSMBMenu::Render()
             m_worldLevelSelect->Render();
         break;
     }
+    case MENU_LEVELS:
+    case MENU_LEVELS_FALL:
+    case MENU_CHAPTER_INTRO:
+    case MENU_LEVELS_START:
+    case 10:
+    case 0x14:
+    case 0x16:
+    case 0x17:
+        if (m_levelMenu && m_levelMenuAlt)
+            RenderLevelMenu();
+        break;
     default:
         // TODO: the other menu screens.
         break;
     }
 }
 
-// 0x004cdd00 (title states only)
+// 0x004cdd00 (the title, world map and level select states)
 void GSMBMenu::Update()
 {
+    // TODO: the HUD messages (0x00457090), the profile sign-in checks, the
+    // online chapter and the menus' own popups (+0x1000, +0x101c).
+    if (g_menuInputLock == 1 || m_state == 0x15)
+        return;
     switch (m_state) {
+    case MENU_LEVELS:
+    case MENU_LEVELS_FALL:
+    case MENU_LEVELS_START:
+    case 0x16:
+    case 0x17:
+        m_boyTween.Update(g_engine ? (float)g_engine->TimeStep() : 0.0f);   // 0x004f9950
+        // TODO: state 7 (a level picked) starts the level once the
+        // transition ends (0x004703e0, 0x004665c0).
+        break;
+    case MENU_LEVELSELECT:
+        if (!m_worldLevelSelect->IsPlaying() && g_menuInputLock == 0)
+            EnterChapter();
+        break;
     case MENU_TITLE_STARTOUT:
         if (!m_startOut->IsPlaying())
             ShowMainMenu(0);
@@ -697,9 +725,10 @@ static void OnWorldSelectKey(KeyState* key, void*)
         return;
     if (g_menu->m_state == MENU_LEVELSELECT || g_menu->m_state == 0x15)
         return;
-    // TODO: 0x004c11c0 opens the chapter's level select (state 8), after
-    // the select keys are unbound.
-    Log_Printf(g_engineLog, "TODO: level select for chapter %d", g_menu->m_worldChapter);
+    g_menu->PickChapter();
+    // TODO: the pads' A and B buttons (0x00504c80).
+    if (g_keyboard)
+        g_keyboard->SetCallback(0x23, nullptr, nullptr);   // escape
 }
 
 // 0x004c99e0: back on the world map.

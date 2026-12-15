@@ -1,4 +1,5 @@
 #include "SMBChapterData.h"
+#include "SMBChapter.h"
 #include "SMBMenu.h"
 #include "engine/Log.h"
 #include "engine/Win32/File.h"
@@ -156,9 +157,20 @@ void SMBChapterData::Load(int chapter)
 {
     m_currentChapter = chapter;
     if (m_loaded != 0) {
-        // TODO: with a level loaded, the per-level arrays are reset from the
-        // level (DAT_0070a1a0) and the chapter's bandage count refreshed
-        // (0x004788a0, or 0x00478c30 when the menu started the level).
+        // 0x004788a0: the chapter's bandage count, from its levels'
+        // records (TODO: 0x00478c30 for the online chapter).
+        if (g_chapter && chapter >= 0 && chapter < kNumChapters) {
+            int bandages = 0;
+            for (int side = 0; side < 2; ++side)
+                for (int i = 0; const ChapterLevel* level = g_chapter->Level(i, side); ++i)
+                    if (level->id >= 0 && level->id < kNumLevelRecords)
+                        bandages += m_levels[level->id].flags & LEVEL_BANDAGE;
+            for (int w = 0; const WarpZone* warp = g_chapter->Warp(w); ++w)
+                for (const ChapterLevel& level : warp->levels)
+                    if (level.id >= 0 && level.id < kNumLevelRecords)
+                        bandages += m_levels[level.id].flags & LEVEL_BANDAGE;
+            m_chapters[chapter].bandages = (uint8_t)bandages;
+        }
         return;
     }
     // TODO: the resizable array at +0x18 is cleared first.
@@ -420,6 +432,76 @@ bool SMBChapterData::IsFlagSet(int bit) const
     if (g_menuStartsLevel == 0)
         return (m_flags & (1u << bit)) != 0;
     return bit != 7;
+}
+
+// 0x00479040
+LevelRecord* SMBChapterData::Record(int index, int side)
+{
+    // TODO: the online chapter (9) keeps its records with its levels
+    // (DAT_0070a3fc).
+    static LevelRecord s_none = { kNotBeaten, 0, 0 };
+    if (index == -1)
+        index = m_currentLevel;
+    if (side == 0xb)
+        side = m_side;
+    if (side >= 2 && index > 2)
+        index = 2;
+    const ChapterLevel* level = g_chapter ? g_chapter->Level(index, side) : nullptr;
+    if (!level || level->id < 0 || level->id >= kNumLevelRecords)
+        return &s_none;
+    return &m_levels[level->id];
+}
+
+// 0x00479440
+int SMBChapterData::MaxBandages(int chapter) const
+{
+    if (chapter == 0)
+        chapter = m_currentChapter;
+    if (chapter == 6 || chapter == 9 || chapter == 7)
+        return 0;
+    return chapter == 8 ? 13 : 20;
+}
+
+// 0x00479860
+bool SMBChapterData::IsBossUnlocked() const
+{
+    int chapter = m_currentChapter;
+    if (chapter == 9 || chapter == 7)
+        return false;
+    if (chapter == 6)
+        return m_chapters[6].lightBeaten > 4;
+    return m_chapters[chapter].lightBeaten > 16;
+}
+
+// 0x00479790: every dark level of chapters 0..8 but 5 beaten (more than
+// 84), and the light boss beaten.
+bool SMBChapterData::IsDarkBossUnlocked() const
+{
+    if (m_currentChapter != 6)
+        return false;
+    int dark = 0;
+    for (int c = 0; c < 9; ++c)
+        dark += m_chapters[c].darkBeaten;
+    return dark > 0x54 && (m_chapters[6].flags & 4) != 0;
+}
+
+// 0x00478ea0
+void SMBChapterData::BossProgress(int* beaten, int* needed, int dark) const
+{
+    int need;
+    if (dark == 1) {
+        int sum = 0;
+        for (int c = 0; c < 9; ++c)
+            sum += m_chapters[c].darkBeaten;
+        *beaten = sum;
+        need = 0;
+        if (m_currentChapter == 6)
+            need = 0x55;
+    } else {
+        *beaten = m_chapters[m_currentChapter].lightBeaten;
+        need = m_currentChapter == 6 ? 5 : 0x11;
+    }
+    *needed = need;
 }
 
 } // namespace SMB_1
