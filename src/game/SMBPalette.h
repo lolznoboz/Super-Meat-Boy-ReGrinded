@@ -40,6 +40,8 @@ public:
     void EndTiles() override;                                          // 0x0051c0d0
     void DrawTile(const LevelTile* tile, const float* pos) override;   // 0x00491e60
     void DrawObject(TileLevelSetPiece* object, int unused) override;   // 0x00490b70
+    // 0x0048e000: works out the tiles' open faces for a new level.
+    void PrepareLevel(TileLevel* level);
     int  CollideTile(LevelTile* tile, float* pos, const float* prevPos, float* velocity,
                      SceneObject2D* obj, const float* centre, int side, int useTileMask) override;   // 0x004864e0
 

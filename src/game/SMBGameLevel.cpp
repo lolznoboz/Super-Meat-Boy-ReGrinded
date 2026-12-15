@@ -211,8 +211,10 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
         return;
     level->m_palette = SMBPalette_Current();
     level->m_camera = &GameCamera();
+    if (SMBPalette* palette = SMBPalette_Current())
+        palette->PrepareLevel(level);   // 0x0048e000(1)
     // TODO: 0x0050b460, 0x0050b450, 0x0046f080, 0x00489e10 (the entities
-    // from the objects), 0x0048e000(1), outside dev mode 0x00493270, the
+    // from the objects), outside dev mode 0x00493270, the
     // character (0x00467db0), 0x00461560; the light, boss, animal and last
     // layers.
     level->InsertLayers(m_gameLayer);   // 0x0050b3c0

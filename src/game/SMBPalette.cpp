@@ -858,6 +858,39 @@ static int CollideHalf(const LevelTile* tile, float* pos, const float* prevPos, 
     return 0;
 }
 
+// 0x0048e3b0: stores a tile's open faces in bits 6-13 of its second word
+// and its slope corner or half side in bits 14-15. TODO: the tiles of the
+// special group's obstacle clips (DAT_0070a3b4 +0x04, +0x0c, +0x28, +0x50)
+// take the group +0x2eb0 in bits 8-11 of the first word; the rest have it
+// cleared.
+static void PrepareTile(TileLevel* level, LevelTile* tile, int column, int row)
+{
+    uint16_t* w = (uint16_t*)tile;
+    if ((w[0] & 0xff) == 0) {
+        w[1] &= 0x3f;
+        return;
+    }
+    float centre[2] = { level->m_origin[0] + (float)column * kTileSize + kTileSize * 0.5f,   // 0x0050c6a0
+                        level->m_origin[1] + (float)row * kTileSize + kTileSize * 0.5f };
+    uint32_t faces = TileFaces(tile, centre);
+    w[1] = (uint16_t)((w[1] & 0x3f) | (faces << 6));
+    int shape = (w[1] & 0xc) >> 2;
+    if (shape == TILESHAPE_SLOPE || shape == TILESHAPE_SMALLSLOPE)
+        w[1] |= (uint16_t)(SlopeCorner(tile, centre) << 14);
+    else if (shape == TILESHAPE_HALF)
+        w[1] |= (uint16_t)(HalfTileSide(tile, centre) << 14);
+}
+
+// 0x0048e000: the palette's pass over a level just made current. Only the
+// tile faces are rebuilt; TODO: the obstacle, switch block and crumbling
+// block lists it fills from the special tiles.
+void SMBPalette::PrepareLevel(TileLevel* level)
+{
+    for (int column = 0; column < level->m_width; ++column)
+        for (int row = 0; row < level->m_height; ++row)
+            PrepareTile(level, level->TileAtCell(column, row), column, row);
+}
+
 // 0x004864e0. TODO: the special group's tiles (+0x2ea8 / +0xda0: the
 // switch blocks, which can collide while empty and are turned on here),
 // the crumbling blocks (+0xdac and the obstacle clip DAT_0070a3b4 + 0x50,
