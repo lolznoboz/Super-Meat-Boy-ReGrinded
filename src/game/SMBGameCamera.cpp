@@ -1,0 +1,180 @@
+// The level camera (SuperMeatBoy\Src\SuperMeatBoy.cpp)
+#include "SMBGameCamera.h"
+#include "SuperMeatBoy.h"
+#include "engine/Animation.h"
+#include "engine/Camera.h"
+#include "engine/Engine.h"
+#include "engine/LevelBase.h"
+
+#include <math.h>
+
+namespace SMB_1 {
+
+static const float kQuarterPi = 0.785398185f;   // 0x3f490fdb
+static const float kWideAspect = 1.77777779f;    // 0x3fe38e39
+
+// 0x00462360
+SMBGameCamera::SMBGameCamera()
+{
+    Camera& c = GameCamera();
+    c.m_fov = kQuarterPi;
+    c.m_aspect = kWideAspect;   // TODO: dev mode uses the window's (0x00455190)
+    c.m_eye[0] = 0.0f; c.m_eye[1] = 0.0f; c.m_eye[2] = -800.0f; c.m_eye[3] = 0.0f;
+    c.m_at[0] = c.m_at[1] = c.m_at[2] = c.m_at[3] = 0.0f;
+    c.m_up[0] = 0.0f; c.m_up[1] = 1.0f; c.m_up[2] = 0.0f; c.m_up[3] = 0.0f;
+    c.m_near = 1.0f;
+    c.m_far = 10000.0f;
+    c.m_dirty = 1;
+}
+
+// 0x00462a20
+void SMBGameCamera::ResetPoints(const float* start)
+{
+    for (CameraPoint& p : m_points)
+        p = CameraPoint();
+    m_first = m_last = &m_points[0];
+    m_first->position[0] = start[0];
+    m_first->position[1] = start[1];
+    m_first->position[2] = -500.0f;
+    m_current = nullptr;
+    m_railTime = 0.0f;
+}
+
+// 0x00462680
+CameraPoint* SMBGameCamera::AddPoint(const CameraPoint& point)
+{
+    for (CameraPoint& p : m_points) {
+        if (p.prev != nullptr || p.next != nullptr || &p == m_first)
+            continue;
+        p = point;
+        p.prev = m_last;
+        p.next = nullptr;
+        if (!m_first)
+            m_first = &p;
+        if (m_last)
+            m_last->next = &p;
+        m_last = &p;
+        return &p;
+    }
+    return nullptr;
+}
+
+static void Lerp4(float* out, const float* a, const float* b, float t)   // 0x004622c0
+{
+    for (int i = 0; i < 4; ++i)
+        out[i] = a[i] + (b[i] - a[i]) * t;
+}
+
+void SMBGameCamera::Snap()
+{
+    if (!m_first)
+        return;
+    m_eye[0] = m_first->position[0];
+    m_eye[1] = m_first->position[1];
+    m_eye[2] = m_first->position[2];
+    m_eye[3] = 0.0f;
+}
+
+// 0x00462a90. Only the one-point camera is rebuilt; it follows the level
+// start until Meat Boy is (0x00466c60 gives his position).
+void SMBGameCamera::Update()
+{
+    Camera& c = GameCamera();
+    c.m_aspect = kWideAspect;   // TODO: dev mode (0x00455190)
+    float aspect = c.m_aspect;
+    c.m_fov = kQuarterPi;
+    c.m_fovY = kQuarterPi;
+    if (g_aspectMode == 1) {
+        c.m_fov = kQuarterPi / (g_aspectExtra + 1.0f);
+        c.m_aspect = aspect * (g_aspectExtra + 1.0f);
+    } else if (g_aspectMode == 2) {
+        c.m_aspect = aspect / (g_aspectExtra + 1.0f);
+    }
+
+    TileLevel* level = g_game ? g_game->m_level : nullptr;
+    if (m_following == 1 && m_mode == 0 && level) {
+        float distance = -500.0f;
+        float from[4] = {};
+        float to[4] = {};
+        float t = 0.0f;
+        if (m_first && m_first->next == nullptr) {
+            from[0] = m_eye[0]; from[1] = m_eye[1]; from[2] = m_eye[2]; from[3] = m_eye[3];
+            // TODO: Meat Boy's position (0x00466c60); the level start until then.
+            to[0] = level->m_start[0];
+            to[1] = level->m_start[1];
+            to[2] = m_first->position[2];
+            t = 0.25f;
+            bool wide = g_aspectMode == 2 &&
+                        fabsf(level->m_boundsMax[0] - level->m_boundsMin[0]) >
+                        fabsf(level->m_boundsMax[1] - level->m_boundsMin[1]);
+            float z = m_first->position[2];
+            if (z < -799.0f || (wide && z < -699.0f))
+                distance = z;
+        } else if (m_first) {
+            // TODO: the rail (m_current, m_railTime): moves between points
+            // as Meat Boy passes them. Until then, the first point.
+            from[0] = m_eye[0]; from[1] = m_eye[1]; from[2] = m_eye[2];
+            to[0] = m_first->position[0]; to[1] = m_first->position[1]; to[2] = m_first->position[2];
+            t = 0.25f;
+        }
+
+        // Keep the view inside the level's bounds; a level smaller than
+        // the view is centred instead.
+        float halfH = fabsf(tanf(c.m_fov * 0.5f) * distance);
+        float halfHY = fabsf(tanf(c.m_fovY * 0.5f) * distance);
+        const float* bmin = level->m_boundsMin;
+        const float* bmax = level->m_boundsMax;
+        float boundsW = fabsf(bmax[0] - bmin[0]);
+        float boundsH = fabsf(bmax[1] - bmin[1]);
+        float centreX = boundsW * 0.5f + bmin[0];
+        float centreY = boundsH * 0.5f + bmin[1];
+        float viewH = halfH * 2.0f;
+        float viewW = viewH * c.m_aspect;
+        float spanW = viewW < boundsW ? boundsW : viewW;
+        float spanH = boundsH <= viewH ? viewH : boundsH;
+        float minW = halfHY * 2.0f * aspect;
+        float minH = halfHY * 2.0f;
+        float limitW = boundsW <= minW ? minW : boundsW;
+        float limitH = boundsH <= minH ? minH : boundsH;
+        float lowY = centreY - limitH * 0.5f + halfH;
+        float highY = centreY + limitH * 0.5f - halfH;
+        float lowX = centreX - limitW * 0.5f + c.m_aspect * halfH;
+        float highX = centreX + limitW * 0.5f - c.m_aspect * halfH;
+
+        float p[4];
+        Lerp4(p, from, to, t);
+        float x, y;
+        if (viewW <= spanW) {
+            x = p[0] < highX ? p[0] : highX;
+            if (x < lowX)
+                x = lowX;
+        } else {
+            x = centreX;
+        }
+        if (viewH <= spanH) {
+            y = p[1] < highY ? p[1] : highY;
+            if (y < lowY)
+                y = lowY;
+        } else {
+            y = centreY;
+        }
+        c.m_eye[0] = x; c.m_eye[1] = y; c.m_eye[2] = p[2]; c.m_eye[3] = 0.0f;
+        c.m_at[0] = x; c.m_at[1] = y; c.m_at[2] = 0.0f; c.m_at[3] = 0.0f;
+        c.m_dirty = 1;
+        m_eye[0] = x; m_eye[1] = y; m_eye[2] = p[2]; m_eye[3] = 0.0f;
+        m_railTime += (float)g_engine->TimeStep();
+    }
+    // TODO: mode 3 (zooming in on Bandage Girl, 0x0046b3a0) and the shake
+    // (m_shakeTime).
+    c.UpdateIfDirty();   // 0x00504970
+    if (!g_engine->LoadingThreadRunning())
+        c.Apply(1);
+}
+
+SMBGameCamera& LevelCamera()
+{
+    static SMBGameCamera camera;
+    return camera;
+}
+
+} // namespace SMB_1

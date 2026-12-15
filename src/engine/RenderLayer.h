@@ -44,6 +44,9 @@ public:
     void AddObject(RenderLayerObject* obj);
     // 0x004f4630
     void RemoveObject(RenderLayerObject* obj);
+    // 0x004f4370: puts `obj` before `before` (last if NULL). Unlike
+    // AddObject, `obj` must not be in a layer already.
+    void InsertObject(RenderLayerObject* obj, RenderLayerObject* before);
 
     RenderLayerObject* m_first = nullptr;  // +0x04
     RenderLayerObject* m_last = nullptr;   // +0x08
@@ -62,6 +65,10 @@ public:
 void RenderLayer_Add(RenderLayer* layer);
 // 0x004f4550
 void RenderLayer_Remove(RenderLayer* layer);
+// 0x004f4100: moves `layer` to just after `prev` (to the front if NULL).
+void RenderLayer_InsertAfter(RenderLayer* layer, RenderLayer* prev);
+// 0x004f41e0: moves `layer` to just before `next` (to the end if NULL).
+void RenderLayer_InsertBefore(RenderLayer* layer, RenderLayer* next);
 
 RenderLayer* RenderLayer_First();   // DAT_0070b660
 

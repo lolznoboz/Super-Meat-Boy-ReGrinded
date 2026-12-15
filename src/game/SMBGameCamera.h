@@ -1,0 +1,58 @@
+// The level camera (the game object's camera at +0x20, 0xd08 bytes,
+// constructor 0x00462360, SuperMeatBoy\Src\SuperMeatBoy.cpp). The engine
+// Camera is its base; this keeps the rest: the camera points a level
+// defines (one point: follow Meat Boy; more: a rail the camera moves
+// along) and the follow state.
+#pragma once
+
+namespace SMB_1 {
+
+class TileLevel;
+
+// One camera point (0x1c bytes).
+struct CameraPoint
+{
+    float        position[4] = {};   // +0x00 x, y, z (the distance), unused
+    float        time = 0.0f;        // +0x10 seconds to reach it
+    CameraPoint* next = nullptr;     // +0x14
+    CameraPoint* prev = nullptr;     // +0x18
+};
+
+class SMBGameCamera
+{
+public:
+    enum { MAX_POINTS = 100 };
+
+    // 0x00462360: a pi/4 field of view, 16:9, eye at z -800.
+    SMBGameCamera();
+
+    // 0x00462a20: one point at `start`, 500 back.
+    void ResetPoints(const float* start);
+    // 0x00462680: appends a point; NULL when all 100 are used.
+    CameraPoint* AddPoint(const CameraPoint& point);
+
+    // 0x00462a90 (from the render setup layer): moves towards its target
+    // inside the level's bounds and sends the matrices.
+    void Update();
+
+    // Puts the camera on its first point at once (what the level start
+    // does through the camera's vtable slots 0x30 / 0x34; TODO).
+    void Snap();
+
+    CameraPoint  m_points[MAX_POINTS];   // +0x1e0
+    CameraPoint* m_first = nullptr;      // +0xcd0
+    CameraPoint* m_last = nullptr;       // +0xcd4
+    int          m_mode = 0;             // +0xcd8 0 follow, 3 (the end of a level, TODO)
+    CameraPoint* m_current = nullptr;    // +0xcdc the rail point last passed
+    float        m_eye[4] = {};          // +0xce0 where the eye was last frame
+    int          m_following = 0;        // +0xcf0 set while the level is drawn
+    float        m_railTime = 0.0f;      // +0xcf4
+    float        m_segmentStart = 0.0f;  // +0xcf8
+    float        m_segmentEnd = 0.0f;    // +0xcfc
+    float        m_shake = 0.0f;         // +0xd00 TODO
+    float        m_shakeTime = 0.0f;     // +0xd04
+};
+
+SMBGameCamera& LevelCamera();
+
+} // namespace SMB_1

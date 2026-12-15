@@ -1,0 +1,319 @@
+// Src\LevelBase.cpp
+#include "LevelBase.h"
+#include "Camera.h"
+#include "Engine.h"
+#include "Graphics.h"
+#include "Log.h"
+#include "Win32/File.h"
+
+#include <math.h>
+#include <string.h>
+
+namespace SMB_1 {
+
+static const uint32_t kMagicTL01 = 0x544c3031;   // "TL01" read as a little-endian dword
+static const uint32_t kMagicTL02 = 0x544c3032;
+
+// ---------------------------------------------------------------------------
+// Objects and layers
+
+// 0x0050da40
+void TileLevelSetPiece::Render()
+{
+    m_level->m_palette->DrawObject(this, 0);
+}
+
+// The layer tint every level layer starts its drawing with.
+static void SetLayerTint(RenderLayer* layer)
+{
+    g_graphics->SetFogStage(SRC_OUTCOLOR, 0, SRC_CONSTANT2, 0, OP_LERP_X);
+    g_graphics->SetShaderParams(layer->m_shaderParam, 0.0f, 0.0f, 0.0f);
+    g_graphics->SetPixelConstant(1, layer->m_color);
+}
+
+// 0x0050d570
+void LevelRenderLayer::Render()
+{
+    SetLayerTint(this);
+    RenderLayerObject* obj = m_first;
+    if (m_index == 0 && obj) {
+        // Layer 0's first object is the game's blood (BloodyTiles), drawn
+        // before the palette's extras.
+        obj->Render();
+        obj = obj->m_next;
+    }
+    m_level->m_palette->DrawLayerExtras(m_index);
+    for (; obj; obj = obj->m_next)
+        obj->Render();
+    g_graphics->DisableFog();
+}
+
+// 0x0050d630
+void TileLevelLayer::Render()
+{
+    TileLevel* level = m_level;
+    if (m_index != 0 && m_index != 2 && m_index != 1 && g_detailLevel == DETAIL_ULTRALOW) {
+        level->m_palette->DrawLayerExtras(m_index);
+        return;
+    }
+    SetLayerTint(this);
+    GameCamera().Apply(1);
+    g_graphics->SetRenderState(RS_ZWRITEENABLE, 1);
+    g_graphics->SetRenderState(RS_ZFUNC, 7);
+    g_graphics->SetRenderState(RS_CULLMODE, 0);
+    g_graphics->SetRenderState(RS_ALPHABLENDENABLE, 1);
+    g_graphics->SetSamplerState(0, SS_MINFILTER, 2);
+    g_graphics->SetSamplerState(0, SS_MAGFILTER, 2);
+    g_graphics->SetRenderState(RS_SRCBLEND, 4);
+    g_graphics->SetRenderState(RS_DESTBLEND, 5);
+    level->m_palette->BeginTiles();
+
+    if (level->m_renderMode == 0) {
+        int firstColumn, lastColumn, firstRow, lastRow;
+        if (level->m_camera == nullptr) {
+            firstColumn = 0;
+            lastColumn = level->m_width - 1;
+            firstRow = 0;
+            lastRow = level->m_height - 1;
+        } else {
+            // Only the tiles under the screen's corners and between them.
+            float corner[3], world[3];
+            corner[0] = -1.0f; corner[1] = -1.0f;
+            level->m_camera->ScreenToWorld(world, corner, 0.0f);   // 0x005046c0
+            int topRow;
+            level->TileAt(world, &firstColumn, &topRow);
+            corner[0] = 1.0f; corner[1] = 1.0f;
+            level->m_camera->ScreenToWorld(world, corner, 0.0f);
+            int bottomRow;
+            level->TileAt(world, &lastColumn, &bottomRow);
+            firstRow = (uint16_t)bottomRow;
+            lastRow = (uint16_t)topRow;
+            firstColumn = (uint16_t)firstColumn;
+            lastColumn = (uint16_t)lastColumn;
+        }
+        for (int column = firstColumn; column <= lastColumn; ++column) {
+            for (int row = firstRow; row <= lastRow; ++row) {
+                const LevelTile* tile = &m_tiles[level->m_width * row + column];
+                if ((*tile & 0xff) == 0)
+                    continue;
+                float pos[2] = { level->m_origin[0] + (float)column * kTileSize + kTileSize * 0.5f,
+                                 level->m_origin[1] + (float)row * kTileSize + kTileSize * 0.5f };
+                level->m_palette->DrawTile(tile, pos);
+            }
+        }
+    } else if (level->m_renderMode == 1) {
+        level->m_palette->DrawCachedTiles(m_cache);
+    }
+
+    g_graphics->SetRenderState(RS_ZWRITEENABLE, 0);
+    g_graphics->SetRenderState(RS_ZFUNC, 7);
+    g_graphics->SetRenderState(RS_CULLMODE, 0);
+    LevelRenderLayer::Render();
+    g_graphics->DisableFog();
+    SetLayerTint(this);
+    g_graphics->DisableFog();
+    level->m_palette->EndTiles();
+    g_graphics->DisableFog();
+}
+
+// ---------------------------------------------------------------------------
+// TileLevel
+
+// 0x0050a410 (with the layer set-up the loader does, 0x0050cfa6)
+TileLevel::TileLevel()
+{
+    LevelRenderLayer* layers[NUM_LAYERS] = { &m_layer0, &m_layer1, &m_layer2, &m_layer3,
+                                             &m_layer4, &m_layer5, &m_layer6, &m_layer7 };
+    for (int i = 0; i < NUM_LAYERS; ++i) {
+        layers[i]->m_level = this;
+        layers[i]->m_index = i;
+    }
+    // TODO: 0x00513120 (0x34 bytes) and the cached tile vertex buffers
+    // (0x0050ba10, re-made when the device is reset: 0x004f3570 /
+    // 0x004f3610 with 0x0050bee0).
+}
+
+// 0x0050adf0 / 0x0050b230 for the objects
+TileLevel::~TileLevel()
+{
+    RemoveLayers();
+    LevelRenderLayer* layers[NUM_LAYERS] = { &m_layer0, &m_layer1, &m_layer2, &m_layer3,
+                                             &m_layer4, &m_layer5, &m_layer6, &m_layer7 };
+    for (LevelRenderLayer* layer : layers)
+        while (layer->m_first)
+            layer->RemoveObject(layer->m_first);
+    delete[] m_objects;
+    delete[] m_tileData[0];
+}
+
+// 0x0050fb80
+LevelRenderLayer* TileLevel::Layer(int index)
+{
+    switch (index) {
+    case 1: return &m_layer1;
+    case 2: return &m_layer2;
+    case 3: return &m_layer3;
+    case 4: return &m_layer4;
+    case 5: return &m_layer5;
+    case 6: return &m_layer6;
+    case 7: return &m_layer7;
+    default: return &m_layer0;
+    }
+}
+
+// 0x0050b3c0
+void TileLevel::InsertLayers(RenderLayer* gameLayer)
+{
+    RenderLayer_InsertBefore(&m_layer5, gameLayer);
+    RenderLayer_InsertBefore(&m_layer4, gameLayer);
+    RenderLayer_InsertBefore(&m_layer2, gameLayer);
+    RenderLayer_InsertBefore(&m_layer3, gameLayer);
+    RenderLayer_InsertBefore(&m_layer0, gameLayer);
+    RenderLayer_InsertAfter(&m_layer6, gameLayer);
+    RenderLayer_InsertAfter(&m_layer1, gameLayer);
+    RenderLayer_InsertAfter(&m_layer7, gameLayer);
+}
+
+void TileLevel::RemoveLayers()
+{
+    for (int i = 0; i < NUM_LAYERS; ++i)
+        RenderLayer_Remove(Layer(i));
+}
+
+// 0x0050c560
+int TileLevel::TileAt(const float* pos, int* column, int* row) const
+{
+    int c = (int)floor((pos[0] - m_origin[0]) / kTileSize);
+    *column = c < 0 ? 0 : (c > m_width - 1 ? m_width - 1 : c);
+    int r = (int)floor((pos[1] - m_origin[1]) / kTileSize);
+    *row = r < 0 ? 0 : (r > m_height - 1 ? m_height - 1 : r);
+    return m_width * *row + *column;
+}
+
+// Reads the magic and version: "TL01" / "TL02" files have both, older
+// ones start with the version.
+static void ReadHeader(File& file, uint32_t* magic, uint32_t* version)
+{
+    file.ReadValue(*magic);
+    if (*magic == kMagicTL01 || *magic == kMagicTL02) {
+        file.ReadValue(*version);
+    } else {
+        *version = *magic;
+        *magic = 0xffffffff;
+    }
+}
+
+static std::string ReadName(File& file)
+{
+    uint8_t length = 0;
+    file.ReadValue(length);   // 0x00454200
+    std::string name(length + 1, '\0');
+    file.Read(&name[0], length + 1);   // 0x00454170
+    return std::string(name.c_str());
+}
+
+// 0x0050c700
+std::string TileLevel::ReadPaletteName(const char* path)
+{
+    if (!File::Exists(path, 0))
+        return std::string();
+    FileDesc desc;
+    desc.path = path;
+    File file(desc);
+    uint32_t magic, version;
+    ReadHeader(file, &magic, &version);
+    return ReadName(file);
+}
+
+// 0x0050caa0. The original keeps opened level files in a cache keyed by
+// the FNV-1a hash of the path (0x00510040 / 0x0050b020) and reads the
+// file again from it; this opens it each time.
+TileLevel* TileLevel::Load(const char* path, TrailerReader trailer)
+{
+    if (!File::Exists(path, 0))
+        return nullptr;
+    FileDesc desc;
+    desc.path = path;
+    File file(desc);
+
+    TileLevel* level = new TileLevel;
+    uint32_t magic, version;
+    ReadHeader(file, &magic, &version);
+    level->m_paletteName = ReadName(file);
+    file.ReadValue(level->m_start[0]);
+    file.ReadValue(level->m_start[1]);
+    file.ReadValue(level->m_width);
+    file.ReadValue(level->m_height);
+
+    // The layers' colours and fog amounts, then their objects, come in
+    // this order.
+    LevelRenderLayer* fileOrder[NUM_LAYERS] = { &level->m_layer3, &level->m_layer4, &level->m_layer5,
+                                                &level->m_layer2, &level->m_layer0, &level->m_layer1,
+                                                &level->m_layer6, &level->m_layer7 };
+    for (LevelRenderLayer* layer : fileOrder) {
+        file.Read(layer->m_color, sizeof(layer->m_color));
+        file.ReadValue(layer->m_shaderParam);
+    }
+
+    // Tiles: one block for the three layers, run-length coded; each run
+    // is a dword with the count in the top 10 bits.
+    const int count = level->m_width * level->m_height;
+    LevelTile* tiles = new LevelTile[count * 3];
+    memset(tiles, 0, sizeof(LevelTile) * count * 3);
+    level->m_tileData[0] = tiles;
+    level->m_tileData[2] = tiles + count;
+    level->m_tileData[1] = tiles + count * 2;
+    level->m_layer0.m_tiles = level->m_tileData[0];
+    level->m_layer2.m_tiles = level->m_tileData[2];
+    level->m_layer1.m_tiles = level->m_tileData[1];
+    LevelTile* fileTiles[NUM_TILE_LAYERS] = { level->m_tileData[0], level->m_tileData[2], level->m_tileData[1] };
+    uint32_t runs[NUM_TILE_LAYERS] = {};
+    file.Read(runs, sizeof(runs));
+    for (int i = 0; i < NUM_TILE_LAYERS; ++i) {
+        int at = 0;
+        for (uint32_t r = 0; r < runs[i]; ++r) {
+            uint32_t run = 0;
+            file.ReadValue(run);
+            uint32_t length = run >> 22;
+            for (uint32_t n = 0; n < length && at < count; ++n)
+                fileTiles[i][at++] = run & 0x3fffff;
+        }
+    }
+    level->m_origin[0] = (float)level->m_width * kTileSize * -0.5f;
+    level->m_origin[1] = (float)level->m_height * kTileSize * -0.5f;
+
+    // Objects
+    level->m_objects = new TileLevelSetPiece[MAX_OBJECTS];
+    uint32_t numObjects[NUM_LAYERS] = {};
+    file.Read(numObjects, sizeof(numObjects));
+    for (int list = 0; list < NUM_LAYERS; ++list) {
+        for (uint32_t i = 0; i < numObjects[list]; ++i) {
+            TileLevelSetPiece scratch;
+            TileLevelSetPiece* obj = level->m_numObjects < MAX_OBJECTS ? &level->m_objects[level->m_numObjects] : &scratch;
+            file.Read(obj->m_position, 12);
+            file.Read(obj->m_scale, 8);
+            file.ReadValue(obj->m_rotation);
+            file.ReadValue(obj->m_id);
+            if (magic != 0xffffffff) {
+                file.ReadValue(obj->m_speed);
+                file.ReadValue(obj->m_timeOffset);
+                file.Read(obj->m_unk3c, 8);
+                file.Read(obj->m_unk44, 8);
+            }
+            obj->m_level = level;
+            if (obj != &scratch) {
+                fileOrder[list]->AddObject(obj);
+                ++level->m_numObjects;
+            }
+        }
+    }
+
+    file.Read(level->m_boundsMin, 8);
+    file.Read(level->m_boundsMax, 8);
+    if (trailer)
+        trailer(file, level, (int)version);   // DAT_0070c190
+    level->m_loaded = 1;
+    return level;
+}
+
+} // namespace SMB_1

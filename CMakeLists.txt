@@ -53,6 +53,9 @@ add_executable(SuperMeatBoy WIN32
     src/game/SMBInstructions.cpp
     src/game/SMBPortal.cpp
     src/game/CutSceneManager.cpp
+    src/game/SMBGameCamera.cpp
+    src/game/SMBGameLevel.cpp
+    src/game/SMBPalette.cpp
     src/engine/Animation.cpp
     src/engine/Audio.cpp
     src/engine/Camera.cpp
@@ -62,6 +65,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/FontEmitter.cpp
     src/engine/Graphics.cpp
     src/engine/Keyboard.cpp
+    src/engine/LevelBase.cpp
     src/engine/Input.cpp
     src/engine/UILabel.cpp
     src/engine/Loader.cpp
@@ -70,6 +74,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/ResourcePool.cpp
     src/engine/ShaderFragments.cpp
     src/engine/ShaderLibrary.cpp
+    src/engine/Sprite.cpp
     src/engine/Texture.cpp
     src/engine/TexturePackage.cpp
     src/engine/VertexBuffer.cpp

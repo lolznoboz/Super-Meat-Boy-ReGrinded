@@ -8,9 +8,13 @@
 #include "SMBMenu.h"
 #include "SMBPortal.h"
 #include "SMBChapterData.h"
+#include "SMBGameCamera.h"
+#include "SMBPalette.h"
+#include "engine/LevelBase.h"
 #include "engine/Audio.h"
 #include "engine/RenderLayer.h"
 #include "engine/Camera.h"
+#include "engine/D3DGraphics.h"
 #include "engine/Engine.h"
 #include "engine/Graphics.h"
 #include "engine/Keyboard.h"
@@ -127,12 +131,59 @@ class GameLayer : public RenderLayer
 public:
     void Render() override {}
 };
-static RenderLayer* g_renderSetupLayer = nullptr;   // DAT_0070a1ec RenderSetupLayer (0x004687b0)
+
+// RenderSetupLayer (vtable slot 1 0x004687b0): first in the list. Clears
+// the screen and, while a level is played, moves the camera.
+class RenderSetupLayer : public RenderLayer
+{
+public:
+    void Render() override;
+};
+
+static RenderLayer* g_renderSetupLayer = nullptr;   // DAT_0070a1ec
 static RenderLayer* g_lightLayer = nullptr;         // DAT_0070a1f0 LightLayer (0x00468610)
 static RenderLayer* g_bossLayer = nullptr;          // DAT_0070a1f4 BossLayer (0x004684d0)
 static RenderLayer* g_animalLayer = nullptr;        // DAT_0070a1f8 AnimalLayer (0x004683e0)
 static RenderLayer* g_resolutionLayer = nullptr;    // DAT_0070a1fc ResolutionLayer (0x00468a70, draws nothing)
 static RenderLayer* g_lastLayer = nullptr;          // DAT_0070a1e8 LastLayer (0x00468590)
+
+// DAT_0070a23c: the colour the screen is cleared to (TODO: where it is
+// set; zero, black, until then).
+static const Color kClearColor = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+// 0x004687b0
+void RenderSetupLayer::Render()
+{
+    g_graphics->DisableFog();   // 0x004f2320
+    g_graphics->SetViewportMode(0);
+    g_d3dGraphics->ResetViewport(0);   // thunk 0x00628530
+    g_graphics->Clear(kClearColor, 3);
+    g_graphics->SetViewportMode(1);
+    g_d3dGraphics->ResetViewport(1);
+    g_graphics->SetRenderState(RS_CULLMODE, 0);
+    g_graphics->SetRenderState(RS_ALPHABLENDENABLE, 1);
+    int state = g_game->m_state;
+    if ((state == GAMESTATE_GAME || state == 8) && g_game->m_level) {
+        // TODO: the debug draw toggle (DAT_006f66f8 with the editor's
+        // +0x244; off at low detail) and 0x0046cdf0.
+        // The original draws tile layers 2, 0 and 1 from their cached
+        // buffers here (render mode 1) with depth writes and an alpha test,
+        // to fill the depth buffer, then clears the colour again; this
+        // version draws them one tile at a time in their own layers
+        // (render mode 0), so the camera is all that is left.
+        g_game->m_level->m_renderMode = 0;
+        LevelCamera().m_following = 1;
+        GameCamera().Apply(1);   // 0x00504750
+        LevelCamera().Update();  // 0x00462a90
+    }
+    // TODO: the editor (state 1) draws its grid (0x0046cdf0).
+    g_graphics->SetRenderState(RS_ZWRITEENABLE, 0);
+    g_graphics->SetRenderState(RS_ZFUNC, 3);
+    g_graphics->SetRenderState(RS_ALPHAFUNC, 7);
+    g_graphics->SetRenderState(RS_ALPHATESTENABLE, 0);
+    g_graphics->RestoreBackBuffer();   // 0x004f29d0
+    g_graphics->Clear(kClearColor, 1);
+}
 
 // 0x00465480: TODO (only the shell exists so the engine can start; of the
 // command line only "-devmode" is read so far).
@@ -191,15 +242,15 @@ void GSuperMeatBoy::Init()
     // in dev mode the first player's character.
 
     m_gameLayer = new GameLayer;   // the level's layer (0x004f4010 adds it as an object)
-    g_renderSetupLayer = new GameLayer;
+    g_renderSetupLayer = new RenderSetupLayer;
     g_lightLayer = new GameLayer;
     g_bossLayer = new GameLayer;
     g_animalLayer = new GameLayer;
     g_resolutionLayer = new GameLayer;
     RenderLayer_Add(g_renderSetupLayer);
     RenderLayer_Add(m_gameLayer);
-    // TODO: 0x00462360 (0xd08 bytes, the level and camera, +0x20) and
-    // DAT_0070a268 = (0, 0, -800, 0).
+    LevelCamera();   // 0x00462360 (0xd08 bytes, +0x20)
+    // TODO: DAT_0070a268 = (0, 0, -800, 0).
 
     new SMBEditor();
     g_editor->m_unkC8 = 0;   // TODO: 1 in dev mode when DAT_0070a208 is set
@@ -243,7 +294,10 @@ void GSuperMeatBoy::ShowGameLayers()
     if (g_hud) g_hud->m_enabled = 1;
     if (g_menu) g_menu->m_enabled = 1;
     if (g_animalLayer) g_animalLayer->m_enabled = 1;
-    // TODO: the level's eight layers (0x0050fb80) when one is loaded.
+    if (m_level) {
+        for (int i = 0; i < TileLevel::NUM_LAYERS; ++i)
+            m_level->Layer(i)->m_enabled = 1;
+    }
 }
 
 // 0x00467ed0
@@ -253,6 +307,10 @@ void GSuperMeatBoy::HideGameLayers()
     if (g_hud) g_hud->m_enabled = 0;
     if (g_menu) g_menu->m_enabled = 0;
     if (g_animalLayer) g_animalLayer->m_enabled = 0;
+    if (m_level) {
+        for (int i = 0; i < TileLevel::NUM_LAYERS; ++i)
+            m_level->Layer(i)->m_enabled = 0;
+    }
 }
 
 void SetGameLayersVisible(bool visible)
@@ -276,7 +334,9 @@ void GSuperMeatBoy::HideGame()
     RenderLayer_Remove(g_bossLayer);
     RenderLayer_Remove(g_animalLayer);
     RenderLayer_Remove(g_hud);
-    // TODO: 0x0050d4a0, the character's 0x004e1be0, the game's key and
+    if (m_level)
+        m_level->RemoveLayers();   // 0x0050d4a0
+    // TODO: the character's 0x004e1be0, the game's key and
     // pad bindings (0x13, 0x61, 0x23; pad 7), 0x004771b0, the sound
     // position and 0x00458390 (rich presence).
     Log::Unindent(g_engineLog);
@@ -362,8 +422,11 @@ void GSuperMeatBoy::ChangeState(int state)
         g_menu->ShowLevelMenu(0);
         Log_Printf(g_engineLog, "Finished Showing Chapter Map");
         break;
+    case GAMESTATE_GAME:
+        ShowGame();
+        break;
     default:
-        // TODO: 0 (0x00469a30), 1, ...
+        // TODO: 1 (the editor), 8, ...
         break;
     }
     RenderLayer_Add(g_cutSceneManager);
@@ -386,8 +449,12 @@ void GSuperMeatBoy::Update()
             g_menu->Update();
         // TODO: 0x00461cd0
         break;
+    case GAMESTATE_GAME:
+        // TODO: the level itself (0x0046a9d0: Meat Boy, the entities, the
+        // timer and the pause menu).
+        break;
     default:
-        // TODO: the level (0), the editor (1) and the other states.
+        // TODO: the editor (1) and the other states.
         break;
     }
     GameCamera().Apply(1);   // 0x00504750(1)

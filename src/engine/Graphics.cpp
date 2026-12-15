@@ -258,6 +258,22 @@ void Graphics::DisableFog()
     m_desired->fogStage.channel2 = 0;
 }
 
+// 0x004f2360 (0) / 0x004f2640 (1)
+void Graphics::SetFogEnabled(int enabled)
+{
+    m_desired->dirty |= DIRTY_PIXELSHADER;
+    m_desired->fogEnabled = enabled;
+}
+
+// 0x004f2b80 -> 0x006289f0
+void Graphics::SetDepthFog(const float* p)
+{
+    IDirect3DDevice9* dev = g_d3dGraphics->Device();
+    dev->SetPixelShaderConstantF(4, p, 1);
+    float c[4] = { p[4], p[5], 0.0f, 0.0f };
+    dev->SetPixelShaderConstantF(5, c, 1);
+}
+
 // 0x004f2690
 Matrix44& Graphics::EditMatrix(int index)
 {

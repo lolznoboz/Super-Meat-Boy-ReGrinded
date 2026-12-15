@@ -358,8 +358,8 @@ void GSMBMenu::Update()
     case 0x16:
     case 0x17:
         m_boyTween.Update(g_engine ? (float)g_engine->TimeStep() : 0.0f);   // 0x004f9950
-        // TODO: state 7 (a level picked) starts the level once the
-        // transition ends (0x004703e0, 0x004665c0).
+        if (m_state == MENU_LEVELS_START)
+            UpdateLevelStart();
         break;
     case MENU_LEVELSELECT:
         if (!m_worldLevelSelect->IsPlaying() && g_menuInputLock == 0)

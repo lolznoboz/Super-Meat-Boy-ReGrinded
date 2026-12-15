@@ -3,6 +3,7 @@
 
 #include <d3d9.h>
 #include <stdint.h>
+#include "Matrix.h"
 
 // Creation block (0x2c bytes) passed to Texture_Create.
 struct TextureDesc
@@ -90,11 +91,45 @@ public:
     // the sprite's centre. Returns the texture slot.
     int Bind(int slot, int index, bool singleTexel) const;
 
+    // 0x00516c50: the size of sprite `index` in texture coordinates, as
+    // drawn (width and height swapped for a rotated sprite).
+    void SpriteSize(int index, float* w, float* h) const;
+
 private:
     AtlasRect* m_rects = nullptr;   // +0x00
     int        m_count = 0;         // +0x04
     uint32_t   m_magic = 0;         // +0x08 "10XI" or 0
     Texture*   m_texture = nullptr; // +0x0c
+};
+
+// A texture cut into a grid of equal cells, the level palette's tiles
+// (0x14 bytes; constructor 0x00516500, from SuperMeatBoy\Src\SMBPalette.cpp).
+// Tile numbers start at 1, row by row.
+class TileSheet
+{
+public:
+    TileSheet(Texture* texture, int columns, int rows);
+    ~TileSheet();
+
+    // 0x005170a0: binds the texture and sets texture-coordinate generator
+    // 0 to map the 0..1 quad onto tile `tile`, turned by `*rotation`
+    // radians. The cell is inset by 10 texels. Returns the texture slot.
+    int Bind(int slot, int tile, const float* rotation) const;
+
+    // 0x00516af0: maps four texture coordinates (pairs at uv[0], uv[2],
+    // uv[4], uv[6]) onto tile `tile` the same way.
+    void MapCoords(int tile, const float* rotation, float* uv) const;
+
+    Texture* GetTexture() const { return m_texture; }
+
+private:
+    void CellTransform(Matrix44& m, int tile, const float* rotation) const;
+
+    Texture* m_texture = nullptr;   // +0x00
+    float    m_cellU = 0;           // +0x04 1 / rows
+    float    m_cellV = 0;           // +0x08 1 / columns
+    int      m_columns = 0;         // +0x0c
+    int      m_rows = 0;            // +0x10
 };
 
 } // namespace SMB_1

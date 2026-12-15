@@ -46,6 +46,10 @@ public:
     // 0x004f2190. index -1 appends a generator.
     void SetTexGen(int unk0, int enabled, int transform, int index = -1);
     void DisableFog();                                            // 0x004f2320
+    // 0x004f2360 / 0x004f2640: turns the fog stage off / back on.
+    void SetFogEnabled(int enabled);
+    // 0x004f2b80 -> 0x006289f0: pixel constant 4 = p[0..3], 5 = (p[4], p[5], 0, 0).
+    void SetDepthFog(const float* p);
     // 0x004f2bc0: the stage appended to every draw while fog is enabled
     // (render layers use it to tint everything by the layer colour).
     void SetFogStage(int channel1, int channel1TexCoord, int channel2, int channel2TexCoord,

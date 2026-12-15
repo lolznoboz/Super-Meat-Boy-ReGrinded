@@ -206,6 +206,21 @@ TextureAtlas::~TextureAtlas()
     delete m_texture;
 }
 
+// 0x00516c50
+void TextureAtlas::SpriteSize(int index, float* w, float* h) const
+{
+    if (index > m_count - 1)
+        index = m_count - 1;
+    const AtlasRect& r = m_rects[index];
+    if (r.rotation == 0.0f) {
+        *w = r.w;
+        *h = r.h;
+    } else {
+        *w = r.h;
+        *h = r.w;
+    }
+}
+
 // 0x00516d00
 int TextureAtlas::Bind(int slot, int index, bool singleTexel) const
 {
@@ -269,6 +284,63 @@ int TextureAtlas::Bind(int slot, int index, bool singleTexel) const
     m.ToTextureTransform();   // 0x00452c90
     g_graphics->SetTexGenMatrix(8, m);
     return used;
+}
+
+// ---------------------------------------------------------------------------
+// TileSheet
+
+// 0x00516500. The original also takes a reference on the texture.
+TileSheet::TileSheet(Texture* texture, int columns, int rows)
+    : m_texture(texture), m_columns(columns), m_rows(rows)
+{
+    m_cellU = 1.0f / (float)rows;
+    m_cellV = 1.0f / (float)columns;
+}
+
+TileSheet::~TileSheet()
+{
+    delete m_texture;
+}
+
+// The shared part of 0x005170a0 and 0x00516af0: centre the 0..1 square on
+// the origin, scale it to the inset cell, rotate it, move it back and
+// onto the tile's cell.
+void TileSheet::CellTransform(Matrix44& m, int tile, const float* rotation) const
+{
+    int row = (tile - 1) / m_rows;
+    int column = (tile - 1) - m_columns * row;
+    const float centre[2] = { -0.5f, -0.5f };
+    float size[2] = { m_cellU - 10.0f / (float)(uint16_t)m_texture->m_width,
+                      m_cellV - 10.0f / (float)(uint16_t)m_texture->m_height };
+    float half[2] = { m_cellU * 0.5f, m_cellV * 0.5f };
+    Matrix44 cell;
+    m.SetScaleRotateTranslate(nullptr, nullptr, centre);
+    cell.SetScaleRotateTranslate(size, rotation, half);
+    Matrix44::Multiply(m, m, cell);
+    m.m[3] += (float)column * m_cellU;
+    m.m[7] += (float)row * m_cellV;
+}
+
+// 0x005170a0
+int TileSheet::Bind(int slot, int tile, const float* rotation) const
+{
+    g_graphics->ClearTexGens();
+    int used = g_graphics->SetTexture(slot, m_texture);
+    g_graphics->SetTexGen(0, 2, 8);
+    Matrix44 m;
+    CellTransform(m, tile, rotation);
+    m.ToTextureTransform();   // 0x00452c90
+    g_graphics->SetTexGenMatrix(8, m);
+    return used;
+}
+
+// 0x00516af0
+void TileSheet::MapCoords(int tile, const float* rotation, float* uv) const
+{
+    Matrix44 m;
+    CellTransform(m, tile, rotation);
+    for (int i = 0; i < 4; ++i)
+        m.Transform2(&uv[i * 2], &uv[i * 2], true);
 }
 
 } // namespace SMB_1

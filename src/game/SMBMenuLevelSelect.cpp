@@ -12,6 +12,7 @@
 #include "SMBChapterData.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
+#include "engine/D3DGraphics.h"
 #include "engine/Engine.h"
 #include "engine/GameLocalizedText.h"
 #include "engine/Graphics.h"
@@ -607,9 +608,7 @@ static void OnLevelSelect(KeyState* key, void*)
     if (key->state != KEYSTATE_PRESSED || g_menuInputLock != 0 || g_menu->m_state == MENU_LEVELS_START ||
         g_levelInputLock != 0)
         return;
-    // TODO: 0x004c1270 starts the level (or the warp zone, or the boss)
-    // once the level and the character select are rebuilt.
-    Log_Printf(g_engineLog, "TODO: start level %d (world %d)", g_menu->m_selectedLevel, g_menu->m_side);
+    g_menu->StartLevel();   // 0x004c1270
 }
 
 // 0x004c8f80: light / dark world.
@@ -1092,6 +1091,162 @@ void GSMBMenu::RenderLevelMenu()
     if (m_levelPopup)
         m_levelPopup->Render();
     // TODO: the online chapter's overlay (0x004a0230).
+}
+
+// ---------------------------------------------------------------------------
+// Starting a level
+
+// 0x004c1270: select on a pad. Meat Boy jumps ("levelselect"); the menu's
+// update starts the level when he lands (state 7).
+void GSMBMenu::StartLevel()
+{
+    // TODO: the menu lock (DAT_0070ae40).
+    if (m_state == MENU_LEVELS_START || m_state == MENU_LEVELS_FALL /* || DAT_0070ad0c == 1 */)
+        return;
+    g_levelIndex = m_selectedLevel;
+    // TODO: the online chapter (9) checks the level's data (0x004c1950).
+    m_returnItem = nullptr;
+    uint32_t flags = m_selectedItem->flags;
+    if (flags & (LEVELITEM_WARP | LEVELITEM_GLITCH)) {
+        // TODO: a warp zone or the glitch level: 0x00476f40, the warp
+        // zone's chapter (0x00470010) and 0x00477180.
+        Log_Printf(g_engineLog, "TODO: start warp zone %d", m_selectedItem->level);
+        return;
+    }
+    if (!(flags & LEVELITEM_BOSS)) {
+        // A dark world level needs its light one's A+ first (unless
+        // g_darkUnlockAll).
+        if (m_side == 1 && g_darkUnlockAll == 0) {
+            const ChapterLevel* level = g_chapter->Level(m_selectedLevel, 0, 0);
+            const LevelRecord* record = g_chapterData->Record(m_selectedLevel, 0);
+            if (level && record && level->par <= record->time)
+                return;
+        }
+        if (m_boyTween.IsRunning())
+            return;   // still hopping between pads
+    }
+    m_state = MENU_LEVELS_START;
+    m_levelSelectBoy->Restart();   // 0x00503900
+    UnbindMenuKeys();              // 0x004c69b0
+}
+
+// 0x004c7f90 (through 0x004c8100, on the loading thread): the loading
+// clip ("gametransload") on black.
+static void DrawLevelLoading()
+{
+    static const Color black = { 0.0f, 0.0f, 0.0f, 0.0f };   // DAT_0070af78
+    g_graphics->SetViewportMode(0);
+    g_d3dGraphics->ResetViewport(0);
+    g_graphics->Clear(black, 1);
+    g_graphics->SetViewportMode(1);
+    g_d3dGraphics->ResetViewport(1);
+    g_graphics->SetRenderState(RS_ZWRITEENABLE, 0);
+    g_graphics->SetRenderState(RS_ZFUNC, 7);
+    g_graphics->SetRenderState(RS_ALPHABLENDENABLE, 1);
+    g_graphics->SetRenderState(RS_SRCBLEND, 4);
+    g_graphics->SetRenderState(RS_DESTBLEND, 5);
+    g_graphics->SetRenderState(RS_ALPHAFUNC, 7);
+    g_graphics->SetRenderState(RS_ALPHATESTENABLE, 0);
+    Matrix44 ortho;
+    ortho.SetOrtho(240.0f, -240.0f, -426.5f, 426.5f, -1.0f, 1.0f);
+    g_graphics->SetMatrix(3, &ortho);
+    g_graphics->SetMatrixMode(0);
+    g_graphics->EditMatrix(2).SetIdentity();
+    g_graphics->EditMatrix(0).SetIdentity();
+    // TODO: 0x004fb230 / 0x004fb240 around the draw.
+    if (g_menu->m_gameTransLoad)
+        g_menu->m_gameTransLoad->Render();
+    // TODO: 0x00464400 (the cutscene manager's library at +0x3b8).
+}
+
+// 0x004c8e80: the level is showing.
+static void OnLevelShown(void*, int, int)
+{
+    g_menuInputLock = 0;
+    // TODO: 0x00468d50: the first levels' instructions (0x004d4a20,
+    // escape -> 0x00469e40), the character's layers (0x004e28e0) and
+    // DAT_0070a1dc = 1.
+}
+
+// 0x004c53e0: from the menu to the level.
+static void EnterLevel()
+{
+    // TODO: +0x1038 (the replays) goes straight to the game.
+    int level = g_menu->m_selectedLevel;
+    char boss = (g_menu->m_selectedItem->flags & LEVELITEM_BOSS) ? 1 : 0;
+    g_game->m_startingLevel = 1;
+    // TODO: +0x350 = 1 (a short).
+    g_game->m_bossLevel = boss;
+    if (!boss) {
+        g_game->ChangeState(GAMESTATE_GAME);   // 0x0046a5d0
+        // TODO: 0x00476f40(level): the chapter's level.
+        (void)level;
+    } else {
+        // TODO: the boss (0x00469070(0), 0x00471040).
+        Log_Printf(g_engineLog, "TODO: start the boss");
+    }
+    g_game->m_startingLevel = 0;
+    g_chapter->StopMusic();   // 0x00477180
+    // TODO: 0x00475d30 (not for the boss); 0x0044c440 / 0x00458350 /
+    // 0x0044c470 (rich presence).
+}
+
+// 0x004cd400 (through 0x004c8ec0): the screen is covered: load the level
+// behind the loading clip, then uncover it.
+static void OnLevelCovered(void*, int, int)
+{
+    g_engine->StartLoadingThread(&DrawLevelLoading);   // 0x004f85f0
+    EnterLevel();
+    // TODO: 0x00511180; the replays (+0x1038) remove the menu and
+    // 0x004d1eb0 / 0x00469600(0).
+    g_engine->StopLoadingThread();   // 0x004f8470
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    desc.clip = g_menu->m_gameTransOut;
+    desc.onFinished = OnLevelShown;
+    desc.showLayers = 1;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);   // 0x00463f40
+    g_game->m_levelStarting = 0;      // 0x00466960(0)
+}
+
+// 0x004ccfc0: covers the screen ("gametransin").
+void GSMBMenu::CoverForLevel()
+{
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    desc.clip = m_gameTransIn;
+    desc.onFinished = OnLevelCovered;
+    desc.showLayers = 1;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);
+    g_menuInputLock = 1;
+}
+
+// 0x004cdd00, state 7: Meat Boy has jumped: on to the level (or the
+// character select).
+void GSMBMenu::UpdateLevelStart()
+{
+    if (m_levelSelectBoy->IsPlaying())
+        return;
+    if (m_selectedItem->flags & LEVELITEM_BOSS) {
+        // TODO: the boss: 0x004c63f0 and 0x004c1c80.
+        Log_Printf(g_engineLog, "TODO: start the boss");
+        m_state = MENU_LEVELS;
+        BindLevelMenuKeys();
+        return;
+    }
+    // 0x004703e0: the character the level is played with. With more than
+    // one character unlocked the character select comes first (state 10,
+    // "charselect" +0x4dc; TODO).
+    int character = g_chapter->m_overrideChar >= 0 ? g_chapter->m_overrideChar : 0;
+    // TODO: chapter 7's (and 6's) dark side forces characters 6 / 7.
+    CoverForLevel();
+    g_game->SetCharacter(character);
 }
 
 } // namespace SMB_1

@@ -139,6 +139,34 @@ void RenderLayer_Add(RenderLayer* layer)
         Swap(g_uiLayer, layer);
 }
 
+// 0x004f4100
+void RenderLayer_InsertAfter(RenderLayer* layer, RenderLayer* prev)
+{
+    RenderLayer_Remove(layer);
+    ScopedLock lock(ListLock());
+    InsertAfter(layer, prev);
+}
+
+// 0x004f41e0
+void RenderLayer_InsertBefore(RenderLayer* layer, RenderLayer* next)
+{
+    RenderLayer_Remove(layer);
+    ScopedLock lock(ListLock());
+    InsertAfter(layer, next ? next->m_prevLayer : g_lastLayer);
+}
+
+// 0x004f4370
+void RenderLayer::InsertObject(RenderLayerObject* obj, RenderLayerObject* before)
+{
+    ScopedLock lock(m_lock);
+    RenderLayerObject* prev = before ? before->m_prev : m_last;
+    obj->m_prev = prev;
+    obj->m_next = before;
+    if (prev) prev->m_next = obj; else m_first = obj;
+    if (before) before->m_prev = obj; else m_last = obj;
+    obj->m_layer = this;
+}
+
 // 0x004f4550
 void RenderLayer_Remove(RenderLayer* layer)
 {

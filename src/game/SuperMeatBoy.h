@@ -9,6 +9,7 @@
 namespace SMB_1 {
 
 class RenderLayer;
+class TileLevel;
 
 // Game states (+0x18 in the game object).
 enum GameState
@@ -46,6 +47,22 @@ public:
 
     // 0x00466d40: logs "Hiding The game".
     void HideGame();
+    // 0x00469a30: logs "Showing Game"; loads the next level of the
+    // chapter (0x00474c90) unless one is loaded.
+    void ShowGame();
+    // 0x00474c90 (SMBChapter.cpp, through the chapter at +0x50): loads the
+    // level g_levelIndex of the current chapter, then moves g_levelIndex on
+    // to the next one. Only a chapter's own levels are rebuilt.
+    void LoadNextLevel();
+    // 0x004aab80: logs "Loading SMB Level: %s"; Levels/<name>.smbl with
+    // its palette.
+    void LoadSMBLevel(const char* name);
+    // 0x00469070: drops the current level and makes `level` current,
+    // putting its layers around the game layer.
+    void SetLevel(TileLevel* level);
+    // 0x004665c0: the character to play.
+    void SetCharacter(int character);
+
     // 0x00469e90 / 0x00466ed0
     void ShowIntroPlayer();
     void HideIntroPlayer();
@@ -53,9 +70,15 @@ public:
     // Offsets are from the start of the object (the interface is at +0x10).
     int m_state = GAMESTATE_GAME;   // +0x18
     int m_prevState = 0;            // +0x1c
+    TileLevel* m_level = nullptr;   // +0x24 (the camera is +0x20, see SMBGameCamera)
     RenderLayer* m_gameLayer = nullptr;   // +0x4c (the interface's +0x3c)
     SMBChapter m_chapter;           // +0x50 (its constructor creates the save data)
+    int m_startingLevel = 0;        // +0x34c 1 while the menu starts a level (0x004c53e0)
+    int m_character = 0;            // +0x364
+    int m_characterChanged = 0;     // +0x368 1: the character must be loaded again
+    int m_levelStarting = 0;        // +0x36c
     int m_devMode = 0;              // +0x370 "-devmode"
+    char m_bossLevel = 0;           // +0x377 the level picked is the boss
 };
 
 // 0x00467ff0 / 0x00467ed0 through the game object (what the cutscene
@@ -63,6 +86,7 @@ public:
 void SetGameLayersVisible(bool visible);
 
 extern GSuperMeatBoy* g_game;   // DAT_0070a1a0
+extern int g_levelIndex;        // DAT_0070a348 the chapter's level to load next
 
 // 0x00467a60: reads buttonmap.cfg into the control globals below. A file
 // with a missing key resets everything to the defaults and shows an error.

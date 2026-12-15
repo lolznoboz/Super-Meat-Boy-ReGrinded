@@ -26,7 +26,7 @@ enum MenuState
     MENU_LEVELS_FALL = 2,       // the same, Meat Boy falling onto the pad ("fallstart")
     MENU_WORLDMAP = 3,          // the chapter select ("idle")
     MENU_CHAPTER_INTRO = 6,     // the chapter's intro cutscene
-    MENU_LEVELS_START = 7,      // a level picked (TODO: starting it)
+    MENU_LEVELS_START = 7,      // a level picked, Meat Boy jumping ("levelselect")
     MENU_LEVELSELECT = 8,       // a chapter picked ("levelselect" playing)
     MENU_TITLE_START = 0xb,     // "press start"
     MENU_TITLE_STARTOUT = 0xc,  // start pressed, "startout" playing
@@ -222,6 +222,14 @@ public:
     void SwitchWorldCovered();
     // 0x004c8d80 / 0x004cd380: back to the world map.
     void LeaveLevelMenu();
+    // 0x004c1270: select on a pad: Meat Boy jumps, then (state 7) the
+    // level starts.
+    void StartLevel();
+    // 0x004cdd00, state 7
+    void UpdateLevelStart();
+    // 0x004ccfc0: plays "gametransin", which loads the level when the
+    // screen is covered (0x004cd400).
+    void CoverForLevel();
     // 0x004c17e0: "1-1 Hello World", "1-1x oh, hello".
     const char* LevelTitle() const;
     void RenderLevelMenu();
