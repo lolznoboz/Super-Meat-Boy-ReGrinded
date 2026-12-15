@@ -24,6 +24,14 @@ enum LevelFlags : uint32_t
 };
 
 // A chapter's totals (0x0c bytes).
+// What a finished level hands RecordLevel (on the caller's stack).
+struct LevelResult
+{
+    float    time = 1e8f;     // +0x00 seconds; 1e8: not finished
+    uint32_t flags = 0;       // +0x04 LEVEL_BANDAGE, LEVEL_FLAG8 collected
+    int      character = 0;   // +0x08 the character played; 7 and 14 are not recorded
+};
+
 struct ChapterRecord
 {
     uint8_t  lightBeaten;   // +0x00 light world levels beaten
@@ -92,6 +100,17 @@ public:
     // 0x00479960: the chapter's glitch level is open (flag 0x20).
     bool IsGlitchOpen() const { return (m_chapters[m_currentChapter].flags >> 5 & 1) != 0; }
 
+    // 0x0047b250: writes savegame.dat (not in the demo), from a copy of
+    // the progress taken now; `async` 1 writes it on a thread of its own.
+    void Save(int async);
+    // 0x0047b340: a level of the current chapter was finished (or died
+    // in, time 1e8): keeps the best time, counts the level as beaten, the
+    // bandage and flag 8, and saves when anything changed.
+    void RecordLevel(LevelResult* result);
+    // 0x0047b710: the current warp zone was finished: its bandages and
+    // (for a cleared zone) its levels count now.
+    void FinishWarpZone();
+
 private:
     // 0x0047a080: reads savegame.dat through the current profile.
     void ReadSave();
@@ -110,6 +129,8 @@ public:
     LevelRecord   m_levels2[kNumLevelRecords];               // +0x1c80 (TODO: what it holds)
     int           m_unk38a0 = 0;                             // +0x38a0 saved
     int           m_unk38ac = 0;                             // +0x38ac saved
+    uint8_t       m_warpBandageCount = 0;                    // +0x38b0 bandages found in the warp zone so far
+    int           m_warpBandages[2] = { -1, -1 };            // +0x38b4 their levels
     int           m_currentChapter = 0;                      // +0x38bc
     int           m_side = 0;                                // +0x38c0
     int           m_currentLevel = 0;                        // +0x38c4
@@ -117,6 +138,7 @@ public:
     ChapterRecord m_chapters[kNumChapters];                  // +0x38cc
     uint32_t      m_flags = 1;                               // +0x3950 unlocks and story flags
     uint32_t      m_chapterUnlocks = 0x101;                  // +0x3954 bit (chapter - 1)
+    int           m_warpCleared = 0;                         // +0x3a2c the warp zone's last level was beaten
 };
 
 extern SMBChapterData* g_chapterData;   // DAT_0070a380

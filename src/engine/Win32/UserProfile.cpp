@@ -47,6 +47,14 @@ void UserProfile::Read(File* file, void* dst, unsigned size)
     file->Read(dst, size);
 }
 
+// 0x004564f0
+void UserProfile::Write(File* file, const void* src, unsigned size)
+{
+    if (!file)
+        return;   // "pFile != NULL && \"No User Profile File is Open\"" in the original
+    file->Write(src, size);
+}
+
 // 0x00456540
 void UserProfile::Close(File* file)
 {

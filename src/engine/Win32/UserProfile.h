@@ -26,6 +26,8 @@ public:
     File* OpenFile(const char* name, int write);
     // slot 8 (0x004564c0)
     void  Read(File* file, void* dst, unsigned size);
+    // slot 9 (0x004564f0)
+    void  Write(File* file, const void* src, unsigned size);
     // slot 10 (0x00456540): closes `file` and releases the lock.
     void  Close(File* file);
     // slot 17 (0x004565d0): whether UserData/<name> exists.

@@ -1,9 +1,12 @@
 #include "SMBChapterData.h"
 #include "SMBChapter.h"
+#include "CutSceneManager.h"
 #include "SMBMenu.h"
 #include "engine/Log.h"
 #include "engine/Win32/File.h"
 #include "engine/Win32/UserProfile.h"
+
+#include <windows.h>
 
 #include <math.h>
 #include <string.h>
@@ -502,6 +505,224 @@ void SMBChapterData::BossProgress(int* beaten, int* needed, int dark) const
         need = m_currentChapter == 6 ? 5 : 0x11;
     }
     *needed = need;
+}
+
+// What 0x0047b250 copies for the writer (0x1ca8 bytes).
+struct SaveSnapshot
+{
+    uint32_t      flags;                      // +0x00 m_flags
+    uint32_t      chapterUnlocks;             // +0x04
+    int           unk38ac;                    // +0x08
+    int           numLevels;                  // +0x0c 600 (read back into m_unk38a0)
+    ChapterRecord chapters[kNumChapters];     // +0x10
+    LevelRecord   levels[kNumLevelRecords];   // +0x88
+};
+
+static HANDLE g_saveThread = nullptr;   // DAT_0070a37c
+
+// 0x0047af60: writes the copy and frees it.
+static DWORD WINAPI WriteSave(void* param)
+{
+    SaveSnapshot* save = static_cast<SaveSnapshot*>(param);
+    UserProfile* profile = CurrentProfile();
+    if (profile->IsSignedIn() && profile->m_ready == 1) {
+        File* file = profile->OpenFile(kSaveName, 1);
+        if (file) {
+            profile->Write(file, &save->flags, 4);
+            profile->Write(file, &save->chapterUnlocks, 4);
+            profile->Write(file, &save->unk38ac, 4);
+            profile->Write(file, &save->numLevels, 4);
+            for (const ChapterRecord& rec : save->chapters) {
+                profile->Write(file, &rec.lightBeaten, 1);
+                profile->Write(file, &rec.darkBeaten, 1);
+                profile->Write(file, &rec.bandages, 1);
+                profile->Write(file, &rec.warpLevels, 1);
+                profile->Write(file, &rec.flags, 2);
+                profile->Write(file, &rec.unk06, 1);
+                profile->Write(file, &rec.unk07, 1);
+                profile->Write(file, &rec.unk08, 4);
+            }
+            for (const LevelRecord& r : save->levels) {
+                profile->Write(file, &r.time, 4);
+                profile->Write(file, &r.flags, 4);
+                profile->Write(file, &r.unk08, 4);
+            }
+            profile->Close(file);
+        }
+    }
+    delete save;
+    // The saving notice goes (0x00463c60).
+    if (g_cutSceneManager)
+        g_cutSceneManager->m_loadingTime = 0;
+    return 0;
+}
+
+// 0x0047b250
+void SMBChapterData::Save(int async)
+{
+    if (g_isDemo != 0)
+        return;
+    SaveSnapshot* save = new SaveSnapshot;
+    save->flags = m_flags;
+    save->chapterUnlocks = m_chapterUnlocks;
+    save->unk38ac = m_unk38ac;
+    save->numLevels = kNumLevelRecords;
+    memcpy(save->chapters, m_chapters, sizeof(save->chapters));
+    memcpy(save->levels, m_levels, sizeof(save->levels));
+    if (async != 1) {
+        WriteSave(save);
+        return;
+    }
+    // One save at a time: wait for the last one.
+    if (g_saveThread) {
+        WaitForSingleObject(g_saveThread, INFINITE);   // 0x0044c350
+        CloseHandle(g_saveThread);
+    }
+    DWORD id = 0;
+    g_saveThread = CreateThread(nullptr, 0, WriteSave, save, 0, &id);   // 0x0044c1e0
+    if (!g_saveThread)
+        WriteSave(save);
+    // The saving notice (0x00464730).
+    if (g_cutSceneManager) {
+        g_cutSceneManager->m_loadingTime = 100000;
+        g_cutSceneManager->m_loadingShown = 0;
+    }
+}
+
+// 0x0047b340
+void SMBChapterData::RecordLevel(LevelResult* result)
+{
+    if (result->character == 7 || result->character == 14)
+        return;
+    if (m_currentChapter == 9 && g_menuStartsLevel == 0)
+        return;
+    // TODO: when the menu started the level (g_menuStartsLevel) the
+    // counts go to a separate record (+0x3944) instead of the chapter's.
+    bool save = g_menuStartsLevel == 0;
+    bool changed = false;
+    bool newBest = false;
+    LevelRecord* record = Record(m_currentLevel, m_side);
+    ChapterRecord& chapter = m_chapters[m_currentChapter];
+    if (result->time < record->time) {
+        record->time = result->time;
+        if (g_menuStartsLevel == 0)
+            changed = true;
+    }
+    if (result->time < kNotBeaten && (record->flags & LEVEL_BEATEN) == 0) {
+        if (m_side == 1) {
+            bool wasOpen = IsDarkBossUnlocked();
+            if (g_menuStartsLevel == 0) {
+                changed = true;
+                ++chapter.darkBeaten;
+            }
+            record->flags |= LEVEL_BEATEN;
+            if (!wasOpen && IsDarkBossUnlocked() && m_currentChapter == 6 && IsBossUnlocked()) {
+                // TODO: 0x004cb470 (the boss pad breaks open on the menu)
+                // and the "boss unlocked" message (0x004c0690, row 0x4e).
+            }
+        } else if (m_side == 0) {
+            bool wasOpen = IsBossUnlocked();
+            if (g_menuStartsLevel == 0) {
+                changed = true;
+                ++chapter.lightBeaten;
+            }
+            if (!wasOpen && IsBossUnlocked()) {
+                // TODO: 0x004cb470 and the message (0x004c0690, row 0x4e).
+            }
+            record->flags |= LEVEL_BEATEN;
+        }
+    }
+    // The original compares again here, after the time was kept above, so
+    // this never holds and the character is never stored.
+    if (result->time < record->time) {
+        newBest = true;
+        if (g_menuStartsLevel == 0)
+            changed = true;
+    }
+    if (m_side < 2 || m_side > 5) {
+        if (result->time < kNotBeaten)
+            CheckCompletion(1);   // 0x00478370, given the record (never null)
+    } else {
+        // A warp zone level: the zone keeps its results until it is left
+        // (FinishWarpZone).
+        if ((record->flags & LEVEL_BEATEN) == 0)
+            m_warpCleared = 1;
+        save = false;
+        changed = false;
+    }
+    if (m_side != 0 && m_side != 1 && (result->flags & LEVEL_BANDAGE)) {
+        result->flags &= ~LEVEL_BANDAGE;
+        if ((record->flags & LEVEL_BANDAGE) == 0 && m_warpBandageCount < 2)
+            m_warpBandages[m_warpBandageCount++] = m_currentLevel;
+    }
+    uint32_t got = result->flags;
+    if (got != record->flags && got != 0) {
+        if ((record->flags & LEVEL_BANDAGE) == 0 && (got & LEVEL_BANDAGE)) {
+            if (g_menuStartsLevel == 0)
+                ++chapter.bandages;
+            // TODO: the online chapter's count (+0x3946, unless DAT_0070acf4).
+            CheckBandageUnlocks(0);
+            record->flags |= LEVEL_BANDAGE;
+        }
+        if ((record->flags & LEVEL_FLAG8) == 0 && (got & LEVEL_FLAG8)) {
+            if (g_menuStartsLevel == 0)
+                ++chapter.unk06;
+            // TODO: the message (0x004c0690, row 0x4f).
+            record->flags |= LEVEL_FLAG8;
+        }
+        changed = m_warpCleared == 0 && g_menuStartsLevel == 0;
+    }
+    if (got & LEVEL_FLAG8) {
+        record->flags |= LEVEL_FLAG8;
+        changed = m_warpCleared == 0 && g_menuStartsLevel == 0;
+    }
+    if (save && g_isDemo == 0) {
+        // TODO: 0x0047b940 (the leaderboard upload).
+    }
+    if (changed) {
+        if (newBest)
+            record->unk08 = (uint32_t)result->character;
+        // TODO: 0x0047b9d0 (the stats upload).
+        Save(1);
+    }
+}
+
+// 0x0047b710
+void SMBChapterData::FinishWarpZone()
+{
+    ChapterRecord& chapter = m_chapters[m_currentChapter];
+    if (m_side != 6) {
+        if (m_warpCleared == 1) {
+            chapter.warpLevels += 3;
+            for (int i = 0; i < 3; ++i) {
+                LevelRecord* r = Record(i, m_side);
+                r->flags |= LEVEL_BEATEN;
+                r->time = 5.0f;
+            }
+        }
+        for (int i = 0; i < m_warpBandageCount && i < 2; ++i) {
+            if (m_warpBandages[i] >= 0) {
+                ++chapter.bandages;
+                Record(m_warpBandages[i], m_side)->flags |= LEVEL_BANDAGE;
+                m_warpBandages[i] = -1;
+                CheckBandageUnlocks(0);
+            }
+        }
+        m_warpCleared = 0;
+        m_warpBandageCount = 0;
+        m_warpBandages[0] = m_warpBandages[1] = -1;
+        CheckCompletion(0);
+        // TODO: 0x0047b9d0 (the stats upload).
+        if (g_menuStartsLevel == 0)
+            Save(1);
+        return;
+    }
+    // The glitch level.
+    m_warpCleared = 0;
+    chapter.flags |= 0x20;
+    // TODO: the chapter's glitch achievement (0x22 .. 0x27, 0x00456c70).
+    if (g_menuStartsLevel == 0)
+        Save(1);
 }
 
 } // namespace SMB_1
