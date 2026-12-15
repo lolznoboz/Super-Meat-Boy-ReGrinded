@@ -89,6 +89,7 @@ enum CharacterAnim
     ANIM_UPTURN = 11, ANIM_DOWNTURN = 12, ANIM_RUNTURN = 13, ANIM_DEATH = 14,
     ANIM_LAND = 15, ANIM_APPEAR = 16, ANIM_SHOCK = 17, ANIM_JUMPSTOP = 18,
     ANIM_FALLSTOP = 19, ANIM_SLANTUP = 20, ANIM_SLANTDOWN = 21,
+    ANIM_LEVELEND = 22,   // "shock" again: Dr. Fetus has taken Bandage Girl
 };
 
 // The movement tuning read from CharProps/<name>.props (+0x84c..+0x9d8).
@@ -173,6 +174,10 @@ public:
 
     // 0x004e28e0: binds the keys (and the pad) to this character.
     void BindKeys();
+    // 0x004e1be0: lets go of the keys. TODO: the pads and the race mode.
+    void UnbindKeys();
+    // 0x004e17c0: Bandage Girl is taken: the shocked clip (state 0x16).
+    void ShowLevelEnd();
     // 0x004e2bd0: changes the animation state; a new state picks one of
     // its clip's variants at random.
     void SetAnim(int state);

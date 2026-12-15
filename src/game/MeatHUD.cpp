@@ -1,7 +1,9 @@
 // SuperMeatBoy\Src\MeatHUD.cpp
 #include "MeatHUD.h"
 #include "CutSceneManager.h"
+#include "SMBChapterData.h"
 #include "SMBMenu.h"
+#include "SMBPalette.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Engine.h"
@@ -9,9 +11,12 @@
 #include "engine/GameLocalizedText.h"
 #include "engine/Graphics.h"
 #include "engine/Input.h"
+#include "engine/Log.h"
 #include "engine/Keyboard.h"
+#include "engine/Window.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 namespace SMB_1 {
 
@@ -53,6 +58,7 @@ static FlashLibraryInstance* g_replayViewer = nullptr;    // DAT_00709910
 static FlashLibraryInstance* g_bandageGet = nullptr;      // DAT_00709908
 static FlashLibraryInstance* g_gradeA = nullptr;          // DAT_00709914
 static FlashLibraryInstance* g_levelComplete = nullptr;   // DAT_0070990c
+static FlashLibraryInstance* g_replayHud = nullptr;       // DAT_007098f8 the replay HUD shown
 
 static FlashLibrary* LoadLibrary(const char* path)
 {
@@ -212,8 +218,9 @@ void GMeatHUD::ShowIntro()
     RenderLayer_Add(this);
 }
 
-// 0x00461010. Only the intro modes are rebuilt; the level timer (0xb),
-// level complete (7, 9) and replay (0xd) screens are TODO.
+// 0x00461010. TODO: the portal HUD's "fun" frame (0x0049e3d0) in Super
+// Meat World, the race mode's clock (DAT_0070aca8) and the instructions
+// overlay (0x004d4740).
 void GMeatHUD::Render()
 {
     // TODO: 0x00452fa0 / 0x00452fc0 bracket this with a lock, and the
@@ -231,7 +238,155 @@ void GMeatHUD::Render()
         if (g_intro1Clip == nullptr)
             m_mode = MODE_GAME;
     }
-    // TODO: 0x004d4740 (the instructions overlay) when not in a replay.
+
+    if (m_mode == MODE_TIMER) {
+        if (g_chapter->m_side > 1 || g_game->m_levelStarting == 1)
+            return;
+        g_graphics->ClearPixelStages();   // 0x004f2af0
+        g_graphics->ClearTexGens();       // 0x004f2b10
+        SetMenuCamera();
+        g_levelText->Render();
+        if (g_timerTime) {
+            g_timerTime->SetText(L"%.02f", (double)m_time);
+            if (g_window->Height() <= 480) {
+                // 0x00500220: a little taller on small screens.
+                g_timerTime->m_emitter->m_unk84 = 1.0f;
+                g_timerTime->m_emitter->m_unk88 = 1.1f;
+            }
+        }
+        g_timerHud->Render();
+    } else if (m_mode == MODE_LEVEL_DONE || m_mode == MODE_LEVEL_DONE2) {
+        if (g_chapter->m_side > 1)
+            return;
+        g_graphics->ClearPixelStages();
+        g_graphics->ClearTexGens();
+        SetMenuCamera();
+        g_levelComplete->Render();
+        const LevelRecord* record = g_chapterData->Record(-1, 0xb);   // 0x00479040
+        const ChapterLevel* level = g_chapter->Level(-1, 0xb);        // 0x00470970
+        if (g_levelPickups & 1)
+            g_bandageGet->Render();
+        if (level && record->time <= level->par && level->par != record->time)
+            g_gradeA->Render();   // under the par time: A+
+    }
+    if (m_mode == MODE_REPLAY && g_replayHud) {
+        g_graphics->ClearPixelStages();
+        g_graphics->ClearTexGens();
+        SetButtonIcons(g_hudsLibrary, g_replayHud);   // 0x004ccd40
+        SetMenuCamera();
+        if (m_bestText)
+            m_bestText->SetText(L"%.02f", (double)m_time);
+        if (!(g_menu && g_menu->m_unk1038 != 0)) {
+            const ChapterLevel* level = g_chapter->Level(-1, 0xb);
+            if (level && m_timeText)
+                m_timeText->SetText(L"%.02f", (double)level->par);
+        }
+        // TODO: the portal HUD's "fun" frame (0x0049e3d0, 0x00501da0).
+        g_replayHud->Render();
+    }
+    // TODO: 0x004fb240, 0x00502d70; 0x004d4740 (the instructions overlay)
+    // when not in a replay.
+}
+
+// 0x00461cd0
+void GMeatHUD::Update()
+{
+    if (m_timerStopped == 0)
+        m_time += (float)g_engine->TimeStep();   // 0x004f9950
+    if ((m_mode == MODE_INTRO_DRAWN || m_mode == MODE_GAME) && g_intro1Clip) {
+        if (!g_intro1Clip->IsPlaying() && m_mode != MODE_GAME) {
+            FreeIntroLibraries();   // 0x00460ce0
+            m_mode = MODE_GAME;
+        }
+    }
+    // TODO: 0x004d4b70 (the instructions).
+}
+
+// The chapter and number in a level's file name ("1-4", "3-12x", "i-2";
+// 'i' is chapter 9, 'b' chapter 7), the part of 0x004c1560 used here.
+static void ParseLevelFile(const char* file, int* chapter, int* number)
+{
+    char buf[32];
+    strncpy_s(buf, file, _TRUNCATE);
+    const char* second = buf;
+    for (char* c = buf; *c; ++c) {
+        if (*c == '-') {
+            *c = 0;
+            second = c + 1;
+        } else if (*c == 'x' || *c == '.') {
+            *c = 0;
+        }
+    }
+    if (buf[0] == 'i')
+        *chapter = 9;
+    else if (buf[0] == 'b')
+        *chapter = 7;
+    else
+        *chapter = atoi(buf);
+    *number = atoi(second);
+}
+
+// 0x00461bb0. TODO: Super Meat World (chapter 9, 0x0049edf0) and the
+// race mode's levels.
+void GMeatHUD::ShowLevelName()
+{
+    m_mode = MODE_TIMER;
+    if (g_game->m_devMode != 0)
+        return;
+    if (g_chapter->m_side > 1) {
+        g_levelText->SetFrame(100);   // 0x00501d30: no name in a warp zone
+        return;
+    }
+    if (g_menu && g_menu->m_unk1038 != 0) {
+        g_levelName->SetText(LocalizedText_Get(0x32));
+    } else if (!(g_menu && g_menu->m_selectedItem && (g_menu->m_selectedItem->flags & LEVELITEM_BOSS))) {
+        const ChapterLevel* level = g_chapter->Level(-1, 0xb);
+        if (level) {
+            int chapter = 0, number = 0;
+            ParseLevelFile(level->file, &chapter, &number);
+            bool dark = strstr(level->file, "x") != nullptr;
+            if (chapter == 9)
+                g_levelName->SetTextA(dark ? "I-%ix: %s" : "I-%i: %s", number, level->name);
+            else
+                g_levelName->SetTextA(dark ? "%i-%ix: %s" : "%i-%i: %s", chapter, number, level->name);
+        }
+    }
+    g_levelText->Restart();   // 0x00503900
+}
+
+// 0x00461b40
+void GMeatHUD::ShowLevelComplete()
+{
+    m_mode = MODE_LEVEL_DONE;
+    if (g_replayHudDemo)
+        g_replayHudDemo->Restart();
+    if (g_portalHud)
+        g_portalHud->Restart();
+    if (g_replayHudXbox)
+        g_replayHudXbox->Restart();
+    if (g_replayViewer)
+        g_replayViewer->Restart();
+    g_levelComplete->Restart();
+    g_bandageGet->Restart();
+    g_gradeA->Restart();
+}
+
+// 0x00461c20. TODO: the demo's HUD (0x004539c0) and Super Meat World's
+// portal HUD (chapter 9).
+void GMeatHUD::ShowReplayHud()
+{
+    m_mode = MODE_REPLAY;
+    g_replayHud = g_replayHudXbox;
+    if (g_menu && g_menu->m_unk1038 == 1)
+        g_replayHud = g_replayViewer;
+    if (g_replayHud)
+        g_replayHud->Restart();
+}
+
+// 0x004614a0
+void GMeatHUD::AfterUnlocks(void (*then)(void*, int, int))
+{
+    then(nullptr, 1, 0);
 }
 
 // 0x00460ce0

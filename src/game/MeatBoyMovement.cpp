@@ -5,6 +5,7 @@
 // The level's y axis points up: gravity (props value 7) is negative, a
 // floor is hit moving down (side 2) and a ceiling moving up (side 1).
 #include "MeatBoyCharactor.h"
+#include "MeatHUD.h"
 #include "SMBGameCamera.h"
 #include "SMBPalette.h"
 #include "SuperMeatBoy.h"
@@ -92,6 +93,23 @@ void MeatBoyCharactor::BindKeys()
     g_keyboard->SetCallback(g_keySpecial, SpecialKeyCallback, this);
     g_keyboard->SetCallback(g_keyLeft, LeftKeyCallback, this);
     g_keyboard->SetCallback(g_keyRight, RightKeyCallback, this);
+}
+
+// 0x004e1be0
+void MeatBoyCharactor::UnbindKeys()
+{
+    if (!g_keyboard)
+        return;
+    g_keyboard->SetCallback(g_keyJump, nullptr, nullptr);
+    g_keyboard->SetCallback(g_keySpecial, nullptr, nullptr);
+    g_keyboard->SetCallback(g_keyLeft, nullptr, nullptr);
+    g_keyboard->SetCallback(g_keyRight, nullptr, nullptr);
+}
+
+// 0x004e17c0
+void MeatBoyCharactor::ShowLevelEnd()
+{
+    SetAnim(ANIM_LEVELEND);
 }
 
 // 0x004e2d50
@@ -245,19 +263,21 @@ FlashLibraryInstance* MeatBoyCharactor::CurrentClip() const
     return variants[index];
 }
 
-// 0x004e0ec0. TODO: 0x00461560 and 0x004609f0(1) (the HUD).
+// 0x004e0ec0
 void MeatBoyCharactor::Appear()
 {
     SetAnim(ANIM_APPEAR);
     if (FlashLibraryInstance* clip = CurrentClip())
         clip->Restart();
+    g_hud->ResetTime();    // 0x00461560
+    g_hud->StopTimer(1);   // 0x004609f0
 }
 
 // 0x004e2420. TODO: the second player's start (CHARF_SECOND_PLAYER);
 // the replay recorder's record of the death (0x0046a000); the level reset
 // after a death (0x00462830, 0x0050da60, 0x00493270, 0x004d69b0,
-// 0x004f1a70); the light (0x004693f0); the HUD (0x00461560, 0x004609f0);
-// the death achievements (0x004cbc70 at 20, 0x00477060).
+// 0x004f1a70); the light (0x004693f0); the death achievements
+// (0x004cbc70 at 20, 0x00477060).
 void MeatBoyCharactor::Reset()
 {
     TileLevel* level = g_game ? g_game->m_level : nullptr;
@@ -271,12 +291,15 @@ void MeatBoyCharactor::Reset()
     float half[2] = { m_props.values[10], m_props.values[10] };
     m_hazardBox.SetBox(m_position, 0.0f, half);
     m_contacts = TileContacts();
+    g_hud->ResetTime();   // 0x00461560
     m_flags &= ~CHARF_NO_BLOOD;
     if (!m_isClone && (m_flags & CHARF_DEAD)) {
-        // Back from a death: the appear clip.
+        // Back from a death: the appear clip, the timer from 0.
         SetAnim(ANIM_APPEAR);
         if (FlashLibraryInstance* clip = CurrentClip())
             clip->Restart();
+        g_hud->ResetTime();
+        g_hud->StopTimer(1);
         ++m_deaths;
     }
     m_flags = (m_flags & ~(CHARF_RIGHT | CHARF_LEFT | CHARF_JUMP_HELD)) | CHARF_JUMP_FRESH;
@@ -309,7 +332,8 @@ void MeatBoyCharactor::Update()
     } else if (m_anim == ANIM_APPEAR) {
         FlashLibraryInstance* clip = CurrentClip();
         if (!clip || !clip->IsPlaying()) {
-            // TODO: 0x004609f0(0) and the recorder (0x004bb640).
+            g_hud->StopTimer(0);   // 0x004609f0: the timer starts
+            // TODO: the recorder (0x004bb640).
             SetAnim(ANIM_IDLE);
         }
     } else if (!Move()) {

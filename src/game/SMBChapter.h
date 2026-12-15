@@ -67,13 +67,20 @@ public:
     // save data's current chapter follow it.
     void Load(int chapter);
 
-    // 0x00470970: level `index` of world `side` (0 light, 1 dark, 2..9
-    // warp zone side - 2; 0xb the current side). NULL past the end.
+    // 0x00470970: level `index` (-1 the one being played) of world `side`
+    // (0 light, 1 dark, 2..9 warp zone side - 2; 0xb the current side).
+    // NULL past the end.
     const ChapterLevel* Level(int index, int side, int raw = 0) const;
     // 0x0046fba0
     const WarpZone* Warp(int index) const;
     // 0x00470c90: the light and dark levels together.
     int NumLevels() const { return m_total; }
+
+    // 0x00470bb0: the levels of the current side (a warp zone's three).
+    int NumLevelsOnSide() const;
+    // 0x00470ee0: whether the level after the current one can be played
+    // (a dark world level needs its light one's A+).
+    bool HasNextLevel() const;
 
     // 0x00476f50: the world the menu shows (0 light, 1 dark).
     void SetSide(int side);

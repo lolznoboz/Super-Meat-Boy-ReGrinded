@@ -1,12 +1,15 @@
 // Loading and showing a level (SuperMeatBoy\Src\SuperMeatBoy.cpp and
 // SMBChapter.cpp).
 #include "SuperMeatBoy.h"
+#include "CutSceneManager.h"
 #include "MeatBoyCharactor.h"
+#include "MeatHUD.h"
 #include "SMBChapter.h"
 #include "SMBGameCamera.h"
 #include "SMBMenu.h"
 #include "SMBPalette.h"
 #include "SMBChapterData.h"
+#include "engine/Animation.h"
 #include "engine/Camera.h"
 #include "engine/Engine.h"
 #include "engine/Keyboard.h"
@@ -88,7 +91,11 @@ void GSuperMeatBoy::SetCharacter(int character)
 
 // DAT_0070a1c0: steps of the level played.
 static int g_levelFrames = 0;
-extern uint32_t g_levelPickups;   // DAT_006f6ac0 (SMBPaletteObstacles.cpp)
+// DAT_006f66fc: 1 from a level's start until its time is recorded.
+static int g_recordPending = 1;
+// DAT_0070a1e0: 1 while the game moves on to the next level (or the replay
+// cannot start).
+static int g_levelLeaving = 0;
 
 // 0x00467db0
 void GSuperMeatBoy::LoadPlayer(int keepPosition)
@@ -127,10 +134,7 @@ void GSuperMeatBoy::UpdateLevel()
     }
     if (m_player)
         m_player->Update();   // vtable +0x1c
-    // TODO: the HUD keeps this timer (0x00461cd0), stopped while the
-    // character appears or after the level ends.
-    if (m_state == GAMESTATE_GAME && m_player && m_player->Anim() != ANIM_APPEAR)
-        m_levelTime += g_engine ? (float)g_engine->TimeStep() : 0.0f;   // 0x004f9950
+    g_hud->Update();   // 0x00461cd0
     ++g_levelFrames;
 }
 
@@ -149,51 +153,201 @@ void GSuperMeatBoy::UnloadLevel()
     m_characterChanged = 1;
 }
 
-// 0x00469ee0 (with 0x004cd040): any key after the level: back to the
-// chapter map.
-static void OnLevelDoneKey(KeyState* key, void*)
+// The keys the level's end binds (0x00466250, 0x00469600, 0x0046a770).
+static const int kLevelEndKeys[] = { 0x76, 0x6c, 0x6f, 0x43, 0x1b, 10, 0x71, 0x83, 0x23 };
+
+static void UnbindLevelEndKeys()
 {
-    if (key && key->state != KEYSTATE_PRESSED)
+    if (!g_keyboard)
         return;
-    if (g_game->m_levelStarting != 0)
-        return;
-    if (g_keyboard) {
-        static const int kKeys[8] = { 0x76, 0x6c, 0x6f, 0x43, 0x1b, 10, 0x71, 0x23 };
-        for (int k : kKeys)
-            g_keyboard->SetCallback(k, nullptr, nullptr);
-    }
-    g_game->ReturnToChapterMap();
+    for (int k : kLevelEndKeys)
+        g_keyboard->SetCallback(k, nullptr, nullptr);
 }
 
-// 0x00466250. TODO: the warp zone's end (`warp` 1: 0x00465260 /
-// 0x0046b200, 0x0046fc70(0, 1)); the race mode (DAT_0070aca8); the
-// options it binds (space / enter watch the replay, 0x0046b1e0 ->
-// 0x00469600; S quits, 0x00469ee0), the pads; the HUD's "level complete"
-// (0x00461b40, state 7) with the time and the best time, 0x00462760,
-// 0x004e17c0, the recorder's death count (0x004a0d30); the level's
-// leaderboard upload (0x00465260 / 0x0046b200). Here every key goes back
-// to the chapter map.
+// 0x00469ee0: back to the chapter map. TODO: the pads.
+static void OnLevelQuitKey(KeyState* key, void*)
+{
+    if (key && (key->state != KEYSTATE_PRESSED || g_game->m_devMode != 0))
+        return;
+    if (g_game->m_state == GAMESTATE_CHAPTERMAP || g_game->m_levelStarting != 0)
+        return;
+    UnbindLevelEndKeys();
+    g_game->ReturnToChapterMap();   // 0x004cd040
+}
+
+// 0x0046b1e0
+static void OnWatchReplayKey(KeyState* key, void*)
+{
+    if (key->state == KEYSTATE_PRESSED)
+        g_game->StartReplay(0);   // 0x00469600
+}
+
+// 0x0046a770 (as a key)
+static void OnNextLevelKey(KeyState* key, void*)
+{
+    if (key->state == KEYSTATE_PRESSED)
+        g_game->NextLevel();
+}
+
+// 0x00466250. TODO: the warp zone's end (`warp` 1: the leaderboard,
+// 0x00465260 / 0x0046b200, and 0x0046fc70(0, 1)); the race mode
+// (DAT_0070aca8); the pads; the last layer's +0x388 = 2.0; 0x004d4720
+// (0x00463c40: +0x3b0 = 0 and the game layers shown); 0x00462760 (the
+// camera's +0xcd8 = 3); the recorder's death count (0x004a0d30); the
+// level's leaderboard upload (0x00465260 / 0x0046b200).
 void GSuperMeatBoy::LevelComplete(int warp)
 {
-    if (m_devMode == 1)
+    if (m_devMode == 1 || g_levelLeaving == 1)
         return;
-    // +0x376 = 1, the HUD's +0x388 = 2.0, +0x374 = 1
+    // +0x376 = 1, +0x374 = 1
     m_state = 8;
-    // TODO: 0x004d4720, 0x00463c40, 0x004609f0(1)
+    g_hud->StopTimer(1);   // 0x004609f0
+    if (warp == 0 && m_player) {
+        m_player->UnbindKeys();   // 0x004e1be0
+        // The replay recorder (+0x9dc of the player, its +0x17c) is always
+        // on outside the race mode.
+        if (g_keyboard) {
+            for (int k : { 0x76, 0x6c, 0x6f, 0x43, 0x1b })
+                g_keyboard->SetCallback(k, OnWatchReplayKey, nullptr);
+            g_keyboard->SetCallback(10, OnNextLevelKey, nullptr);
+            g_keyboard->SetCallback(0x71, OnLevelQuitKey, nullptr);
+        }
+    }
     if (warp == 1)
         return;
-    LevelResult result;   // DAT_006f6abc
-    result.time = m_levelTime;
-    result.flags = (g_levelPickups & 1) ? LEVEL_BANDAGE : 0;
-    result.character = m_character;
-    g_chapterData->RecordLevel(&result);   // 0x0047b340
-    if (g_keyboard) {
-        static const int kKeys[8] = { 0x76, 0x6c, 0x6f, 0x43, 0x1b, 10, 0x71, 0x23 };
-        for (int k : kKeys)
-            g_keyboard->SetCallback(k, OnLevelDoneKey, nullptr);
+    g_hud->ShowLevelComplete();   // 0x00461b40
+    if (m_player)
+        m_player->ShowLevelEnd();   // 0x004e17c0
+    if (g_recordPending == 1) {
+        g_recordPending = 0;
+        LevelResult result;   // DAT_006f6abc
+        result.time = g_hud->m_time;
+        result.flags = (g_levelPickups & 1) ? LEVEL_BANDAGE : 0;
+        result.character = m_character;
+        g_chapterData->RecordLevel(&result);   // 0x0047b340
     }
 }
 
+// 0x00466670: Dr. Fetus's clip has ended: the replay (or, in a warp zone,
+// the next level). TODO: the level editor's test play (+0x370:
+// 0x004acd30).
+void GSuperMeatBoy::PickupDone()
+{
+    if (m_devMode != 0)
+        return;
+    if (m_chapter.m_side >= 2)
+        NextLevel();
+    else
+        StartReplay(0);
+}
+
+// 0x00469600: the replay of every attempt. TODO: the replay itself: the
+// level reset (0x00493270, 0x0046bea0, 0x0050da60, 0x00462830,
+// 0x004d69b0), the player's camera (vtable +0x30), the ghosts
+// (0x004e2e00) and game state 0 while they run; the pads; shift saves the
+// replay (0x0046a250 / 0x0046a2c0), left / right (0x004665a0 / 0x00467040)
+// and W the leaderboard (0x00468c10); rich presence (0x00456f40);
+// Super Meat World's own keys.
+void GSuperMeatBoy::StartReplay(int force)
+{
+    if (force == 0 && (m_devMode == 1 || g_levelLeaving == 1))
+        return;
+    g_levelLeaving = 0;
+    UnbindLevelEndKeys();
+    g_hud->ShowReplayHud();   // 0x00461c20
+    if (g_keyboard) {
+        g_keyboard->SetCallback(0x76, OnNextLevelKey, nullptr);
+        g_keyboard->SetCallback(0x6c, OnNextLevelKey, nullptr);
+        g_keyboard->SetCallback(0x23, OnLevelQuitKey, nullptr);
+    }
+}
+
+// 0x00468d50: the next level is uncovered. TODO: chapter 1's first three
+// levels show the controls (0x004d4a20 / 0x004d4af0, key 0x1b ->
+// 0x00469e40).
+static void OnNextLevelShown(void*, int, int)
+{
+    if (g_game->m_player)
+        g_game->m_player->BindKeys();   // 0x004e28e0
+    // DAT_0070a1dc = 1
+}
+
+// 0x00468e50
+static void UncoverNextLevel(void*, int, int)
+{
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    SMBPalette* palette = SMBPalette_Current();
+    const SMBPalette::Transition* t = palette ? palette->CurrentTransition() : nullptr;   // 0x0048b9c0
+    desc.clip = t ? t->out : nullptr;
+    desc.onFinished = OnNextLevelShown;
+    desc.showLayers = 1;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);   // 0x00463f40
+    g_game->m_state = GAMESTATE_GAME;
+    g_hud->ShowLevelName();   // 0x00461bb0
+    // DAT_0070a1dc = 0
+}
+
+// 0x004667e0: the screen is covered: the next level. TODO: in a warp zone
+// (side 2, 4 ...) its death count (0x00477060) and no uncovering clip.
+static void OnNextLevelCovered(void*, int, int)
+{
+    g_levelLeaving = 0;
+    if (!g_game->LoadNextLevel())   // 0x00474c90
+        return;
+    int side = g_chapter->m_side;
+    if (side < 2 || side == 3) {
+        g_hud->AfterUnlocks(UncoverNextLevel);   // 0x004614a0
+        return;
+    }
+    g_game->m_state = GAMESTATE_GAME;
+    g_hud->ShowLevelName();
+    if (g_game->m_player)
+        g_game->m_player->BindKeys();
+}
+
+// 0x0046a770 (outside the race mode). TODO: the pads; Super Meat World's
+// levels (chapter 9, 0x004a0000 / 0x004a1140); the demo's end
+// (0x004539c0 / 0x004c65f0); the short at chapter +0x18.
+void GSuperMeatBoy::NextLevel()
+{
+    UnbindLevelEndKeys();
+    if (g_keyboard)
+        g_keyboard->SetCallback(0x23, nullptr, nullptr);   // TODO: 0x0046a0d0 (the pause menu)
+    g_recordPending = 1;
+    if (!m_chapter.HasNextLevel() && m_chapter.m_side < 2) {
+        // The chapter's last level (or a dark one still locked).
+        g_levelLeaving = 0;
+        OnLevelQuitKey(nullptr, nullptr);   // 0x00469ee0
+        return;
+    }
+    if (g_chapterData->CurrentLevel() + 1 >= m_chapter.NumLevelsOnSide()) {
+        if (m_chapter.m_side < 2) {
+            OnLevelQuitKey(nullptr, nullptr);
+            g_levelLeaving = 0;
+            return;
+        }
+        // TODO: a warp zone's end: 0x0047b710 and 0x00476100.
+        g_levelLeaving = 0;
+        return;
+    }
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    SMBPalette* palette = SMBPalette_Current();
+    const SMBPalette::Transition* t = palette ? palette->StartTransition() : nullptr;   // 0x0048b760
+    desc.clip = t ? t->in : nullptr;
+    desc.onFinished = OnNextLevelCovered;
+    desc.showLayers = 1;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);   // 0x00463f40
+    g_hud->ShowTransition();   // 0x00460c00
+    g_levelLeaving = 1;
+}
 
 // 0x00469a30
 void GSuperMeatBoy::ShowGame()
@@ -217,8 +371,9 @@ void GSuperMeatBoy::ShowGame()
     if (m_player)
         m_player->BindKeys();   // 0x004e28e0 (TODO: race mode, DAT_0070aca8)
     // TODO: the game's keys and pad bindings
-    // (0x13, 0x61, 0x23; pad 7 -> 0x0046a0d0), 0x00461bb0, 0x00475d30 and
-    // 0x004fb240; the race mode's sounds (DAT_0070aca8).
+    // (0x13, 0x61, 0x23; pad 7 -> 0x0046a0d0), 0x00475d30 and 0x004fb240;
+    // the race mode's sounds (DAT_0070aca8).
+    g_hud->ShowLevelName();   // 0x00461bb0
     if (!m_bossLevel && m_level)
         m_level->m_renderMode = 1;   // cached buffers (this version uses 0, see the render setup)
     Log::Unindent(g_engineLog);
@@ -227,15 +382,15 @@ void GSuperMeatBoy::ShowGame()
 
 // 0x00474c90 (the chapter's own levels; the race mode, the online
 // chapter and the warp zones are TODO).
-void GSuperMeatBoy::LoadNextLevel()
+bool GSuperMeatBoy::LoadNextLevel()
 {
     if (g_levelIndex == 99)
-        return;   // the boss (TODO)
+        return false;   // the boss (TODO)
     const ChapterLevel* level = m_chapter.Level(g_levelIndex, 0xb);
     if (!level) {
         // TODO: past the chapter's last level: 0x0047b710 / 0x00476100
         // for a warp zone, otherwise back to the menu (0x00469ee0).
-        return;
+        return false;
     }
     // TODO: rich presence (0x00456f50 / 0x00456f40), 0x0047b8d0.
     g_chapterData->SetCurrentLevel(g_levelIndex);   // 0x0047b8d0
@@ -244,6 +399,7 @@ void GSuperMeatBoy::LoadNextLevel()
     LoadSMBLevel(level->file);
     // TODO: 0x004a01e0
     ++g_levelIndex;
+    return true;
 }
 
 // 0x004aab80
@@ -272,7 +428,8 @@ void GSuperMeatBoy::LoadSMBLevel(const char* name)
 void GSuperMeatBoy::SetLevel(TileLevel* level)
 {
     if (m_level) {
-        // TODO: 0x004f3bf0 (the device callback) and 0x00502d80.
+        // TODO: 0x004f3bf0 (the device callback).
+        ClipEvents_Clear();   // 0x00502d80
         m_level->RemoveLayers();
         delete m_level;   // 0x0050abe0
     }
@@ -285,18 +442,26 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
         palette->BuildObstacles(level);   // 0x00489e10
         palette->PrepareLevel(level);     // 0x0048e000(1)
     }
-    m_levelTime = 0.0f;
     g_levelPickups = 0;
     // TODO: 0x0050b460, 0x0050b450, 0x0046f080, 0x00489e10 (the entities
-    // from the objects, partly), outside dev mode 0x00493270, the
-    // character (0x00467db0), 0x00461560; the light, boss, animal and last
-    // layers.
+    // from the objects, partly), outside dev mode 0x00493270; the light,
+    // boss, animal and last layers.
+    if (m_characterChanged == 1)
+        LoadPlayer(0);   // 0x00467db0
+    g_hud->ResetTime();   // 0x00461560
+    RenderLayer_Remove(g_hud);   // 0x004f4550
     level->InsertLayers(m_gameLayer);   // 0x0050b3c0
+    // The HUD goes on top. TODO: after the pause layer (DAT_0070999c) when
+    // it is up.
+    RenderLayer_Add(g_hud);   // 0x004f3f50
     // TODO: Meat Boy's object (+0x2c) goes in front of layer 0's first
     // object (0x004f4370); the light and animal layers after layer 1.
-    // TODO: 0x0046cd90, the HUD's level (+0x21c), 0x00462830, the camera's
-    // vtable slots 0x30 / 0x34 (put it on Meat Boy), 0x004d69b0,
+    // TODO: 0x0046cd90, the HUD's level (+0x21c), 0x00462830, 0x004d69b0,
     // 0x004f1a70, 0x0046bea0.
+    if (m_player) {
+        m_player->Reset();    // vtable +0x30
+        m_player->Appear();   // vtable +0x34: the timer waits for it
+    }
     LevelCamera().Snap();
     // The game and animal layers take layer 0's colour.
     RenderLayer* layer0 = level->Layer(0);
@@ -304,8 +469,8 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
         m_gameLayer->m_color[i] = layer0->m_color[i];
     m_gameLayer->m_shaderParam = layer0->m_shaderParam;
     // TODO: the animal layer (DAT_0070a1f8) too; the device callback
-    // (0x004f3570); outside the online chapter 0x004e2d70 and 0x004e2870;
-    // DAT_006f66fc = 1.
+    // (0x004f3570); outside the online chapter 0x004e2d70 and 0x004e2870.
+    g_recordPending = 1;
 }
 
 } // namespace SMB_1

@@ -84,6 +84,7 @@ public:
     LevelRecord* Record(int index, int side);
     // 0x0047b8d0
     void SetCurrentLevel(int index) { m_currentLevel = index; }
+    int CurrentLevel() const { return m_currentLevel; }
     // 0x00479440: the bandages chapter `chapter` has (0 = current).
     int MaxBandages(int chapter) const;
     // 0x00479480: the bandages found in the current chapter.

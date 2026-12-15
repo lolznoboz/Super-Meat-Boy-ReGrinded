@@ -1,6 +1,7 @@
 // Src\Engine.cpp: engine start-up, main loop and shutdown.
 #include "Engine.h"
 #include "Input.h"
+#include "Animation.h"
 #include "Audio.h"
 #include "FontEmitter.h"
 #include "RenderLayer.h"
@@ -500,7 +501,8 @@ void Engine::Update()
     if (!m_ticked)
         return;
     Input_Update();   // 0x00507000
-    // TODO: pad reconnects (0x005069f0), 0x004fca80, 0x005040f0, sound
+    SMB_1::ClipEvents_Run();   // 0x005040f0
+    // TODO: pad reconnects (0x005069f0), 0x004fca80, sound
     // (0x0051b510), 0x00454d70, then the game's update (vtable slot 1)
     // and the UI (0x00505420).
     if (m_game)
@@ -643,7 +645,7 @@ void Engine::CreateAudio()
 void Engine::InitSteam() {}
 
 // 0x00452f00: rand() scaled into [lo, hi].
-static int RandomInt(int lo, int hi)
+int RandomInt(int lo, int hi)
 {
     return (int)((float)rand() * 3.0517578e-05f * (float)((hi - lo) + 1) + (float)lo);
 }

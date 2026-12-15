@@ -466,10 +466,15 @@ void GSuperMeatBoy::Update()
     case 9:
         if (g_menu)
             g_menu->Update();
-        // TODO: 0x00461cd0
+        g_hud->Update();   // 0x00461cd0
         break;
     case GAMESTATE_GAME:
         UpdateLevel();
+        break;
+    case 8:   // the level's end
+        if (g_menu)
+            g_menu->Update();   // 0x004cdd00
+        g_hud->Update();        // 0x00461cd0
         break;
     default:
         // TODO: the editor (1) and the other states.

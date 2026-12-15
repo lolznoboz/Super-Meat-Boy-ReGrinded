@@ -92,6 +92,18 @@ public:
     // +0xdb8: Bandage Girl was reached.
     bool LevelEnded() const { return m_levelEnded != 0; }
 
+    // A level-to-level transition: the clip that covers the screen and
+    // the one that uncovers it ("trans<n>-1" / "trans<n>-2").
+    struct Transition
+    {
+        FlashLibraryInstance* in = nullptr;
+        FlashLibraryInstance* out = nullptr;
+    };
+    // 0x0048b760: picks one of the transitions at random.
+    const Transition* StartTransition();
+    // 0x0048b9c0: the transition picked (one at random if none was).
+    const Transition* CurrentTransition();
+
 private:
     // 0x00488410: the vertex streams, tile sheet, backgrounds, parallax
     // strips and set pieces (again after a device reset in the original).
@@ -123,7 +135,15 @@ private:
     FlashLibrary*  m_obstacleLibrary = nullptr;  // +0x68 "obstacles"
     FlashLibraryInstance* m_obstacle = nullptr;  // +0x6c
     FlashLibraryInstance* m_obstacle2 = nullptr; // +0x70
+    FlashLibrary*  m_pickupLibrary = nullptr;    // +0x74 "Pickup" animationpackage (then drfetuspickup2.am)
+    std::vector<FlashLibraryInstance*> m_pickups;   // +0x90 Dr. Fetus taking Bandage Girl, one per "numpickups"
+    std::vector<FlashLibraryInstance*> m_pickups2;  // +0xc4 the same in chapter 7 (drfetuspickup2.am)
+    FlashLibrary*  m_pickupLibrary2 = nullptr;   // the original reuses +0x74 and never frees the first
+    FlashLibraryInstance* m_pickup = nullptr;    // +0xe0 the one playing
     FlashLibraryInstance* m_glitch = nullptr;    // +0xe4 "glitch" (levelends.am)
+    FlashLibrary*  m_transLibrary = nullptr;     // +0xe8 "transition" animationpackage
+    std::vector<Transition> m_transitions;       // +0xec (count +0x104, data +0x114)
+    const Transition* m_transition = nullptr;    // +0x120
     PropertiesFile* m_file = nullptr;            // +0xda4
     std::string    m_folder;                     // +0xdbc "<pc>/LevelPalettes/"
     VertexStream*  m_halfTile = nullptr;         // +0xdd4 top half
@@ -132,7 +152,7 @@ private:
     VertexStream*  m_smallTriangle = nullptr;    // +0xde0
     FlashLibrary*  m_levelEndLibrary = nullptr;  // +0x2e4c levelends.am
     FlashLibraryInstance* m_levelEnd1 = nullptr; // +0x2e50 Bandage Girl
-    FlashLibraryInstance* m_levelEnd2 = nullptr; // +0x2e54 (with character 7)
+    FlashLibraryInstance* m_levelEnd2 = nullptr; // +0x2e54 (in chapter 7)
     int            m_levelEndClip = -1;          // +0x2e94 "levelend1" in the obstacles (DAT_0070a3b4 points here)
     int            m_bandaidClip = -1;           // +0x2eec "bandaid"
     int            m_bandaidPickupClip = -1;     // +0x2ef0 "bandaidpickup"
@@ -150,6 +170,9 @@ private:
     int            m_levelEnded = 0;             // +0xdb8
     std::vector<ObstacleType> m_obstacleTypes;   // +0xde4, count +0x1d84 (at most 100)
 };
+
+// DAT_006f6ac0: what the level's pickups gave (1 the bandage).
+extern uint32_t g_levelPickups;
 
 // Tile shapes (bits 2-3 of a tile's second word).
 enum TileShape

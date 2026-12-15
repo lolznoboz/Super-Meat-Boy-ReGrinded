@@ -296,4 +296,25 @@ private:
     int                 m_dot1Symbol = -1;       // +0x88 marker clip "dot1"
 };
 
+// Clip events (Src\Animation.cpp, the list at DAT_0070c074): a callback
+// run once a clip has stopped playing, or once `*timer` reaches `time`.
+// 0x14 bytes each.
+typedef void (*ClipEventCallback)(FlashLibraryInstance* clip, void* arg);
+struct ClipEvent
+{
+    ClipEventCallback     callback = nullptr;   // +0x00
+    void*                 arg = nullptr;        // +0x04
+    FlashLibraryInstance* clip = nullptr;       // +0x08
+    float                 time = 0.0f;          // +0x0c
+    const float*          timer = nullptr;      // +0x10 NULL: wait for the clip
+};
+// 0x004fffa0
+void ClipEvents_Add(const ClipEvent& event);
+// 0x005040f0 (each engine step): runs and removes the events that are due.
+void ClipEvents_Run();
+// 0x00502d80: drops every event.
+void ClipEvents_Clear();
+// 0x00503040: drops the events waiting on `clip`.
+void ClipEvents_RemoveClip(const FlashLibraryInstance* clip);
+
 } // namespace SMB_1

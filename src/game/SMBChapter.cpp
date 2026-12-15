@@ -239,9 +239,15 @@ void SMBChapter::Load(int chapter)
 // 0x00470970
 const ChapterLevel* SMBChapter::Level(int index, int side, int raw) const
 {
-    // TODO: index -1 means the level being played (DAT_0070a348 - 1); the
-    // online chapter (9) takes its levels from DAT_0070a3fc unless `raw`.
+    // TODO: the online chapter (9) takes its levels from DAT_0070a3fc
+    // unless `raw`.
     (void)raw;
+    if (index == -1) {
+        // The level being played.
+        index = g_levelIndex - 1;
+        if (index == -1)
+            index = 0;
+    }
     if (side == 0xb)
         side = m_side;
     const std::vector<ChapterLevel>* levels = &m_levels;
@@ -264,6 +270,32 @@ const WarpZone* SMBChapter::Warp(int index) const
     if (index < 0 || index >= (int)m_warps.size())
         return nullptr;
     return &m_warps[index];
+}
+
+// 0x00470bb0
+int SMBChapter::NumLevelsOnSide() const
+{
+    if (m_side == 1)
+        return m_altCount;
+    if (m_side >= 2 && m_side <= 9) {
+        const WarpZone* warp = Warp(m_side - 2);   // 0x0046fba0
+        return warp ? (int)warp->levels.size() : 0;
+    }
+    return m_normCount;
+}
+
+// 0x00470ee0. TODO: the short at +0x18 set makes every level have a next
+// one.
+bool SMBChapter::HasNextLevel() const
+{
+    int next = g_chapterData->CurrentLevel() + 1;
+    if (NumLevelsOnSide() <= next)
+        return false;
+    if (m_side == 0)
+        return true;
+    const LevelRecord* light = g_chapterData->Record(next, 0);   // 0x00479040
+    const ChapterLevel* level = Level(next, 0);
+    return level && light->time <= level->par && level->par != light->time;
 }
 
 // 0x004703e0

@@ -53,8 +53,9 @@ public:
     void ShowGame();
     // 0x00474c90 (SMBChapter.cpp, through the chapter at +0x50): loads the
     // level g_levelIndex of the current chapter, then moves g_levelIndex on
-    // to the next one. Only a chapter's own levels are rebuilt.
-    void LoadNextLevel();
+    // to the next one; false if there is none. Only a chapter's own levels
+    // are rebuilt.
+    bool LoadNextLevel();
     // 0x004aab80: logs "Loading SMB Level: %s"; Levels/<name>.smbl with
     // its palette.
     void LoadSMBLevel(const char* name);
@@ -70,10 +71,17 @@ public:
     void SetCharacter(int character);
     // 0x00466600: drops the level and the player (entering the menus).
     void UnloadLevel();
-    // 0x00466250: Bandage Girl is reached (`warp` 1: a warp zone's end).
-    // Records the time and waits for a key to go back to the level
-    // select.
+    // 0x00466250: Bandage Girl is reached (`warp` 1: a warp zone's end):
+    // "level complete" on the HUD, the time recorded, and keys for the
+    // replay, the next level or the chapter map.
     void LevelComplete(int warp);
+    // 0x00466670: Dr. Fetus has taken Bandage Girl: on to the replay.
+    void PickupDone();
+    // 0x00469600: the replay of the level's attempts.
+    void StartReplay(int force);
+    // 0x0046a770: on to the next level behind the palette's transition, or
+    // back to the chapter map after the last one.
+    void NextLevel();
     // 0x004cd040 -> 0x004cd620 (through 0x00469ee0): covers the screen,
     // then shows the chapter map.
     void ReturnToChapterMap();
@@ -94,7 +102,6 @@ public:
     int m_characterChanged = 0;     // +0x368 1: the character must be loaded again
     int m_levelStarting = 0;        // +0x36c
     int m_devMode = 0;              // +0x370 "-devmode"
-    float m_levelTime = 0.0f;       // the HUD's timer (+0x384 of DAT_007098d8)
     char m_bossLevel = 0;           // +0x377 the level picked is the boss
 };
 

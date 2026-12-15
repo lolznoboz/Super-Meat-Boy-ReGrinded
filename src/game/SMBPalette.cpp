@@ -1,9 +1,11 @@
 // SuperMeatBoy\Src\SMBPalette.cpp (the parts that draw a level)
 #include "SMBPalette.h"
+#include "MeatHUD.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Camera.h"
 #include "engine/Engine.h"
+#include "engine/GameLocalizedText.h"
 #include "engine/Graphics.h"
 #include "engine/LevelBase.h"
 #include "engine/Log.h"
@@ -15,6 +17,7 @@
 #include "engine/VertexBuffer.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 namespace SMB_1 {
@@ -142,15 +145,65 @@ SMBPalette::SMBPalette(const char* name)
         m_obstacle2 = m_obstacleLibrary->CreateInstance(0);
         LoadObstacleTypes();
     }
-    // TODO: "transition" (trans.am: trans%i-1 / -2, warptext), "animals"
-    // (0x004d4f50) and "Pickup" (drfetuspickup); the device callbacks
-    // (0x004f3570 with 0x00488410).
+    block = nullptr;
+    m_file->FindBlock(&block, "transition");
+    if (block) {
+        m_transLibrary = new FlashLibrary((m_folder + Value(block, "animationpackage")).c_str());
+        if (FlashTextField* text = m_transLibrary->FindTextField("warptext1"))
+            text->SetText(LocalizedText_Get(0x7a));
+        if (FlashTextField* text = m_transLibrary->FindTextField("warptext2"))
+            text->SetText(LocalizedText_Get(0x7b));
+        // "trans1-1" / "trans1-2", "trans2-1" ... until neither is found;
+        // one missing half takes the other's clip.
+        char name[32];
+        for (int i = 1;; ++i) {
+            snprintf(name, sizeof(name), "trans%i-1", i);
+            FlashLibraryInstance* in = m_transLibrary->FindMovieClip(name);
+            snprintf(name, sizeof(name), "trans%i-2", i);
+            FlashLibraryInstance* out = m_transLibrary->FindMovieClip(name);
+            if (!in && !out)
+                break;
+            Transition t;
+            t.in = in ? in : out;
+            t.out = out ? out : in;
+            m_transitions.push_back(t);
+        }
+    }
+    // TODO: "animals" (0x004d4f50, /Animals/).
+    block = nullptr;
+    m_file->FindBlock(&block, "Pickup");
+    if (block) {
+        m_pickupLibrary = new FlashLibrary((m_folder + Value(block, "animationpackage")).c_str());
+        int count = 1;
+        if (const char* n = Value(block, "numpickups"))
+            if (*n)
+                count = atoi(n);
+        for (int i = 0; i < count; ++i)
+            m_pickups.push_back(m_pickupLibrary->CreateInstance(i));   // 0x00501760
+        m_pickupLibrary2 = new FlashLibrary((m_folder + "drfetuspickup2.am").c_str());
+        m_pickups2.push_back(m_pickupLibrary2->CreateInstance(0));
+    }
+    // TODO: the device callbacks (0x004f3570 with 0x00488410, 0x004f3610
+    // with 0x00489c40).
     Log::Unindent(g_engineLog);
 }
 
 // 0x00481010 (the parts rebuilt)
 SMBPalette::~SMBPalette()
 {
+    ClipEvents_Clear();   // 0x00502d80
+    for (FlashLibraryInstance* clip : m_pickups)
+        delete clip;
+    for (FlashLibraryInstance* clip : m_pickups2)
+        delete clip;
+    delete m_pickupLibrary2;
+    delete m_pickupLibrary;
+    for (Transition& t : m_transitions) {
+        if (t.out != t.in)
+            delete t.out;
+        delete t.in;
+    }
+    delete m_transLibrary;
     delete m_obstacle2;
     delete m_obstacle;
     delete m_obstacleLibrary;
@@ -427,11 +480,16 @@ void SMBPalette::DrawClip(TileLevelSetPiece* obj)
     float flip[2];
     ObjectFlip(obj->m_id, &flip[0], &flip[1]);
 
+    if ((obj->m_id & 0x2000) && index == m_levelEndClip && m_levelEnded == 1 && m_pickup) {
+        // Reached: Dr. Fetus taking her away.
+        m_pickup->Render();
+        return;
+    }
     if ((obj->m_id & 0x2000) && index == m_levelEndClip) {
-        // Bandage Girl, from levelends.am (levelend2 when playing
-        // character 7). TODO: the glitch and the warp zone level ends
-        // (+0x5a, +0xdb8; game +0x240 / +0x23c).
-        FlashLibraryInstance* end = m_levelEnd1;
+        // Bandage Girl, from levelends.am (levelend2 in chapter 7). TODO:
+        // the glitch (+0x5a) and the warp zone level ends (game +0x240 /
+        // +0x23c).
+        FlashLibraryInstance* end = g_chapter->m_chapter == 7 ? m_levelEnd2 : m_levelEnd1;   // 0x0048b5e0
         if (end) {
             end->m_position[0] = obj->m_position[0];
             end->m_position[1] = obj->m_position[1];
@@ -957,6 +1015,62 @@ SMBPalette* SMBPalette_Load(const char* name)
 SMBPalette* SMBPalette_Current()
 {
     return g_palette;
+}
+
+// ---------------------------------------------------------------------------
+// The level's end
+
+// 0x00466670: Dr. Fetus has taken Bandage Girl away.
+static void OnPickupDone(FlashLibraryInstance*, void*)
+{
+    g_game->PickupDone();
+}
+
+// 0x00482b10: Bandage Girl is reached (`girl` is her object; the original
+// takes its index, -1 for the last one hit). Dr. Fetus takes her away in
+// her place, at her position and facing.
+void SMBPalette::ReachGoal(TileLevelSetPiece* girl)
+{
+    float flip[2];
+    ObjectFlip(girl->m_id, &flip[0], &flip[1]);
+    std::vector<FlashLibraryInstance*>& pickups = g_chapter->m_chapter == 7 ? m_pickups2 : m_pickups;   // 0x0048b5e0
+    if (!pickups.empty()) {
+        m_pickup = pickups[RandomInt(0, (int)pickups.size() - 1)];
+        m_pickup->m_position[0] = girl->m_position[0];
+        m_pickup->m_position[1] = girl->m_position[1];
+        m_pickup->m_position[2] = girl->m_position[2];
+        m_pickup->m_unk30 = girl->m_position[3];
+        m_pickup->m_scale[0] = girl->m_scale[0] * flip[0];
+        m_pickup->m_scale[1] = girl->m_scale[1] * flip[1];
+        m_pickup->m_skew[0] = girl->m_rotation;
+        m_pickup->m_skew[1] = girl->m_rotation;
+        m_pickup->Restart();   // 0x00503900
+        ClipEvent event;
+        event.callback = OnPickupDone;
+        event.clip = m_pickup;
+        ClipEvents_Add(event);   // 0x004fffa0
+    }
+    m_levelEnded = 1;
+    if (g_game->m_devMode == 1)
+        g_hud->StopTimer(1);   // 0x004609f0
+    g_game->LevelComplete(0);   // 0x00466250
+}
+
+// 0x0048b760
+const SMBPalette::Transition* SMBPalette::StartTransition()
+{
+    if (m_transitions.empty())
+        return nullptr;
+    m_transition = &m_transitions[RandomInt(0, (int)m_transitions.size() - 1)];
+    return m_transition;
+}
+
+// 0x0048b9c0
+const SMBPalette::Transition* SMBPalette::CurrentTransition()
+{
+    if (!m_transition && !m_transitions.empty())
+        m_transition = &m_transitions[RandomInt(0, (int)m_transitions.size() - 1)];
+    return m_transition;
 }
 
 } // namespace SMB_1

@@ -211,14 +211,4 @@ bool SMBPalette::CheckHazards(SceneObject2D* mover, const Bounds2D& box)
     return false;
 }
 
-// 0x00482b10. TODO: Bandage Girl's kiss clip (one of +0xa0, or +0xd4
-// for character 7, played by the instance at +0xe0 where she stands, with
-// 0x00466670 when it ends).
-void SMBPalette::ReachGoal(TileLevelSetPiece* girl)
-{
-    (void)girl;
-    m_levelEnded = 1;
-    g_game->LevelComplete(0);   // 0x00466250(0)
-}
-
 } // namespace SMB_1

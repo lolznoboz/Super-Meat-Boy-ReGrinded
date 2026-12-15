@@ -928,4 +928,51 @@ int FlashLibrary::FindMarkerSymbol(const char* name)
     return result;
 }
 
+// ---------------------------------------------------------------------------
+// Clip events. The original guards the list with a lock (DAT_0070c080).
+
+static std::vector<ClipEvent> g_clipEvents;   // DAT_0070c074, count DAT_0070c064
+
+// 0x004fffa0
+void ClipEvents_Add(const ClipEvent& event)
+{
+    g_clipEvents.push_back(event);
+}
+
+// 0x005040f0
+void ClipEvents_Run()
+{
+    for (size_t i = 0; i < g_clipEvents.size();) {
+        ClipEvent event = g_clipEvents[i];
+        bool due;
+        if (event.timer && *event.timer >= event.time)
+            due = true;
+        else
+            due = event.clip && !event.clip->IsPlaying();   // 0x005028e0
+        if (!due) {
+            ++i;
+            continue;
+        }
+        g_clipEvents.erase(g_clipEvents.begin() + i);   // 0x00502ea0
+        event.callback(event.clip, event.arg);
+    }
+}
+
+// 0x00502d80
+void ClipEvents_Clear()
+{
+    g_clipEvents.clear();
+}
+
+// 0x00503040
+void ClipEvents_RemoveClip(const FlashLibraryInstance* clip)
+{
+    for (size_t i = 0; i < g_clipEvents.size();) {
+        if (g_clipEvents[i].clip == clip)
+            g_clipEvents.erase(g_clipEvents.begin() + i);
+        else
+            ++i;
+    }
+}
+
 } // namespace SMB_1
