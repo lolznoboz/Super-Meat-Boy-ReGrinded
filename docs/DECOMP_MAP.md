@@ -256,6 +256,21 @@ game and shows the intro player (state 3).
 | `0x004cb0d0` / `0x004cb220` / `0x004ccd40` / `0x004c1130` | world map texts / pads / button icons | `SMBMenu.cpp` |
 | `0x004c88d0` / `0x004c6b30` / `0x004c19a0` / `0x004cd0c0` / `0x004c93c0` / `0x004c9480` / `0x004c9590` | world map keys, next chapter, chapter slide | `SMBMenu.cpp` |
 | `0x004cd880` / `0x004c9a90` / `0x004c69b0` | back from the world map to the title | `SMBMenu.cpp` |
+| `0x0046f400` / `0x004710c0` / `0x00470970` / `0x0046fba0` / `0x00476f50` | SMBChapter ctor / load a .chapter file / level / warp zone / side | `src/game/SMBChapter.cpp` |
+| `0x00475a70` / `0x00475ba0` / `0x00470730` / `0x00470760` | chapter intro play / second clip / stop / unload | `SMBChapter.cpp` |
+| `0x00475ca0` / `0x00476c70` / `0x004704d0` / `0x00477180` | chapter menu loops play / volumes / world swap / stop | `SMBChapter.cpp` |
+| `0x004c11c0` / `0x004cd800` / `0x004cce80` / `0x004c8eb0` / `0x004c8c60` / `0x004c8c10` | chapter picked, screen covered, chapter intro and its callbacks | `src/game/SMBMenuLevelSelect.cpp` |
+| `0x004c2be0` / `0x004cd900` / `0x004c1090` | level menu load (pads, links) / unload | `SMBMenuLevelSelect.cpp` |
+| `0x004695b0` / `0x00466cf0` / `0x004cb520` / `0x004c1c80` | show / hide the chapter map (game state 9) | `SuperMeatBoy.cpp`, `SMBMenuLevelSelect.cpp` |
+| `0x004c8630` / `0x004cace0` / `0x004c62a0` / `0x004c5e10` / `0x004c5f50` / `0x004c6160` | level menu keys, select a level, move | `SMBMenuLevelSelect.cpp` |
+| `0x004ca180` / `0x004c9c40` / `0x004c17e0` | level info panel / boss pad / level title | `SMBMenuLevelSelect.cpp` |
+| `0x004c2650` / `0x004ccdd0` / `0x004c8d80` / `0x004cd380` | light / dark switch, back to the world map | `SMBMenuLevelSelect.cpp` |
+| `0x004be2d0` / `0x004cdc60` / `0x004c8340` / `0x004c0990` | Tweening::Basic<FPUVector> | `SMBMenuLevelSelect.cpp` |
+| `0x00479040` / `0x00479440` / `0x00479860` / `0x00479790` / `0x00478ea0` | level record, bandage totals, boss unlocks | `SMBChapterData.cpp` |
+| `0x0047b250` / `0x0047af60` / `0x0047b340` / `0x0047b710` | save (thread) / write savegame.dat / record a level result / warp zone end | `SMBChapterData.cpp` |
+| `0x004fbd00` / `0x004fca30` / `0x004fca00` / `0x004fc910` / `0x004fac80` | play a cue / stop / volume / music volume / new instance | `src/engine/Audio.cpp` |
+| `0x00530ad0` / `0x0052fd50` / `0x0052fbe0` / `0x0052fb60` | XAudio2 voice start / buffer end callback / voice pool | `Audio.cpp` |
+| `0x00508380` / `0x00508090` / `0x00508210` | music stream rewind / refill thread / next buffer | `src/engine/WaveFile.cpp` |
 
 The export cuts functions short at a `free` it believes never returns
 (`0x0051b9e0` and the end of `0x004be680` are examples): check the
@@ -275,10 +290,14 @@ disassembly when a function seems to stop early.
    "press start" play, and the main menu works with the keyboard (moving,
    the version label, exit; start plays "titleout"). Start Game loads savegame.dat
    and opens the world map: left / right slide between unlocked chapters
-   and Esc goes back to the title. Next: the level select (0x004c11c0),
-   the other menu screens, the exit confirmation box, saving
-   savegame.dat, achievements and unlock popups, the pads, audio playback (music), and the
-   clip lookups of the editor, portal, pause and leaderboard screens.
+   and Esc goes back to the title. Select plays the chapter's intro and
+   opens its level select (moving, info panel, light / dark world, Esc
+   back). The title, world map and chapter menu music plays, and the save
+   writer is done (writing the loaded save back gives identical bytes).
+   Next: starting a level (0x004c1270, the character select 0x004c4a30),
+   the other menu screens, the exit confirmation box, achievements and
+   unlock popups, the pads, sound effects, and the clip lookups of the
+   editor, portal, pause and leaderboard screens.
 3. Level load (`LevelBase.cpp`, `SMBPalette.cpp`) and `MeatBoyCharactor.cpp`
    / `DefaultMeatBoy.cpp` physics.
 
