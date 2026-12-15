@@ -10,6 +10,7 @@
 #include "SMBChapterData.h"
 #include "SMBGameCamera.h"
 #include "SMBPalette.h"
+#include "ReplayRecorder.h"
 #include "engine/LevelBase.h"
 #include "engine/Audio.h"
 #include "engine/RenderLayer.h"
@@ -245,8 +246,9 @@ void GSuperMeatBoy::Init()
 
     g_cutSceneManager = new GSMBCutSceneManager(1);
 
-    // TODO: key callbacks (0x004f6a60 x3), 0x004babd0 (0x190 bytes,
-    // DAT_0070a230) and the character list (0x004e8e10, DAT_0070b298).
+    // TODO: key callbacks (0x004f6a60 x3) and the character list
+    // (0x004e8e10, DAT_0070b298).
+    g_replayRecorder = new ReplayRecorder;   // 0x004babd0
 
     // Every character, for both players.
     for (int type = 0; type < NUM_CHARACTER_SLOTS; ++type) {

@@ -515,3 +515,18 @@ FUN_00470bb0,SMBChapter::NumLevelsOnSide,src/game/SMBChapter.cpp,done
 FUN_00470ee0,SMBChapter::HasNextLevel,src/game/SMBChapter.cpp,partial
 FUN_004e1be0,MeatBoyCharactor::UnbindKeys,src/game/MeatBoyMovement.cpp,partial
 FUN_004e17c0,MeatBoyCharactor::ShowLevelEnd,src/game/MeatBoyMovement.cpp,done
+FUN_004babd0,ReplayRecorder::ReplayRecorder,src/game/ReplayRecorder.cpp,done
+FUN_004bb590,ReplayRecorder::Clear,src/game/ReplayRecorder.cpp,done
+FUN_004bb5e0,ReplayRecorder::SetRecording,src/game/ReplayRecorder.cpp,partial
+FUN_004baf60,ReplayRecorder::NextAttempt,src/game/ReplayRecorder.cpp,done
+FUN_004bb610,ReplayRecorder::ClearAttempt,src/game/ReplayRecorder.cpp,done
+FUN_004bb640,ReplayRecorder::BeginFrame,src/game/ReplayRecorder.cpp,done
+FUN_004bb550,ReplayRecorder::AddKeys,src/game/ReplayRecorder.h,done
+FUN_004bafb0,ReplayRecorder::Commit,src/game/ReplayRecorder.cpp,done
+FUN_004badd0,ReplayFrame copy,src/game/ReplayRecorder.cpp,done
+FUN_004bb210,ReplayRecorder::Next,src/game/ReplayRecorder.cpp,done
+FUN_004e1830,MeatBoyCharactor::PlayBack,src/game/MeatBoyMovement.cpp,partial
+FUN_004e2e00,MeatBoyCharactor::StartGhosts,src/game/MeatBoyMovement.cpp,partial
+FUN_004e2260,MeatBoyCharactor::Render,src/game/MeatBoyMovement.cpp,partial
+FUN_004e22f0,MeatBoyCharactor::RenderGhosts,src/game/MeatBoyMovement.cpp,partial
+FUN_004e2d70,SetLevel new recording,src/game/SMBGameLevel.cpp,partial

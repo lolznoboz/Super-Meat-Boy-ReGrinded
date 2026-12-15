@@ -4,6 +4,7 @@
 #include "CutSceneManager.h"
 #include "MeatBoyCharactor.h"
 #include "MeatHUD.h"
+#include "ReplayRecorder.h"
 #include "SMBChapter.h"
 #include "SMBGameCamera.h"
 #include "SMBMenu.h"
@@ -109,10 +110,12 @@ void GSuperMeatBoy::LoadPlayer(int keepPosition)
     // TODO: 0x00511180.
     if (keepPosition != 1) {
         // TODO: character 7 sets DAT_0070a1b4; 0x004f1a70; with a level:
-        // 0x004d69b0, 0x0050da60, 0x00493270 (with a palette), 0x0046bea0
-        // and the recorder (0x004bb590).
-        if (m_level)
+        // 0x004d69b0, 0x0050da60, 0x00493270 (with a palette), 0x0046bea0.
+        if (m_level) {
             m_player->Reset();   // vtable +0x30
+            if (g_replayRecorder)
+                g_replayRecorder->Clear();   // 0x004bb590
+        }
     }
     m_characterChanged = 0;
 }
@@ -202,10 +205,9 @@ void GSuperMeatBoy::LevelComplete(int warp)
     // +0x376 = 1, +0x374 = 1
     m_state = 8;
     g_hud->StopTimer(1);   // 0x004609f0
-    if (warp == 0 && m_player) {
+    if (warp == 0 && m_player && g_replayRecorder->Recording()) {
+        // Played (not the replay's winning ghost): the keys for the replay.
         m_player->UnbindKeys();   // 0x004e1be0
-        // The replay recorder (+0x9dc of the player, its +0x17c) is always
-        // on outside the race mode.
         if (g_keyboard) {
             for (int k : { 0x76, 0x6c, 0x6f, 0x43, 0x1b })
                 g_keyboard->SetCallback(k, OnWatchReplayKey, nullptr);
@@ -241,19 +243,25 @@ void GSuperMeatBoy::PickupDone()
         StartReplay(0);
 }
 
-// 0x00469600: the replay of every attempt. TODO: the replay itself: the
-// level reset (0x00493270, 0x0046bea0, 0x0050da60, 0x00462830,
-// 0x004d69b0), the player's camera (vtable +0x30), the ghosts
-// (0x004e2e00) and game state 0 while they run; the pads; shift saves the
-// replay (0x0046a250 / 0x0046a2c0), left / right (0x004665a0 / 0x00467040)
-// and W the leaderboard (0x00468c10); rich presence (0x00456f40);
-// Super Meat World's own keys.
+// 0x00469600: the replay of every attempt, played again each time the
+// winning ghost reaches Bandage Girl. TODO: the rest of the level reset
+// (0x0046bea0, 0x0050da60, 0x00462830, 0x004d69b0); the pads; shift
+// saves the replay (0x0046a250 / 0x0046a2c0), left / right (0x004665a0 /
+// 0x00467040) and W the leaderboard (0x00468c10); rich presence
+// (0x00456f40); Super Meat World's own keys.
 void GSuperMeatBoy::StartReplay(int force)
 {
     if (force == 0 && (m_devMode == 1 || g_levelLeaving == 1))
         return;
     g_levelLeaving = 0;
     UnbindLevelEndKeys();
+    if (m_player)
+        m_player->Reset();   // vtable +0x30: the last attempt is closed
+    if (SMBPalette* palette = SMBPalette_Current())
+        palette->ResetLevel();   // 0x00493270
+    m_state = GAMESTATE_GAME;
+    if (m_player)
+        m_player->StartGhosts();   // 0x004e2e00
     g_hud->ShowReplayHud();   // 0x00461c20
     if (g_keyboard) {
         g_keyboard->SetCallback(0x76, OnNextLevelKey, nullptr);
@@ -469,7 +477,12 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
         m_gameLayer->m_color[i] = layer0->m_color[i];
     m_gameLayer->m_shaderParam = layer0->m_shaderParam;
     // TODO: the animal layer (DAT_0070a1f8) too; the device callback
-    // (0x004f3570); outside the online chapter 0x004e2d70 and 0x004e2870.
+    // (0x004f3570); 0x004e2870; not in the online chapter.
+    // 0x004e2d70: a new recording.
+    g_replayRecorder->Clear();           // 0x004bb590
+    g_replayRecorder->SetRecording(1);   // 0x004bb5e0
+    g_replayRecorder->ClearAttempt();    // 0x004bb610
+    // TODO: the palette's +0xdb0 = 0 (0x00494030).
     g_recordPending = 1;
 }
 

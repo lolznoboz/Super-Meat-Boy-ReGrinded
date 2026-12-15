@@ -91,6 +91,13 @@ public:
     bool CheckHazards(SceneObject2D* mover, const Bounds2D& box);
     // +0xdb8: Bandage Girl was reached.
     bool LevelEnded() const { return m_levelEnded != 0; }
+    // 0x00482b10: Bandage Girl is reached (NULL: the one reached last, as
+    // the replay's winning ghost does).
+    void ReachGoal(TileLevelSetPiece* girl);
+    // The part of 0x00493270 rebuilt: the level as it started (Bandage
+    // Girl back) for the replay. TODO: the bandages, the crumbling blocks
+    // and the rest of the objects.
+    void ResetLevel();
 
     // A level-to-level transition: the clip that covers the screen and
     // the one that uncovers it ("trans<n>-1" / "trans<n>-2").
@@ -116,8 +123,6 @@ private:
     // The obstacle table part of 0x0047dc00.
     void LoadObstacleTypes();
     void AddObstacleType(int clip, int next, int base, uint32_t flags);
-    // 0x00482b10: Bandage Girl is reached.
-    void ReachGoal(TileLevelSetPiece* girl);
 
     std::string    m_name;
     uint32_t       m_lastTile = 0xffffffff;      // +0x24 the tile bound last
@@ -140,6 +145,7 @@ private:
     std::vector<FlashLibraryInstance*> m_pickups2;  // +0xc4 the same in chapter 7 (drfetuspickup2.am)
     FlashLibrary*  m_pickupLibrary2 = nullptr;   // the original reuses +0x74 and never frees the first
     FlashLibraryInstance* m_pickup = nullptr;    // +0xe0 the one playing
+    TileLevelSetPiece* m_goal = nullptr;         // the Bandage Girl last reached (the original keeps her index)
     FlashLibraryInstance* m_glitch = nullptr;    // +0xe4 "glitch" (levelends.am)
     FlashLibrary*  m_transLibrary = nullptr;     // +0xe8 "transition" animationpackage
     std::vector<Transition> m_transitions;       // +0xec (count +0x104, data +0x114)

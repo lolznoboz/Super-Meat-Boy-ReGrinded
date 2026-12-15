@@ -6,6 +6,7 @@
 // floor is hit moving down (side 2) and a ceiling moving up (side 1).
 #include "MeatBoyCharactor.h"
 #include "MeatHUD.h"
+#include "ReplayRecorder.h"
 #include "SMBGameCamera.h"
 #include "SMBPalette.h"
 #include "SuperMeatBoy.h"
@@ -302,7 +303,12 @@ void MeatBoyCharactor::Reset()
         g_hud->StopTimer(1);
         ++m_deaths;
     }
-    m_flags = (m_flags & ~(CHARF_RIGHT | CHARF_LEFT | CHARF_JUMP_HELD)) | CHARF_JUMP_FRESH;
+    if (!m_isClone && m_recorder) {
+        // TODO: not in Super Meat World (0x004c25b0).
+        m_recorder->NextAttempt();   // 0x004baf60
+        m_flags = (m_flags & ~(CHARF_RIGHT | CHARF_LEFT | CHARF_JUMP_HELD)) | CHARF_JUMP_FRESH;
+        m_recorder->ClearAttempt();  // 0x004bb610
+    }
     m_flags &= ~CHARF_DEAD;
     m_cameraTarget[0] = m_position[0];
     m_cameraTarget[1] = m_position[1];
@@ -314,9 +320,93 @@ void MeatBoyCharactor::Die()
 {
 }
 
-// 0x004e3000
+// 0x004e1830. TODO: the 0x20000000 flag's moves (only x is played back,
+// with the run speed at +0x868), the effects (bits 7-12, 0x004e07b0) and
+// the online chapter's ghost (game +0x240 == 10).
+void MeatBoyCharactor::PlayBack()
+{
+    if (m_anim == ANIM_APPEAR || m_anim == ANIM_DEATH || m_isClone != 1 || !m_recorder)
+        return;
+    int index = m_playIndex;
+    const ReplayFrame* frame = m_recorder->Next(m_cloneIndex, &m_playTime, &m_playIndex);
+    int nextTime = 0;
+    int nextIndex = index + 1;
+    const ReplayFrame* next = m_recorder->Next(m_cloneIndex, &nextTime, &nextIndex);
+    if (!frame) {
+        // Played to the end: the winning attempt takes Bandage Girl again.
+        if (m_cloneIndex == m_recorder->LastAttempt()) {
+            if (SMBPalette* palette = SMBPalette_Current())
+                palette->ReachGoal(nullptr);   // 0x00482b10(-1)
+        }
+        return;
+    }
+    if (frame != m_recordFrame) {
+        // A new keyframe: its state, as it was recorded.
+        m_recordFrame = const_cast<ReplayFrame*>(frame);
+        uint32_t bits = frame->bits;
+        m_flags = (((bits >> 15) & 7) << 16) | (m_flags & 0xf800ffff);
+        m_flags = (m_flags & ~0x200u) | ((bits >> 5) & 0x200);
+        m_flags = (m_flags & ~0x1u) | ((bits >> 13) & 1);
+        uint32_t top = bits >> 24;
+        m_flags = (m_flags & ~0x4u) | (top & 4);
+        m_flags = (m_flags & ~0x2u) | (top & 2);
+        m_flags = (m_flags & ~0x40u) | (top & 0x40);
+        SetAnim(frame->Anim());   // 0x004e2bd0
+        m_position[0] = frame->position[0];
+        m_position[1] = frame->position[1];
+        m_prevPosition[0] = m_position[0];
+        m_prevPosition[1] = m_position[1];
+        m_clipVariant = frame->Variant();
+        // vtable +0x18 (empty here)
+        return;
+    }
+    if (!next)
+        return;
+    // Between keyframes: slide from this one to the next, unless it is
+    // a jump (a respawn) of 100 or more.
+    float dx = frame->position[0] - next->position[0];
+    float dy = frame->position[1] - next->position[1];
+    if (10000.0f <= dx * dx + dy * dy) {
+        m_position[0] = frame->position[0];
+        m_position[1] = frame->position[1];
+        return;
+    }
+    float t = (float)(m_playTime - 1) / ((float)frame->Hold() + 0.0f);
+    m_position[0] = frame->position[0] * (1.0f - t) + next->position[0] * t;   // 0x00462310
+    m_position[1] = frame->position[1] * (1.0f - t) + next->position[1] * t;
+    m_prevPosition[0] = m_position[0];
+    m_prevPosition[1] = m_position[1];
+}
+
+// 0x004e2e00. TODO: the palette's ghost records (0x00494040) unless the
+// second player.
+void MeatBoyCharactor::StartGhosts()
+{
+    if (!m_recorder)
+        return;
+    m_recorder->SetRecording(0);   // 0x004bb5e0
+    for (int i = 0; i < NUM_CLONES; ++i) {
+        MeatBoyCharactor* ghost = m_clones[i];
+        if (!ghost)
+            continue;
+        ghost->Reset();   // vtable +0x30
+        ghost->m_recorder = m_recorder;
+        if (i < m_recorder->NumAttempts()) {
+            ghost->SetAnim(ANIM_APPEAR);
+            if (FlashLibraryInstance* clip = ghost->CurrentClip())
+                clip->Restart();   // 0x00503900
+        } else {
+            ghost->SetAnim(ANIM_DEATH);
+        }
+        ghost->m_playTime = 0;
+        ghost->m_playIndex = 0;
+    }
+}
+
+// 0x004e3000, after 0x004e1830 (PlayBack)
 void MeatBoyCharactor::Update()
 {
+    PlayBack();
     m_flags &= ~CHARF_CLIP_CHANGED;
     if (SMBPalette* palette = SMBPalette_Current())
         palette->AddChecks(0x3f);   // 0x00489d10
@@ -324,20 +414,59 @@ void MeatBoyCharactor::Update()
         m_flags &= ~CHARF_RESPAWN;
         Reset();
     }
-    // TODO: the replay ghosts (the clones, through +0x9dc) and the
-    // recorder (+0x7b8, 0x004bb640 / 0x004bb550).
     m_flags = ((m_flags * 2) ^ m_flags) & 0x8000 ^ m_flags;
     if (m_anim == ANIM_DEATH) {
-        // TODO: the recorder.
+        m_recordFrame = nullptr;
     } else if (m_anim == ANIM_APPEAR) {
         FlashLibraryInstance* clip = CurrentClip();
-        if (!clip || !clip->IsPlaying()) {
+        if (clip && clip->IsPlaying()) {
+            m_recordFrame = nullptr;
+        } else {
             g_hud->StopTimer(0);   // 0x004609f0: the timer starts
-            // TODO: the recorder (0x004bb640).
             SetAnim(ANIM_IDLE);
+            m_recordFrame = m_recorder ? m_recorder->BeginFrame() : nullptr;   // 0x004bb640
         }
-    } else if (!Move()) {
-        return;
+    } else {
+        if (m_isClone)
+            return;   // a ghost only plays its keyframes back
+        m_recordFrame = m_recorder ? m_recorder->BeginFrame() : nullptr;
+        if (m_recorder && !m_recorder->Recording()) {
+            // The replay: the ghosts move instead.
+            for (int i = 0; i < m_recorder->NumAttempts() && i < NUM_CLONES; ++i) {
+                MeatBoyCharactor* ghost = m_clones[i];
+                ghost->m_flags = (ghost->m_flags & ~0x20000000u) | (m_flags & 0x20000000u);
+                ghost->Update();   // vtable +0x1c
+            }
+        }
+        if (m_recorder) {
+            if (m_flags & CHARF_RUN)
+                m_recorder->AddKeys(1);   // 0x004bb550
+            if (m_flags & CHARF_JUMP_HELD)
+                m_recorder->AddKeys(2);
+        }
+        if (m_recorder && !m_recorder->Recording()) {
+            ChooseAcceleration();   // vtable +0x58
+            m_timeAlive += StepSeconds();
+            return;
+        }
+        if (!Move())
+            return;
+    }
+
+    if (m_recordFrame && !m_isClone && m_recorder) {
+        // This step's keyframe (vtable +0x14 first, empty here).
+        uint32_t bits = m_recordFrame->bits;
+        bits = (bits & ~0x2000u) | ((m_flags << 13) & 0x2000);            // facing
+        bits = (bits & ~0x4000u) | ((m_flags << 5) & 0x4000);             // on a slope
+        bits = (bits & ~0x38000u) | (((m_flags >> 16) << 15) & 0x38000);
+        bits = (bits & ~0x7cu) | (((uint32_t)m_anim << 2) & 0x7c);
+        bits = (bits & ~0x1c0000u) | (((uint32_t)m_clipVariant << 18) & 0x1c0000);
+        bits = (bits & ~0x4000000u) | ((m_flags << 24) & 0x4000000);      // on a wall
+        bits = (bits & ~0x2000000u) | ((m_flags << 24) & 0x2000000);      // airborne
+        m_recordFrame->bits = bits;
+        m_recordFrame->position[0] = m_position[0];
+        m_recordFrame->position[1] = m_position[1];
+        m_recorder->Commit((m_flags >> 27) & 1);   // 0x004bafb0
     }
 
     m_flags = (m_flags & 0xffffefa7) | CHARF_JUMP_FRESH;
@@ -667,10 +796,28 @@ void MeatBoyCharactor::UpdateAirborne()
     SetAnim(ANIM_WALLSLIDE);
 }
 
-// 0x004e2260 -> 0x004e1db0(this, nullptr, 0). TODO: the clones (vtable
-// +0x24, 0x004e22f0), the shadow (0x004d90a0), the replay ghost's alpha
-// (+0xa40), the light (0x00502d70) and the effects (0x004e2390).
+// 0x004e2260. TODO: the shadow (0x004d90a0).
 void MeatBoyCharactor::Render()
+{
+    RenderGhosts();   // vtable +0x24
+    if (!m_recorder || m_recorder->Recording())
+        Draw();   // 0x004e1db0(this, NULL, 0)
+}
+
+// 0x004e22f0. The original turns the character library's flag 1 on for
+// the winning attempt's ghost and off for the others (0x005009e0 /
+// 0x005009d0); TODO: what the flag does (probably the clip sounds).
+void MeatBoyCharactor::RenderGhosts()
+{
+    if (m_isClone || !m_recorder || m_recorder->Recording())
+        return;
+    for (int i = 0; i < m_recorder->NumAttempts() && i < NUM_CLONES; ++i)
+        m_clones[i]->Draw();
+}
+
+// 0x004e1db0(this, NULL, 0). TODO: the replay ghost's alpha (+0xa40:
+// 0.35), the light (0x00502d70) and the effects (0x004e2390).
+void MeatBoyCharactor::Draw()
 {
     FlashLibraryInstance* clip = CurrentClip();
     if (!clip)

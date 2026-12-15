@@ -24,6 +24,8 @@ namespace SMB_1 {
 
 class FlashLibrary;
 class FlashLibraryInstance;
+class ReplayRecorder;
+struct ReplayFrame;
 
 // Character types (the switch in 0x004ea1b0). Types with no case of
 // their own are DefaultMeatBoy.
@@ -134,11 +136,13 @@ public:
     // vtable +0x2c, 0x004e0e30: makes the 40 clones (0x004e9460).
     virtual void CreateClones();
 
-    // vtable +0x1c, 0x004e3000 (DefaultMeatBoy 0x004dc010 adds the replay
-    // ghost and the recorder around it): one step of movement.
+    // vtable +0x1c, 0x004e3000 after 0x004e1830 (each type's update, e.g.
+    // DefaultMeatBoy 0x004dc040, plays a ghost back first): one step of
+    // movement, recorded for the replay.
     virtual void Update();
     // vtable +0x20, 0x004e2260 (DefaultMeatBoy 0x004dbfb0 adds the shadow
-    // 0x004d90a0): draws the character (0x004e1db0).
+    // 0x004d90a0): the replay's ghosts (vtable +0x24, 0x004e22f0), then the
+    // character (0x004e1db0) unless the replay is playing.
     virtual void Render();
     // vtable +0x34, 0x004e0ec0: plays the appear clip.
     virtual void Appear();
@@ -174,6 +178,9 @@ public:
 
     // 0x004e28e0: binds the keys (and the pad) to this character.
     void BindKeys();
+    // 0x004e2e00: the replay: every attempt recorded comes back as a
+    // ghost (a clone) appearing at the start; the rest stay dead.
+    void StartGhosts();
     // 0x004e1be0: lets go of the keys. TODO: the pads and the race mode.
     void UnbindKeys();
     // 0x004e17c0: Bandage Girl is taken: the shocked clip (state 0x16).
@@ -205,6 +212,12 @@ protected:
     bool Move();
     // The airborne part of the step after the collision (falling, walls).
     void UpdateAirborne();
+    // 0x004e1830: a ghost (a clone) follows its attempt's keyframes.
+    void PlayBack();
+    // 0x004e22f0: draws the ghosts of the replay.
+    void RenderGhosts();
+    // 0x004e1db0(this, NULL, 0): draws the character.
+    void Draw();
     // The clip being played (0x004d8c90 on the state's variants).
     FlashLibraryInstance* CurrentClip() const;
 
@@ -227,10 +240,13 @@ protected:
     MeatBoyCharactor* m_clones[NUM_CLONES] = {};  // +0x7c0 (0xa0-byte array)
     CharacterProps    m_props = {};               // +0x84c
     std::string       m_propsPath;                // +0x9f8
-    void*             m_unk9dc = nullptr;         // +0x9dc shared with clones
+    ReplayRecorder*   m_recorder = nullptr;       // +0x9dc DAT_0070a230, shared with the clones
     int               m_isClone = 0;              // +0x9e0
     int               m_type = 0;                 // +0x9f4
-    int               m_cloneIndex = 0;           // +0xa44
+    int               m_cloneIndex = 0;           // +0xa44 also the attempt a ghost plays
+    ReplayFrame*      m_recordFrame = nullptr;    // +0x7b8 the keyframe this step fills (the last one played by a ghost)
+    int               m_playTime = 0;             // +0x9e4 a ghost's step in its keyframe
+    int               m_playIndex = 0;            // +0x9e8 a ghost's keyframe
 };
 
 // 0x004ea1b0: creates a character of `type`, initialises it and logs

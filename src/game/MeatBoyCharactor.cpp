@@ -1,6 +1,7 @@
 // SuperMeatBoy\Src\MeatBoyCharactor.cpp, SMBCharacters.cpp and the
 // per-character constructors (DefaultMeatBoy.cpp, ...).
 #include "MeatBoyCharactor.h"
+#include "ReplayRecorder.h"
 #include "../engine/Animation.h"
 #include "../engine/Engine.h"
 #include "../engine/Log.h"
@@ -115,8 +116,9 @@ MeatBoyCharactor::MeatBoyCharactor(const std::string& libraryPath, int type)
     Log::Indent(g_engineLog);
     m_clips = new CharacterClips;
     LoadClips(libraryPath, true);
-    // TODO: +0x9dc = DAT_0070a230 (the 0x190-byte object from 0x004babd0),
-    // reset by 0x004bb590.
+    m_recorder = g_replayRecorder;
+    if (m_recorder)
+        m_recorder->Clear();   // 0x004bb590
     LoadProps(libraryPath);
     SetUpBoxes();
     // TODO: the hazard box (props value 10, 0x00517c80 -> +0x71c). The
@@ -135,7 +137,7 @@ MeatBoyCharactor::MeatBoyCharactor(const MeatBoyCharactor& source, int cloneInde
     Log::Indent(g_engineLog);
     m_cloneIndex = cloneIndex;
     m_isClone = 1;
-    m_unk9dc = source.m_unk9dc;
+    m_recorder = source.m_recorder;
     m_clips = source.m_clips;
     m_props = source.m_props;   // 0x004e0260
     SetUpBoxes();

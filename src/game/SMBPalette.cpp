@@ -1031,6 +1031,11 @@ static void OnPickupDone(FlashLibraryInstance*, void*)
 // her place, at her position and facing.
 void SMBPalette::ReachGoal(TileLevelSetPiece* girl)
 {
+    if (!girl)
+        girl = m_goal;
+    if (!girl)
+        return;
+    m_goal = girl;
     float flip[2];
     ObjectFlip(girl->m_id, &flip[0], &flip[1]);
     std::vector<FlashLibraryInstance*>& pickups = g_chapter->m_chapter == 7 ? m_pickups2 : m_pickups;   // 0x0048b5e0
@@ -1054,6 +1059,12 @@ void SMBPalette::ReachGoal(TileLevelSetPiece* girl)
     if (g_game->m_devMode == 1)
         g_hud->StopTimer(1);   // 0x004609f0
     g_game->LevelComplete(0);   // 0x00466250
+}
+
+// 0x00493270 (part)
+void SMBPalette::ResetLevel()
+{
+    m_levelEnded = 0;
 }
 
 // 0x0048b760
