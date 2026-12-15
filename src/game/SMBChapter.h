@@ -7,6 +7,8 @@
 // "bosslevel", "warp" and "warp%ilevel" blocks.
 #pragma once
 
+#include "engine/Audio.h"
+
 #include <stdint.h>
 #include <string>
 #include <vector>
@@ -87,11 +89,15 @@ public:
     // 0x00470760: deletes the intro clip and library.
     void UnloadIntro();
 
-    // 0x00475ca0 / 0x00476c70: start or stop the chapter's two menu loops
-    // (normal and retro), the one for the current side audible.
+    // 0x00475ca0: starts the chapter's two menu loops (normal and retro)
+    // together, the one for the current world audible and the other silent.
     void PlayMenuMusic();
-    void StopMenuMusic();
-    // 0x00477180
+    // 0x00476c70: the two loops' volumes for the current world.
+    void RefreshMenuMusicVolume();
+    // 0x004704d0: the world changed: the loops swap (the original fades
+    // across in a second).
+    void CrossfadeMenuMusic();
+    // 0x00477180: stops the menu loops (unless +0x2fc).
     void StopMusic();
 
     int m_normCount = 0;                  // +0x08 "normlevel" blocks
@@ -104,6 +110,9 @@ public:
     AudioCue* m_menuNormalMusic = nullptr;   // +0x70
     AudioCue* m_menuRetroMusic = nullptr;    // +0x74
     AudioCue* m_bossMusic = nullptr;      // +0x78
+    SoundInstance m_menuNormal;           // +0xdc the playing "menunormalmusic"
+    SoundInstance m_menuRetro;            // +0xfc the playing "menuretromusic"
+    int m_keepMusic = 0;                  // +0x2fc StopMusic leaves the loops playing
     std::vector<ChapterLevel> m_levels;   // +0x11c (data +0x144)
     std::vector<ChapterLevel> m_altLevels;   // +0x150 (data +0x178)
     std::vector<WarpZone>     m_warps;    // +0x184 (data +0x1ac)

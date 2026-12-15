@@ -15,6 +15,7 @@ namespace SMB_1 {
 Audio*                  g_audio = nullptr;
 IXAudio2*               g_xaudio = nullptr;
 IXAudio2MasteringVoice* g_masteringVoice = nullptr;
+int                     g_audioHeld = 0;  // DAT_0070bf98 (TODO: what sets it)
 
 namespace {
 
@@ -38,6 +39,68 @@ SoundTable& Sounds()
 {
     static SoundTable table;
     return table;
+}
+
+// The music instances played so far (DAT_0070bfe0), for SetMusicVolume.
+std::vector<SoundInstance*>& MusicInstances()
+{
+    static std::vector<SoundInstance*> list;
+    return list;
+}
+
+// Guards the voices (DAT_0070db10).
+CRITICAL_SECTION& VoiceLock()
+{
+    static CRITICAL_SECTION* lock = [] {
+        CRITICAL_SECTION* cs = new CRITICAL_SECTION;
+        InitializeCriticalSection(cs);
+        return cs;
+    }();
+    return *lock;
+}
+
+} // namespace
+
+// A source voice in use (0x14 bytes; 200 of them at DAT_0070cb70).
+struct VoiceSlot
+{
+    IXAudio2SourceVoice* voice = nullptr;   // +0x00
+    XAudioCue*           sound = nullptr;   // +0x04
+    SoundInstance*       instance = nullptr;// +0x08
+    int                  unk0c = 0;
+    int                  finished = 0;      // +0x10 a sound effect that ended
+};
+
+namespace {
+
+const int kNumVoices = 200;
+VoiceSlot g_voices[kNumVoices];
+
+// 0x0052fbe0
+VoiceSlot* FreeVoiceSlot()
+{
+    for (VoiceSlot& slot : g_voices) {
+        if (slot.voice == nullptr) {
+            slot.finished = 0;
+            return &slot;
+        }
+    }
+    // TODO: finished sound effects keep their slot until something (not
+    // rebuilt yet) destroys their voices.
+    return nullptr;
+}
+
+// 0x0052fb60
+void DestroyVoice(IXAudio2SourceVoice* voice)
+{
+    EnterCriticalSection(&VoiceLock());
+    for (VoiceSlot& slot : g_voices) {
+        if (slot.voice == voice) {
+            voice->DestroyVoice();
+            slot.voice = nullptr;
+        }
+    }
+    LeaveCriticalSection(&VoiceLock());
 }
 
 // Every platform sound (DAT_0070cb64), for the voice callbacks.
@@ -153,7 +216,9 @@ XAudioCue::XAudioCue(const AudioCueDesc& desc)
     m_format.avgBytesPerSec = f.avgBytesPerSec;
     m_format.blockAlign = f.blockAlign;
     m_format.bitsPerSample = f.bitsPerSample;
-    m_format.extraSize = 0x24;
+    // The original writes 0x24; XAudio2 2.9 refuses any ADPCM format whose
+    // extra size is not the 0x20 bytes the 7 coefficient pairs take.
+    m_format.extraSize = 0x20;
     m_format.numCoef = 7;
     static const int16_t kCoef[7][2] = {
         { 256, 0 }, { 512, -256 }, { 0, 0 }, { 192, 64 }, { 240, 0 }, { 460, -208 }, { 392, -232 },
@@ -197,6 +262,167 @@ XAudioCue::~XAudioCue()
             all.erase(all.begin() + i);
             break;
         }
+    }
+}
+
+// 0x004fac80
+static SoundInstance* NewInstance()
+{
+    return new SoundInstance;
+}
+
+// 0x004fbd00
+SoundInstance* AudioCue::Play(int mode, int volume, int flags, SoundInstance* instance)
+{
+    // TODO: m_loaderGroup != -1 waits for the loader (0x00510ff0).
+    if (instance == nullptr && (flags & 1)) {
+        instance = NewInstance();
+        // TODO: 0x004fbba0 also lists it with the audio device's effects.
+    }
+    bool music = (m_desc.flags & (AUDIOCUE_MUSIC | AUDIOCUE_LOOP)) != 0;
+    if (mode == 2) {
+        if (music)
+            return instance;   // TODO: the original still lists it below
+        m_sound->Play(volume, instance);
+        return instance;
+    }
+    m_sound->Play(volume, instance);
+    if (!music)
+        return instance;
+    std::vector<SoundInstance*>& list = MusicInstances();
+    list.push_back(instance);
+    if (instance && g_audioHeld == 1)
+        instance->held = 1;
+    return instance;
+}
+
+// 0x00530ad0
+void XAudioCue::Play(int volume, SoundInstance* instance)
+{
+    EnterCriticalSection(&VoiceLock());
+    if (g_masteringVoice) {
+        if (m_flags & AUDIOCUE_MUSIC)
+            m_wave->Rewind();   // 0x00508380
+        if (VoiceSlot* slot = FreeVoiceSlot()) {
+            IXAudio2SourceVoice* voice = nullptr;
+            HRESULT hr = g_xaudio->CreateSourceVoice(&voice, (const WAVEFORMATEX*)&m_format, 0,
+                                                     XAUDIO2_DEFAULT_FREQ_RATIO, this, nullptr, nullptr);
+            if (FAILED(hr) || !voice) {
+                Log_Printf(g_engineLog, "ERROR: Could not create source voice (%08x)", (unsigned)hr);
+            } else {
+                slot->voice = voice;
+                slot->sound = this;
+                XAUDIO2_BUFFER buffer = {};
+                buffer.Flags = m_buffer.flags;
+                buffer.AudioBytes = m_buffer.audioBytes;
+                buffer.pAudioData = (const BYTE*)m_buffer.audioData;
+                buffer.PlayBegin = m_buffer.playBegin;
+                buffer.PlayLength = m_buffer.playLength;
+                buffer.LoopBegin = m_buffer.loopBegin;
+                buffer.LoopLength = m_buffer.loopLength;
+                buffer.LoopCount = m_buffer.loopCount;
+                buffer.pContext = slot;
+                if (m_flags & AUDIOCUE_MUSIC) {
+                    const void* data = nullptr;
+                    uint32_t size = 0;
+                    m_wave->NextStreamBuffer(&data, &size);   // 0x00508210
+                    buffer.AudioBytes = size;
+                    buffer.pAudioData = (const BYTE*)data;
+                }
+                voice->SubmitSourceBuffer(&buffer, nullptr);
+                voice->SetVolume((float)volume / 100.0f, 0);
+                voice->Start(0, 0);
+                if (instance)
+                    instance->playing = 1;
+                slot->instance = instance;
+                if (instance) {
+                    instance->voice = slot;
+                    instance->volume = volume;
+                }
+            }
+        }
+    }
+    LeaveCriticalSection(&VoiceLock());
+}
+
+// 0x0052fd50
+void XAudioCue::OnBufferEnd(void* context)
+{
+    VoiceSlot* slot = (VoiceSlot*)context;
+    if (m_flags & AUDIOCUE_MUSIC) {
+        const void* data = nullptr;
+        uint32_t size = 0;
+        m_wave->NextStreamBuffer(&data, &size);
+        XAUDIO2_BUFFER buffer = {};
+        buffer.Flags = m_buffer.flags;
+        buffer.AudioBytes = size;
+        buffer.pAudioData = (const BYTE*)data;
+        buffer.PlayBegin = m_buffer.playBegin;
+        buffer.PlayLength = m_buffer.playLength;
+        buffer.LoopBegin = m_buffer.loopBegin;
+        buffer.LoopLength = m_buffer.loopLength;
+        buffer.LoopCount = m_buffer.loopCount;
+        buffer.pContext = slot;
+        if (slot && slot->voice && size)
+            slot->voice->SubmitSourceBuffer(&buffer, nullptr);
+    } else if ((m_flags & AUDIOCUE_SFX) && slot) {
+        if (slot->voice)
+            slot->voice->Stop(0, 0);
+        slot->finished = 1;
+    }
+}
+
+// 0x004fca30 -> 0x00530d10
+void SoundInstance::Stop()
+{
+    if (playing != 1 || voice == nullptr)
+        return;
+    // 0x004fc010: out of the music list.
+    std::vector<SoundInstance*>& list = MusicInstances();
+    for (size_t i = 0; i < list.size(); ++i) {
+        if (list[i] == this) {
+            list.erase(list.begin() + i);
+            break;
+        }
+    }
+    EnterCriticalSection(&VoiceLock());
+    VoiceSlot* slot = voice;
+    playing = 0;
+    unk08 = 0;
+    if (slot && slot->voice) {
+        IXAudio2SourceVoice* v = slot->voice;
+        v->Stop(0, 0);
+        // TODO: 0x004fb730 drops the effects that act on the instance.
+        DestroyVoice(v);
+    }
+    voice = nullptr;
+    LeaveCriticalSection(&VoiceLock());
+}
+
+// 0x004fca00 -> 0x00530c70
+void SoundInstance::SetVolume(int value)
+{
+    if (voice == nullptr)
+        return;
+    volume = value;
+    if (held != 0)
+        return;
+    EnterCriticalSection(&VoiceLock());
+    if (voice->voice)
+        voice->voice->SetVolume((float)value / 100.0f, 0);
+    LeaveCriticalSection(&VoiceLock());
+}
+
+// 0x004fc910
+void Audio_SetMusicVolume(int volume)
+{
+    for (SoundInstance* instance : MusicInstances()) {
+        if (!instance)
+            continue;
+        if (g_audioHeld == 0)
+            instance->SetVolume(volume);
+        else
+            instance->volume = volume;
     }
 }
 

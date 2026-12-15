@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <windows.h>
 
 namespace SMB_1 {
 
@@ -89,17 +90,21 @@ WaveFile::WaveFile(const AudioCueDesc& desc)
         if (m_flags & AUDIOCUE_MUSIC) {
             Log_Printf(g_engineLog, "Creating Streaming File");
             m_streamStart = m_file->Tell();
+            // The original streams 0x19000-byte pieces; XAudio2 2.9 only
+            // takes buffers of whole ADPCM blocks, so the pieces are cut
+            // down to a multiple of the block size.
+            m_chunk = STREAM_BUFFER;
+            if (m_format.blockAlign)
+                m_chunk -= STREAM_BUFFER % m_format.blockAlign;
             m_data = (uint8_t*)malloc(STREAM_BUFFER * NUM_STREAM_BUFFERS);   // 0x005301a0
-            uint32_t got = m_file->Read(m_data, STREAM_BUFFER * NUM_STREAM_BUFFERS);
-            for (int i = 0; i < NUM_STREAM_BUFFERS; ++i) {
-                uint32_t left = got > (uint32_t)(i * STREAM_BUFFER) ? got - i * STREAM_BUFFER : 0;
-                m_buffers[i].data = m_data + i * STREAM_BUFFER;
-                m_buffers[i].size = left < STREAM_BUFFER ? left : STREAM_BUFFER;
-            }
-            m_streamed += m_buffers[0].size;
+            FillBuffers();
             m_streaming = 1;
-            // TODO: starts the refill thread (0x0044c1e0 with 0x00508090),
-            // which keeps the buffers ahead of playback.
+            CRITICAL_SECTION* lock = new CRITICAL_SECTION;
+            InitializeCriticalSection(lock);
+            m_lock = lock;
+            m_refill = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+            DWORD id = 0;
+            m_streamThread = CreateThread(nullptr, 0, &WaveFile::StreamThread, this, 0, &id);   // 0x0044c1e0
             return;   // streaming keeps the file open
         }
         Log_Printf(g_engineLog, "Creating Non Streaming File");
@@ -118,7 +123,15 @@ WaveFile::WaveFile(const AudioCueDesc& desc)
 // 0x00507f70
 WaveFile::~WaveFile()
 {
-    // TODO: stops the refill thread for streaming files.
+    if (m_streamThread) {
+        m_streaming = 0;
+        SetEvent(m_refill);
+        WaitForSingleObject(m_streamThread, INFINITE);   // 0x0044c350
+        CloseHandle(m_streamThread);
+        CloseHandle(m_refill);
+        DeleteCriticalSection((CRITICAL_SECTION*)m_lock);
+        delete (CRITICAL_SECTION*)m_lock;
+    }
     free(m_data);
     delete m_file;
 }
@@ -137,10 +150,70 @@ void WaveFile::CopyData(void** data, uint32_t* size) const
 void WaveFile::NextStreamBuffer(const void** data, uint32_t* size)
 {
     assert((m_flags & AUDIOCUE_MUSIC) && "Attempting to stream data from a non-streaming file");
+    if (m_lock)
+        EnterCriticalSection((CRITICAL_SECTION*)m_lock);
     *data = m_buffers[m_nextBuffer].data;
     *size = m_buffers[m_nextBuffer].size;
     if (++m_nextBuffer >= NUM_STREAM_BUFFERS)
         m_nextBuffer = 0;
+    if (m_lock) {
+        LeaveCriticalSection((CRITICAL_SECTION*)m_lock);
+        SetEvent(m_refill);
+    }
+}
+
+// The first three pieces of the data, read from the file's position.
+void WaveFile::FillBuffers()
+{
+    uint32_t want = m_dataSize < m_chunk * NUM_STREAM_BUFFERS ? m_dataSize : m_chunk * NUM_STREAM_BUFFERS;
+    uint32_t got = m_file->Read(m_data, want);
+    for (int i = 0; i < NUM_STREAM_BUFFERS; ++i) {
+        uint32_t left = got > i * m_chunk ? got - i * m_chunk : 0;
+        m_buffers[i].data = m_data + i * m_chunk;
+        m_buffers[i].size = WholeBlocks(left < m_chunk ? left : m_chunk);
+    }
+    m_streamed += m_buffers[0].size;
+}
+
+uint32_t WaveFile::WholeBlocks(uint32_t size) const
+{
+    return m_format.blockAlign ? size - size % m_format.blockAlign : size;
+}
+
+// 0x00508380
+void WaveFile::Rewind()
+{
+    if (!m_streaming)
+        return;
+    EnterCriticalSection((CRITICAL_SECTION*)m_lock);
+    m_streamed = 0;
+    m_nextBuffer = 0;
+    m_file->Seek(m_streamStart);
+    FillBuffers();
+    LeaveCriticalSection((CRITICAL_SECTION*)m_lock);
+}
+
+// 0x00508090
+unsigned long __stdcall WaveFile::StreamThread(void* param)
+{
+    WaveFile* wave = static_cast<WaveFile*>(param);
+    while (wave->m_streaming == 1) {
+        WaitForSingleObject(wave->m_refill, INFINITE);
+        if (wave->m_streaming == 0)
+            break;
+        EnterCriticalSection((CRITICAL_SECTION*)wave->m_lock);
+        wave->m_file->Seek(wave->m_streamStart + wave->m_streamed);
+        uint32_t want = wave->m_dataSize - wave->m_streamed;
+        if (want > wave->m_chunk)
+            want = wave->m_chunk;
+        uint32_t got = wave->m_file->Read(wave->m_buffers[wave->m_nextBuffer].data, want);
+        wave->m_buffers[wave->m_nextBuffer].size = wave->WholeBlocks(got);
+        wave->m_streamed += wave->m_chunk;
+        if ((wave->m_flags & AUDIOCUE_LOOP) && wave->m_dataSize <= wave->m_streamed)
+            wave->m_streamed = 0;
+        LeaveCriticalSection((CRITICAL_SECTION*)wave->m_lock);
+    }
+    return 0;
 }
 
 // 0x00508310

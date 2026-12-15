@@ -3,20 +3,43 @@
 // An AudioCue is a loaded sound: its wave data and the XAudio2 buffer
 // description to play it with. Cues are shared by path: creating a cue for
 // a path already loaded returns a new AudioCue around the same sound.
-// Playback (voices, 3D panning, music streaming) is not rebuilt yet.
+// Playback: AudioCue::Play starts an XAudio2 source voice for the cue;
+// music cues stream from their file. (3D panning and the effects, such as
+// the menu's music crossfade, are not rebuilt yet.)
 #pragma once
 
 #include "WaveFile.h"
 
+#include <windows.h>
+#include <xaudio2.h>
+
 #include <stdint.h>
 #include <string>
 
-struct IXAudio2;
-struct IXAudio2MasteringVoice;
 
 namespace SMB_1 {
 
 class XAudioCue;
+struct VoiceSlot;
+
+// A playing sound that the game keeps to change or stop it later (0x20
+// bytes, often a member of the object that plays it).
+struct SoundInstance
+{
+    VoiceSlot* voice = nullptr;   // +0x00
+    int        volume = 100;      // +0x04 0..100
+    int        unk08 = 0;
+    int        playing = 0;       // +0x0c
+    int        unk10 = 0;
+    int        held = 0;          // +0x14 volume changes wait (DAT_0070bf98)
+
+    // 0x004fb900
+    bool IsPlaying() const { return playing != 0; }
+    // 0x004fca30
+    void Stop();
+    // 0x004fca00
+    void SetVolume(int volume);
+};
 
 // One cue (0x34 bytes).
 class AudioCue
@@ -25,6 +48,12 @@ public:
     // 0x004fab20: logs "Creating Audio Cue from %s" ... "Finished Creating
     // Cue %s". Loads the sound unless a cue with this path exists.
     static AudioCue* Create(const AudioCueDesc& desc);
+
+    // 0x004fbd00: plays the cue at `volume` (0..100). `mode` 2 does not
+    // play music cues. Music cues are remembered so that SetMusicVolume
+    // reaches them. Returns `instance`, or for `flags` 1 a new instance
+    // when none was given.
+    SoundInstance* Play(int mode, int volume, int flags, SoundInstance* instance);
 
     XAudioCue*   m_sound = nullptr;   // +0x00 shared sound
     int          m_volume = 100;      // +0x04
@@ -36,12 +65,25 @@ public:
 // The platform sound (XAudioWin.cpp): a callback object (0x14 bytes,
 // SMB_1::XAudioCueCallback) holding the cue data (0xe8 bytes) with the
 // XAUDIO2_BUFFER and the ADPCM format.
-class XAudioCue
+class XAudioCue : public IXAudio2VoiceCallback
 {
 public:
     // 0x005301b0: loads the wave file and fills in the buffer and format.
     explicit XAudioCue(const AudioCueDesc& desc);
-    ~XAudioCue();
+    virtual ~XAudioCue();
+
+    // 0x00530ad0: a source voice for the sound at `volume`, started now.
+    void Play(int volume, SoundInstance* instance);
+
+    // IXAudio2VoiceCallback (vtable 0x006956a8)
+    void STDMETHODCALLTYPE OnVoiceProcessingPassStart(UINT32) override {}
+    void STDMETHODCALLTYPE OnVoiceProcessingPassEnd() override {}
+    void STDMETHODCALLTYPE OnStreamEnd() override {}
+    void STDMETHODCALLTYPE OnBufferStart(void*) override {}
+    // 0x0052fd50: music gets its next stream buffer; a sound effect stops.
+    void STDMETHODCALLTYPE OnBufferEnd(void* context) override;
+    void STDMETHODCALLTYPE OnLoopEnd(void*) override {}
+    void STDMETHODCALLTYPE OnVoiceError(void*, HRESULT) override {}
 
     struct Buffer   // XAUDIO2_BUFFER, +0x08 of the cue data
     {
@@ -82,6 +124,9 @@ public:
     Audio();
     ~Audio();
 };
+
+// 0x004fc910: the volume of every music cue played so far.
+void Audio_SetMusicVolume(int volume);
 
 extern Audio*                  g_audio;          // DAT_0070bf94
 extern IXAudio2*               g_xaudio;         // DAT_0070cb30

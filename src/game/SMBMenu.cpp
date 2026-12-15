@@ -30,6 +30,14 @@ int g_menuStartsLevel = 0;
 int g_menuInputLock = 0;      // DAT_0070ad00
 GSMBMenu* g_menu = nullptr;   // DAT_0070ac90
 AudioCue* g_titleMusic = nullptr;   // DAT_0070ac9c
+SoundInstance g_titleMusicInstance;   // DAT_0070adc0
+
+// The title loop, unless it is already playing.
+static void PlayTitleMusic()
+{
+    if (g_titleMusic && !g_titleMusicInstance.IsPlaying())
+        g_titleMusic->Play(1, g_musicVolume, 0, &g_titleMusicInstance);
+}
 
 static FlashLibrary* LoadLibrary(const char* path)
 {
@@ -399,7 +407,9 @@ void GSMBMenu::ShowTitle(int keepState)
     }
     // TODO: 0x004c8840(1), the main menu items' clips (+0x5cc ...), the
     // "profile changed" popup, and when keepState is 0 restarting four
-    // clips (0x00503900) and starting the menu music (0x004fbd00).
+    // clips (0x00503900).
+    if (keepState == 0)
+        PlayTitleMusic();
 }
 
 // 0x004c1e40
@@ -450,8 +460,7 @@ void GSMBMenu::ShowMainMenu(int keepState)
     // TODO: the same on each pad (0x00504c80 / 0x00504cc0).
     if (keepState == 0) {
         m_mainMenu->Restart();
-        // TODO: the title music (0x004fbd00) unless music is playing
-        // (0x004fb900).
+        PlayTitleMusic();
         RefreshMainMenuText();
         // TODO: the rich presence (0x00456f40, and 0x00456f70 when a
         // level start is pending).
@@ -569,11 +578,11 @@ void GSMBMenu::StartPressed()
 
     // The profile's settings (PROFILESETTING0 / 1), clamped to 0..100; one
     // the profile does not have yet gets the default.
-    g_profileSetting0 = kProfileSetting0Default;
-    g_profileSetting1 = kProfileSetting1Default;
+    g_musicVolume = kMusicVolumeDefault;
+    g_soundVolume = kSoundVolumeDefault;
     UserProfile::Setting settings[2] = { { 0, 0 }, { 1, 0 } };
     profile->LoadSettings(settings, 2);
-    int* values[2] = { &g_profileSetting0, &g_profileSetting1 };
+    int* values[2] = { &g_musicVolume, &g_soundVolume };
     for (int i = 0; i < 2; ++i) {
         int v = settings[i].value;
         if (v == -1)
@@ -583,7 +592,7 @@ void GSMBMenu::StartPressed()
         else
             *values[i] = 100;
     }
-    // TODO: 0x004fc910 sets the music volume to g_profileSetting0.
+    Audio_SetMusicVolume(g_musicVolume);   // 0x004fc910
     profile->SaveSettings(settings, 2);
 }
 
@@ -600,7 +609,7 @@ void GSMBMenu::HideMainMenu()
     }
     // TODO: the pads' bindings (0x00504c80 / 0x00504cc0).
     if (m_unk1038 == 0 && previous != MENU_TITLE_BACK) {
-        // TODO: 0x004fca30 stops the title music.
+        g_titleMusicInstance.Stop();
     }
 }
 
@@ -798,7 +807,8 @@ void GSMBMenu::ShowWorldMap(int keepState)
         if (!m_worldLibrary)
             LoadWorldMap(m_worldChapter);
         RenderLayer_Add(this);
-        // TODO: the world music (0x004fbd00 with +0x878).
+        if (m_worldMusic)
+            m_worldMusic->Play(1, g_musicVolume, 0, &m_worldMusicInstance);
         RefreshWorldMapText();
     }
     BindWorldMapKeys();
@@ -810,7 +820,7 @@ void GSMBMenu::HideWorldMap()
 {
     UnloadWorldMap();
     RenderLayer_Remove(this);
-    // TODO: 0x004fca30 stops the music.
+    m_worldMusicInstance.Stop();
     UnbindWorldMapKeys();
     m_state = MENU_NONE;
 }
@@ -891,7 +901,7 @@ static void OnLeftWorldMap(void*, int, int)
     // TODO: DAT_0070acb4 = 0.
     g_menuStartsLevel = 0;
     g_menu->m_titleBack->Restart();
-    // TODO: the title music (0x004fbd00) unless it is playing (0x004fb900).
+    PlayTitleMusic();
 }
 
 // 0x004cd880

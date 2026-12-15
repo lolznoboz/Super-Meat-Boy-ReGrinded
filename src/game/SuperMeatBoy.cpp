@@ -37,8 +37,8 @@ int g_padJump = 0;
 int g_padSpecial = 2;
 int g_padUseAnalog = 1;
 
-int g_profileSetting0 = 100;
-int g_profileSetting1 = 100;
+int g_musicVolume = 100;
+int g_soundVolume = 100;
 int g_oldSaveFound = 0;
 
 // 0x00455fe0: logs "ERROR: <msg>" and shows it, without exiting.
@@ -150,8 +150,8 @@ void GSuperMeatBoy::Init()
         new UserProfile(i);   // 0x00456b10: DAT_00711e10[0..3]
     LoadButtonMap();
     g_graphics->SetViewportMode(1);
-    g_profileSetting0 = kProfileSetting0Default;
-    g_profileSetting1 = kProfileSetting1Default;
+    g_musicVolume = kMusicVolumeDefault;
+    g_soundVolume = kSoundVolumeDefault;
     // TODO: DAT_0070a238 = profile setting 0; 0x00465380 fills a 250-entry
     // identity table (DAT_007099b8); 0x00458b90 / 0x00458bb0 store two
     // table pointers; Steam overlay and callback setup (0x00456c20); a
@@ -159,13 +159,13 @@ void GSuperMeatBoy::Init()
 
     Registry::Entry* entry = nullptr;
     if (g_registry->Get("PROFILESETTING1", &entry))
-        g_profileSetting1 = entry->value.i;
+        g_soundVolume = entry->value.i;
     else
-        entry->value.i = kProfileSetting1Default;
+        entry->value.i = kSoundVolumeDefault;
     if (g_registry->Get("PROFILESETTING0", &entry))
-        g_profileSetting0 = entry->value.i;
+        g_musicVolume = entry->value.i;
     else
-        entry->value.i = kProfileSetting0Default;
+        entry->value.i = kMusicVolumeDefault;
     if (g_registry->Get("oldost", &entry)) {
         g_oldSaveFound = entry->value.i;
     } else {

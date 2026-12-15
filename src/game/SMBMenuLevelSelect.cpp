@@ -202,7 +202,8 @@ void GSMBMenu::EnterChapter()
 void GSMBMenu::StartChapterIntro()
 {
     g_chapter->PlayIntro(OnChapterIntroDone);
-    // TODO: 0x004fca30 stops the world music; the pads' bindings.
+    m_worldMusicInstance.Stop();
+    // TODO: the pads' bindings.
     if (g_keyboard) {
         static const int kKeys[7] = { 0x76, 0x6c, 0x71, 0x41, 0x6d, 0x7f, 0x1f };
         for (int key : kKeys)
@@ -933,7 +934,7 @@ void GSMBMenu::SwitchWorldCovered()
     RefreshBossPad();
     g_chapter->SetSide(m_side);
     RefreshLevelInfo();
-    // TODO: 0x004704d0 swaps the audible menu loop.
+    g_chapter->CrossfadeMenuMusic();   // 0x004704d0
     CutSceneDesc desc;
     desc.clip = m_menuTransOut;
     desc.onFinished = OnCoverDone;

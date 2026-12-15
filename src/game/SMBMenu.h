@@ -4,6 +4,7 @@
 // select (SMBMenuLevelSelect.cpp).
 #pragma once
 
+#include "engine/Audio.h"
 #include "engine/RenderLayer.h"
 #include <stdint.h>
 #include <vector>
@@ -320,6 +321,7 @@ public:
     FlashElement*         m_mainMenuButtonB = nullptr;      // +0x7fc "buttonb" in mainmenu1
     uint16_t              m_unk1038 = 0;                    // +0x1038
     class AudioCue*       m_worldMusic = nullptr;           // +0x874 audio/smbworldloop.wav
+    SoundInstance         m_worldMusicInstance;             // +0x878
 };
 
 extern GSMBMenu* g_menu;   // DAT_0070ac90
@@ -330,6 +332,7 @@ void SetMenuCamera();
 // "buttonax", "buttonb" and "dwbutton" clips of `instance`.
 void SetButtonIcons(FlashLibrary* library, FlashLibraryInstance* instance);
 extern class AudioCue* g_titleMusic;
+extern SoundInstance g_titleMusicInstance;   // DAT_0070adc0
 extern UILabel* g_versionLabel;      // DAT_0070aca0 "version 1.2.5"
 extern int g_isDemo;                 // DAT_007117a0 (0x004539c0 reads it)
 extern int g_menuStartsLevel;        // DAT_0070aca8

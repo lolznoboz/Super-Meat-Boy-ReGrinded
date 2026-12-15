@@ -2,6 +2,7 @@
 #include "SMBChapter.h"
 #include "CutSceneManager.h"
 #include "SMBChapterData.h"
+#include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Audio.h"
 #include "engine/Engine.h"
@@ -334,21 +335,39 @@ void SMBChapter::UnloadIntro()
 // 0x00475ca0
 void SMBChapter::PlayMenuMusic()
 {
-    // TODO: music playback (0x004fbd00(1, volume, 0, cue)): the normal loop
-    // at the music volume (g_profileSetting0) and the retro loop silent on
-    // the light side, the other way round on the dark side.
+    if (!m_menuNormalMusic)
+        return;
+    bool light = m_side == 0 || m_side == 10;
+    m_menuNormalMusic->Play(1, light ? g_musicVolume : 0, 0, &m_menuNormal);
+    if (m_menuRetroMusic)
+        m_menuRetroMusic->Play(1, light ? 0 : g_musicVolume, 0, &m_menuRetro);
 }
 
 // 0x00476c70
-void SMBChapter::StopMenuMusic()
+void SMBChapter::RefreshMenuMusicVolume()
 {
-    // TODO: 0x004fca00 fades the two menu loops.
+    if (!m_menuNormalMusic)
+        return;
+    bool light = m_side == 0 || m_side == 10;
+    m_menuNormal.SetVolume(light ? g_musicVolume : 0);
+    m_menuRetro.SetVolume(light ? 0 : g_musicVolume);
+}
+
+// 0x004704d0
+void SMBChapter::CrossfadeMenuMusic()
+{
+    // TODO: the original adds a one-second crossfade effect (0x00517520,
+    // 0x004fbad0) from the loop of the old world to the new one's.
+    RefreshMenuMusicVolume();
 }
 
 // 0x00477180
 void SMBChapter::StopMusic()
 {
-    // TODO: 0x004fca30 twice, unless +0x2fc is set.
+    if (m_keepMusic != 0)
+        return;
+    m_menuNormal.Stop();
+    m_menuRetro.Stop();
 }
 
 } // namespace SMB_1

@@ -64,13 +64,23 @@ public:
 
     // 0x00508150: a malloc'd copy of the data (not for streaming files).
     void CopyData(void** data, uint32_t* size) const;
-    // 0x00508210: the next stream buffer, cycling through the three.
+    // 0x00508210: the next stream buffer, cycling through the three, and
+    // wakes the refill thread to read the one after it.
     void NextStreamBuffer(const void** data, uint32_t* size);
+    // 0x00508380: back to the start of the sound: reads the first three
+    // buffers again (when a music cue starts playing).
+    void Rewind();
 
 private:
     // 0x00508310: scans the file two bytes at a time for the chunk tag
     // `tag` and reads the size that follows it.
     bool FindChunk(uint32_t tag, uint32_t* size);
+    // 0x00508090: the refill thread. Each time a buffer is handed out it
+    // reads the next part of the file into the following buffer, starting
+    // over at the end when the sound loops.
+    static unsigned long __stdcall StreamThread(void* param);
+    void FillBuffers();
+    uint32_t WholeBlocks(uint32_t size) const;
 
     int        m_type = TYPE_WAV;     // +0x00
     uint8_t*   m_data = nullptr;      // +0x04 sound data, or the stream buffers
@@ -81,8 +91,13 @@ private:
     uint32_t   m_streamStart = 0;     // +0x2c file offset of the data
     uint32_t   m_streamed = 0;        // +0x30 bytes read so far
     int        m_nextBuffer = 0;      // +0x34
+    uint32_t   m_chunk = STREAM_BUFFER;   // bytes read into each buffer (see FillBuffers)
     struct { uint8_t* data; uint32_t size; } m_buffers[NUM_STREAM_BUFFERS];   // +0x38
-    void*      m_streamThread = nullptr;  // +0x60 TODO: the refill thread (0x00508090)
+    // +0x58 / +0x5c: two events the original uses as a lock and a "buffer
+    // taken" signal; here a critical section and an auto-reset event.
+    void*      m_lock = nullptr;
+    void*      m_refill = nullptr;
+    void*      m_streamThread = nullptr;  // +0x60
     File*      m_file = nullptr;      // +0x68
 };
 
