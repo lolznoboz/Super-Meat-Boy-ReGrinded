@@ -26,13 +26,36 @@ enum MenuState
     MENU_LEVELS_FALL = 2,       // the same, Meat Boy falling onto the pad ("fallstart")
     MENU_WORLDMAP = 3,          // the chapter select ("idle")
     MENU_CHAPTER_INTRO = 6,     // the chapter's intro cutscene
+    MENU_CHARACTERS = 4,        // the character select
+    MENU_CHARACTER_PICKED = 5,  // a character picked ("characterselect" playing)
     MENU_LEVELS_START = 7,      // a level picked, Meat Boy jumping ("levelselect")
     MENU_LEVELSELECT = 8,       // a chapter picked ("levelselect" playing)
+    MENU_CHARACTERS_IN = 10,    // the curtain closing on the level select
     MENU_TITLE_START = 0xb,     // "press start"
     MENU_TITLE_STARTOUT = 0xc,  // start pressed, "startout" playing
     MENU_TITLE_OUT = 0xd,       // leaving the title ("titleout")
     MENU_MAIN = 0xf,            // the main menu ("mainmenu1" and the version)
     MENU_TITLE_BACK = 0x10,     // back to "press start" ("titleback")
+};
+
+// One character on the character select (0x2c bytes at +0x834, count
+// +0x824; built by 0x004c4a30). The *Text fields are locdb rows.
+struct CharacterMenuEntry
+{
+    int character = 0;      // +0x00 the character (0..29)
+    int onClip = -1;        // +0x04 "<n>-on"
+    int offClip = -1;       // +0x08 "<n>-off"
+    int lockedClip = -1;    // +0x0c "<n>-locked"
+    int blockedClip = -1;   // +0x10 "<n>-blocked"
+    int unlocked = 0;       // +0x14
+    int unk18 = 1;          // +0x18
+    int proText = 0;        // +0x1c
+    int conText = 0;        // +0x20
+    int nameText = 0;       // +0x24
+    int gameText = -1;      // +0x28 the game the character is from; -1 none
+
+    // The picture shown for it in the row.
+    int Face() const { return unlocked == 1 ? offClip : lockedClip; }
 };
 
 // One main menu item (0x14 bytes, built by 0x004ca6f0). The item is an
@@ -234,6 +257,29 @@ public:
     const char* LevelTitle() const;
     void RenderLevelMenu();
 
+    // The character select (SMBMenu.cpp; SMBMenuCharacters.cpp here).
+    // 0x004c4a30: loads chartrans.am and charactermenu.am the first time,
+    // then lists the characters to show.
+    void LoadCharacterMenu();
+    // 0x004cb8b0: binds its keys; `keepState` 0 opens the curtain.
+    void ShowCharacterMenu(int keepState);
+    // The curtain closes on the level select, then 0x004cb8b0.
+    void OpenCharacterMenu();
+    // 0x004c60a0 / 0x004c6100: the row turns towards the next (left key)
+    // or the previous (right key) character.
+    void NextCharacter();
+    void PreviousCharacter();
+    // 0x004c6430
+    void PickCharacter();
+    // 0x004c9b10: the picked character's clip has played: start the level.
+    void StartWithCharacter();
+    // 0x004c9df0: the name, game, pros and cons of the selected character.
+    void RefreshCharacterText();
+    // The state 4 / 5 part of 0x004c6c30.
+    void RenderCharacterMenu();
+    CharacterMenuEntry& CharacterAt(int index) { return m_characters[index]; }   // 0x004c01c0
+    int WrapCharacter(int index) const;
+
 private:
     LevelMenuItem* ItemForLevel(int level);
     void BuildMainMenuItem(int index, FlashLibrary* library, class FlashMovieClip* clip,
@@ -310,6 +356,26 @@ public:
     FlashLibraryInstance* m_worldRight1 = nullptr;          // +0x4c8
     FlashLibraryInstance* m_worldRight2 = nullptr;          // +0x4cc
     FlashLibraryInstance* m_gameTransLoad = nullptr;        // +0x4d0
+    FlashLibrary*         m_charLibrary = nullptr;          // +0x4d4 Menus/charactermenu.am
+    FlashLibrary*         m_charTransLibrary = nullptr;     // +0x4d8 Menus/chartrans.am
+    FlashLibraryInstance* m_curtainIn = nullptr;            // +0x4dc "curtiantransin"
+    FlashLibraryInstance* m_curtainOut = nullptr;           // +0x4e0 "curtiantransout"
+    FlashLibraryInstance* m_charSelect = nullptr;           // +0x4e4 "characterselect"
+    FlashLibraryInstance* m_codeSound = nullptr;            // +0x4e8 "codesound"
+    FlashLibraryInstance* m_selectIcon = nullptr;           // +0x4ec "selecticon"
+    // The four character pictures in each row clip: placeholder1, 3, 2, 4
+    // (2 is the middle). The turning rows have two sets.
+    FlashElement*         m_rightSlots[2][4] = {};          // +0x4f0 / +0x500 in "rowright"
+    FlashElement*         m_leftSlots[2][4] = {};           // +0x514 / +0x524 in "rowleft"
+    FlashElement*         m_idleSlots[4] = {};              // +0x538 in "rowidle"
+    FlashElement*         m_rowElement = nullptr;           // +0x54c the row in "characterselect"
+    FlashTextField*       m_characterText = nullptr;        // +0x550 "charactertext"
+    FlashTextField*       m_bandageNumber = nullptr;        // +0x554 "bandagenumber"
+    int                   m_rowLeftClip = -1;               // +0x558 "rowleft"
+    int                   m_rowRightClip = -1;              // +0x55c "rowright"
+    int                   m_rowIdleClip = -1;               // +0x560 "rowidle"
+    std::vector<CharacterMenuEntry> m_characters;           // +0x824 / +0x834
+    int                   m_selectedCharacter = 0;          // +0x8e4
     FlashLibrary*         m_pauseLibrary = nullptr;         // +0x57c
     FlashLibraryInstance* m_pauseIdle = nullptr;            // +0x580 "idle1"
     FlashLibraryInstance* m_pauseOverlay = nullptr;         // +0x584 "overlay1"

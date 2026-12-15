@@ -327,6 +327,10 @@ void GSMBMenu::Render()
             m_worldLevelSelect->Render();
         break;
     }
+    case MENU_CHARACTERS:
+    case MENU_CHARACTER_PICKED:
+        RenderCharacterMenu();
+        break;
     case MENU_LEVELS:
     case MENU_LEVELS_FALL:
     case MENU_CHAPTER_INTRO:
@@ -349,6 +353,10 @@ void GSMBMenu::Update()
 {
     // TODO: the HUD messages (0x00457090), the profile sign-in checks, the
     // online chapter and the menus' own popups (+0x1000, +0x101c).
+    if (m_state == MENU_CHARACTER_PICKED && m_charSelect && !m_charSelect->IsPlaying()) {
+        StartWithCharacter();   // 0x004c9b10
+        m_state = MENU_CHARACTERS;
+    }
     if (g_menuInputLock == 1 || m_state == 0x15)
         return;
     switch (m_state) {

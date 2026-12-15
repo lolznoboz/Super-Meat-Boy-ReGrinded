@@ -472,3 +472,17 @@ FUN_00466250,GSuperMeatBoy::LevelComplete,src/game/SMBGameLevel.cpp,partial
 FUN_00469ee0,OnLevelDoneKey,src/game/SMBGameLevel.cpp,partial
 FUN_004cd040,GSuperMeatBoy::ReturnToChapterMap,src/game/SMBMenuLevelSelect.cpp,partial
 FUN_004cd620,OnLevelLeftCovered,src/game/SMBMenuLevelSelect.cpp,partial
+FUN_004c4a30,GSMBMenu::LoadCharacterMenu,src/game/SMBMenuCharacters.cpp,partial
+FUN_00479910,AlwaysListed,src/game/SMBMenuCharacters.cpp,done
+FUN_00479550,SMBChapterData::TotalBandages,src/game/SMBChapterData.h,done
+FUN_004c9df0,GSMBMenu::RefreshCharacterText,src/game/SMBMenuCharacters.cpp,done
+FUN_004c9120,OnCharacterLeft,src/game/SMBMenuCharacters.cpp,done
+FUN_004c90c0,OnCharacterRight,src/game/SMBMenuCharacters.cpp,done
+FUN_004c91b0,OnCharacterSelect,src/game/SMBMenuCharacters.cpp,done
+FUN_004c9390,OnCurtainClosed,src/game/SMBMenuCharacters.cpp,done
+FUN_004cb8b0,GSMBMenu::ShowCharacterMenu,src/game/SMBMenuCharacters.cpp,partial
+FUN_004c60a0,GSMBMenu::NextCharacter,src/game/SMBMenuCharacters.cpp,done
+FUN_004c6100,GSMBMenu::PreviousCharacter,src/game/SMBMenuCharacters.cpp,done
+FUN_004c6430,GSMBMenu::PickCharacter,src/game/SMBMenuCharacters.cpp,done
+FUN_004c9b10,GSMBMenu::StartWithCharacter,src/game/SMBMenuCharacters.cpp,partial
+FUN_004703e0,SMBChapter::CharacterForLevel,src/game/SMBChapter.cpp,partial

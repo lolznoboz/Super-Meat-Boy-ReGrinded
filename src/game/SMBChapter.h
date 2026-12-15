@@ -77,6 +77,10 @@ public:
 
     // 0x00476f50: the world the menu shows (0 light, 1 dark).
     void SetSide(int side);
+    // 0x004703e0: 1 when the player picks the character for this chapter
+    // and side (*character 0); 0 when it is fixed (*character set, or left
+    // as it was for the warp zones). TODO: the race mode's own table.
+    int CharacterForLevel(int* character) const;
 
     // 0x00475a70: loads the chapter's intro (fintro.am ...) and plays its
     // first clip as a cutscene.

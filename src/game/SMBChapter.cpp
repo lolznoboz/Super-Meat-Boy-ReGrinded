@@ -266,6 +266,37 @@ const WarpZone* SMBChapter::Warp(int index) const
     return &m_warps[index];
 }
 
+// 0x004703e0
+int SMBChapter::CharacterForLevel(int* character) const
+{
+    int chapter = m_chapter;
+    int side = m_side;
+    if (chapter == 9) {
+        *character = 0;
+        return 0;
+    }
+    if (chapter == 7 || chapter == 6) {
+        if (side != 0 && side != 1)
+            return 0;
+    } else {
+        if (side == 0 || side == 1) {
+            if (m_overrideChar == -1) {
+                *character = 0;
+                return 1;
+            }
+            *character = m_overrideChar;
+            return 0;
+        }
+        return 0;
+    }
+    if (chapter == 7) {
+        *character = 6;
+        return 0;
+    }
+    *character = 0;   // chapter 6
+    return 0;
+}
+
 // 0x00476f50
 void SMBChapter::SetSide(int side)
 {

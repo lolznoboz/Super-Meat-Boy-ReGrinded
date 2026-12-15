@@ -88,6 +88,14 @@ public:
     int MaxBandages(int chapter) const;
     // 0x00479480: the bandages found in the current chapter.
     int Bandages() const { return m_chapters[m_currentChapter].bandages; }
+    // 0x00479550: the bandages of every chapter.
+    int TotalBandages() const
+    {
+        int total = 0;
+        for (int i = 0; i < kNumChapters; ++i)
+            total += m_chapters[i].bandages;
+        return total;
+    }
     // 0x00479860 / 0x00479820: the light boss can be fought / was beaten.
     bool IsBossUnlocked() const;
     bool IsBossBeaten() const { return (m_chapters[m_currentChapter].flags & 4) != 0; }

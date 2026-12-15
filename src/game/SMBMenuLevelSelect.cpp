@@ -346,6 +346,7 @@ void GSMBMenu::LoadLevelMenu(int chapter)
     int light = 1, dark = 1, warps = 0;
     m_levelItems.clear();
     m_levelWarps.clear();
+    m_characters.clear();   // +0x824 = 0
     m_levelItems.reserve(64);
     for (;;) {
         const ChapterLevel* level = g_chapter->Level(light - 1, 0, 1);
@@ -483,8 +484,8 @@ void GSMBMenu::LoadLevelMenu(int chapter)
         item.pad[0] = m_glitchPad;
         LinkItems(&item, &m_levelItems[0], 0);
     }
-    // TODO: 0x004c4a30 loads the character select (chartrans.am,
-    // charactermenu.am) and the warp zone's warp.am.
+    LoadCharacterMenu();   // 0x004c4a30
+    // TODO: the warp zone's warp.am.
 }
 
 // 0x004cd900
@@ -503,6 +504,7 @@ void GSMBMenu::UnloadLevelMenu()
     m_levelMenuChapter = 0;
     m_levelItems.clear();
     m_levelWarps.clear();
+    m_characters.clear();   // +0x824 = 0
     m_selectedItem = m_bossItem = m_returnItem = m_glitchItem = nullptr;
     m_leaderText = m_unlockText = m_darkText = m_levelName = m_parTime = m_bestTime = nullptr;
     m_levelGrade = m_bandageText = m_chapterPercent = m_completeText = nullptr;
@@ -1276,13 +1278,17 @@ void GSMBMenu::UpdateLevelStart()
         BindLevelMenuKeys();
         return;
     }
-    // 0x004703e0: the character the level is played with. With more than
-    // one character unlocked the character select comes first (state 10,
-    // "charselect" +0x4dc; TODO).
-    int character = g_chapter->m_overrideChar >= 0 ? g_chapter->m_overrideChar : 0;
-    // TODO: chapter 7's (and 6's) dark side forces characters 6 / 7.
-    CoverForLevel();
-    g_game->SetCharacter(character);
+    // 0x004703e0: the character the level is played with, or whether the
+    // player picks one. With more than one character unlocked the
+    // character select comes first.
+    int character = 0;
+    bool pick = g_chapter->CharacterForLevel(&character) == 1;
+    if (g_chapterData->m_flags < 2 || !pick) {
+        CoverForLevel();
+        g_game->SetCharacter(character);
+    } else {
+        OpenCharacterMenu();
+    }
 }
 
 } // namespace SMB_1
