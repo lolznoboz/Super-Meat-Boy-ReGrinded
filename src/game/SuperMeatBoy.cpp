@@ -132,6 +132,22 @@ public:
     void Render() override {}
 };
 
+// The game object is itself a render layer (vtable 0x0067f9c4), placed
+// among the level's layers: it draws the characters (0x00468540).
+class CharacterLayer : public RenderLayer
+{
+public:
+    void Render() override
+    {
+        if (g_game->m_state == 2)
+            return;
+        g_graphics->SetRenderState(RS_ALPHABLENDENABLE, 1);
+        g_graphics->SetRenderState(RS_SRCBLEND, 4);
+        g_graphics->SetRenderState(RS_DESTBLEND, 5);
+        RenderCharacters();   // 0x004e9fc0
+    }
+};
+
 // RenderSetupLayer (vtable slot 1 0x004687b0): first in the list. Clears
 // the screen and, while a level is played, moves the camera.
 class RenderSetupLayer : public RenderLayer
@@ -241,7 +257,7 @@ void GSuperMeatBoy::Init()
     // TODO: 0x0046c110 (0x220 bytes, +0x350) and its device callbacks;
     // in dev mode the first player's character.
 
-    m_gameLayer = new GameLayer;   // the level's layer (0x004f4010 adds it as an object)
+    m_gameLayer = new CharacterLayer;   // the game itself (0x004f4010 adds it as a layer)
     g_renderSetupLayer = new RenderSetupLayer;
     g_lightLayer = new GameLayer;
     g_bossLayer = new GameLayer;
@@ -450,8 +466,7 @@ void GSuperMeatBoy::Update()
         // TODO: 0x00461cd0
         break;
     case GAMESTATE_GAME:
-        // TODO: the level itself (0x0046a9d0: Meat Boy, the entities, the
-        // timer and the pause menu).
+        UpdateLevel();
         break;
     default:
         // TODO: the editor (1) and the other states.

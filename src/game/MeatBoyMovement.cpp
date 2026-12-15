@@ -1,0 +1,673 @@
+// MeatBoyCharactor movement and drawing (SuperMeatBoy\Src\MeatBoyCharactor.cpp):
+// the key callbacks, the step (0x004e3000), jumping, wall sliding and the
+// draw (0x004e1db0).
+//
+// The level's y axis points up: gravity (props value 7) is negative, a
+// floor is hit moving down (side 2) and a ceiling moving up (side 1).
+#include "MeatBoyCharactor.h"
+#include "SMBPalette.h"
+#include "SuperMeatBoy.h"
+#include "engine/Animation.h"
+#include "engine/Engine.h"
+#include "engine/Keyboard.h"
+
+#include <math.h>
+#include <stdlib.h>
+
+namespace SMB_1 {
+
+namespace {
+
+// 0x00452f00: rand() scaled into [lo, hi].
+int RandomInt(int lo, int hi)
+{
+    return (int)((float)rand() * 3.0517578e-05f * (float)((hi - lo) + 1) + (float)lo);
+}
+
+float StepSeconds()
+{
+    return g_engine ? (float)g_engine->TimeStep() : 0.0f;   // 0x004f9950
+}
+
+int ShapeOf(const LevelTile* tile)
+{
+    return (((const uint16_t*)tile)[1] >> 2) & 3;
+}
+
+// The slope bits of the flags (16-26, sign-extended); 5 when not on a slope.
+int SlopeField(uint32_t flags)
+{
+    return (int)(flags << 5) >> 0x15;
+}
+
+// 0x004e1620: whether the character stands on the slope `tile` it touched
+// on `side`; `corner` gets its corner (0x0048bba0). Only the floors
+// (corners 0 and 1, the right angle at the bottom) count, met from above or
+// from the low side.
+int OnSlope(const LevelTile* tile, const float* centre, int side, int* corner)
+{
+    int k = SlopeCorner(tile, centre);
+    *corner = k;
+    if (side == 1)
+        return 0;
+    if (k == 0) {
+        if (side == 4)
+            return 1;
+    } else if (k == 1) {
+        if (side == 8)
+            return 1;
+    } else {
+        return 0;
+    }
+    return side == 2 ? 1 : 0;
+}
+
+// 0x004e0ba0 .. 0x004e0c00: the keyboard callbacks, which pass the key on
+// to the character's own slot.
+void JumpKeyCallback(KeyState* key, void* arg)    { ((MeatBoyCharactor*)arg)->OnJumpKey(key); }
+void LeftKeyCallback(KeyState* key, void* arg)    { ((MeatBoyCharactor*)arg)->OnLeftKey(key); }
+void RightKeyCallback(KeyState* key, void* arg)   { ((MeatBoyCharactor*)arg)->OnRightKey(key); }
+void SpecialKeyCallback(KeyState* key, void* arg) { ((MeatBoyCharactor*)arg)->OnSpecialKey(key); }
+
+// 0x0048cd40: whether a tile beside the character holds it to a wall: any
+// tile with art outside the special group (TODO: the special group's own
+// blocks, +0x2eb0 / +0xda8).
+bool IsWallTile(const LevelTile* tile)
+{
+    return (*tile & 0xff) != 0;
+}
+
+} // namespace
+
+// 0x004e28e0. TODO: the online race (DAT_0070ac90), the gamepad bindings
+// (0x00505010 / 0x00504c80 with g_padJump, g_padSpecial, the d-pad and
+// the analog stick) and the second keyboard player (DAT_006f83d4).
+void MeatBoyCharactor::BindKeys()
+{
+    if (!g_keyboard)
+        return;
+    g_keyboard->SetCallback(g_keyJump, JumpKeyCallback, this);
+    g_keyboard->SetCallback(g_keySpecial, SpecialKeyCallback, this);
+    g_keyboard->SetCallback(g_keyLeft, LeftKeyCallback, this);
+    g_keyboard->SetCallback(g_keyRight, RightKeyCallback, this);
+}
+
+// 0x004e2d50
+void MeatBoyCharactor::OnSpecialKey(const KeyState* key)
+{
+    if (key->state == KEYSTATE_PRESSED || key->state == KEYSTATE_HELD)
+        m_flags |= CHARF_RUN;
+}
+
+// 0x004e1720
+void MeatBoyCharactor::OnJumpKey(const KeyState* key)
+{
+    if (key->state == KEYSTATE_PRESSED)
+        m_flags |= CHARF_JUMP_HELD | CHARF_JUMP_FRESH;
+    else if (key->state == KEYSTATE_HELD)
+        m_flags = (m_flags & ~CHARF_JUMP_FRESH) | CHARF_JUMP_HELD;
+    else
+        m_flags = (m_flags & ~CHARF_JUMP_HELD) | CHARF_JUMP_FRESH;
+}
+
+// 0x004e1770: on a wall the key only counts once it has been held for a
+// quarter of a second, so pushing away does not drop the character at once.
+void MeatBoyCharactor::OnLeftKey(const KeyState* key)
+{
+    if ((!(m_flags & CHARF_ON_WALL) || (uint32_t)key->heldMs > 250) &&
+        (key->state == KEYSTATE_PRESSED || key->state == KEYSTATE_HELD))
+        m_flags |= CHARF_LEFT;
+    else
+        m_flags &= ~CHARF_LEFT;
+}
+
+// 0x004e2b80
+void MeatBoyCharactor::OnRightKey(const KeyState* key)
+{
+    if ((!(m_flags & CHARF_ON_WALL) || (uint32_t)key->heldMs > 250) &&
+        (key->state == KEYSTATE_PRESSED || key->state == KEYSTATE_HELD))
+        m_flags |= CHARF_RIGHT;
+    else
+        m_flags &= ~CHARF_RIGHT;
+}
+
+// 0x004e0ab0
+bool MeatBoyCharactor::CanJump() const
+{
+    return !(m_flags & CHARF_AIRBORNE) && (m_flags & CHARF_JUMP_HELD) && (m_flags & CHARF_JUMP_FRESH);
+}
+
+// 0x004e0ad0
+bool MeatBoyCharactor::CanWallJump() const
+{
+    return (m_flags & CHARF_ON_WALL) && (m_flags & CHARF_JUMP_FRESH) && (m_flags & CHARF_JUMP_HELD);
+}
+
+// 0x004e16a0. TODO: the jump effect (0x004e07b0(1, ...)) and its sound.
+void MeatBoyCharactor::Jump()
+{
+    if (!CanJump())
+        return;
+    m_flags |= CHARF_AIRBORNE;
+    SetAnim(ANIM_JUMP);
+    m_flags |= CHARF_JUMPING;
+    m_velocity[1] = m_props.values[2];
+    m_jumpHeight = 0.0f;
+    m_jumpStartY = m_position[1];
+}
+
+// 0x004e47c0: off the wall, up and away from it. TODO: the wall jump
+// effect (0x004e07b0(3, ...)).
+void MeatBoyCharactor::WallJump()
+{
+    if (!CanWallJump())
+        return;
+    m_velocity[1] = m_props.values[3];
+    m_velocity[0] += m_props.values[4] * m_away;
+    SetAnim(ANIM_JUMP);
+    m_flags ^= CHARF_FACING_LEFT;
+    m_flags = (m_flags & ~CHARF_ON_WALL) | CHARF_JUMPING;
+}
+
+// 0x004e0e90
+void MeatBoyCharactor::ChooseAcceleration()
+{
+    m_accel = (m_flags & CHARF_RUN) ? m_props.values[0] : m_props.values[1];
+}
+
+// 0x004e2c40. TODO: the dust puffs (0x004e07b0(5 / 6, ...)) when the
+// timer runs out.
+void MeatBoyCharactor::UpdateRunning()
+{
+    m_dustTimer += StepSeconds();
+    float interval = (m_flags & CHARF_RUN) ? m_props.extra[1] : m_props.extra[2];
+    if (interval <= m_dustTimer)
+        m_dustTimer = 0.0f;
+    if (m_flags & CHARF_LEFT)
+        m_flags |= CHARF_FACING_LEFT;
+    else if (m_flags & CHARF_RIGHT)
+        m_flags &= ~CHARF_FACING_LEFT;
+}
+
+// 0x004e46f0. TODO: the wall landing effect (0x004e07b0(2, ...)).
+void MeatBoyCharactor::GrabWall(int side)
+{
+    (void)side;
+    if (m_anim != ANIM_WALLSLIDE) {
+        m_flags |= CHARF_CLIP_CHANGED;
+        std::vector<FlashLibraryInstance*>& variants = m_clips->states[ANIM_WALLSLIDE];
+        m_clipVariant = RandomInt(0, (int)variants.size() - 1);
+        m_clipTime = 0.0f;
+    }
+    m_flags |= CHARF_ON_WALL;
+    m_anim = ANIM_WALLSLIDE;
+}
+
+// 0x004e0f60. TODO: the landing splat (0x004e07b0(0, ...)).
+void MeatBoyCharactor::Land()
+{
+    if (m_anim != ANIM_LAND) {
+        m_flags |= CHARF_CLIP_CHANGED;
+        std::vector<FlashLibraryInstance*>& variants = m_clips->states[ANIM_LAND];
+        m_clipVariant = RandomInt(0, (int)variants.size() - 1);
+        m_clipTime = 0.0f;
+    }
+    m_anim = ANIM_LAND;
+    if (FlashLibraryInstance* clip = CurrentClip())
+        clip->Restart();
+    if ((m_flags & (CHARF_LEFT | CHARF_RIGHT)) == 0)
+        m_velocity[0] = 0.0f;
+    m_flags &= ~CHARF_JUMPING;
+}
+
+// 0x004e2bd0
+void MeatBoyCharactor::SetAnim(int state)
+{
+    if (state != m_anim) {
+        m_flags |= CHARF_CLIP_CHANGED;
+        std::vector<FlashLibraryInstance*>& variants = m_clips->states[state];
+        m_clipVariant = RandomInt(0, (int)variants.size() - 1);
+        m_clipTime = 0.0f;
+    }
+    m_anim = state;
+}
+
+FlashLibraryInstance* MeatBoyCharactor::CurrentClip() const
+{
+    if (!m_clips)
+        return nullptr;
+    const std::vector<FlashLibraryInstance*>& variants = m_clips->states[m_anim];
+    if (variants.empty())
+        return nullptr;
+    size_t index = (size_t)m_clipVariant < variants.size() ? (size_t)m_clipVariant : 0;
+    return variants[index];
+}
+
+// 0x004e0ec0. TODO: 0x00461560 and 0x004609f0(1) (the HUD).
+void MeatBoyCharactor::Appear()
+{
+    SetAnim(ANIM_APPEAR);
+    if (FlashLibraryInstance* clip = CurrentClip())
+        clip->Restart();
+}
+
+// 0x004e2420. TODO: after a death (CHARF_DEAD): the appear animation, the
+// death count and its achievements, the level reset (0x00462830,
+// 0x0050da60, 0x00493270, 0x004d69b0, 0x004f1a70) and the replay
+// recorder; the second player's start.
+void MeatBoyCharactor::Reset()
+{
+    TileLevel* level = g_game ? g_game->m_level : nullptr;
+    if (!level)
+        return;
+    m_velocity[0] = m_velocity[1] = 0.0f;
+    m_dirty = 1;
+    m_position[0] = level->m_start[0];
+    m_position[1] = level->m_start[1];
+    m_acceleration[0] = m_acceleration[1] = 0.0f;
+    m_contacts = TileContacts();
+    m_flags &= ~CHARF_NO_BLOOD;
+    m_flags = (m_flags & ~(CHARF_RIGHT | CHARF_LEFT | CHARF_JUMP_HELD)) | CHARF_JUMP_FRESH;
+    m_flags &= ~CHARF_DEAD;
+    m_cameraTarget[0] = m_position[0];
+    m_cameraTarget[1] = m_position[1];
+}
+
+// 0x004e3000
+void MeatBoyCharactor::Update()
+{
+    m_flags &= ~CHARF_CLIP_CHANGED;
+    // TODO: 0x00489d10(0x3f); the respawn requested by a death (bit 31 ->
+    // vtable +0x30); the death and appear states (14, 16); the replay
+    // ghosts (the clones, through +0x9dc) and the recorder (+0x7b8,
+    // 0x004bb640 / 0x004bb550).
+    m_flags = ((m_flags * 2) ^ m_flags) & 0x8000 ^ m_flags;
+    if (m_anim == ANIM_DEATH) {
+        // TODO: the recorder.
+    } else if (m_anim == ANIM_APPEAR) {
+        FlashLibraryInstance* clip = CurrentClip();
+        if (!clip || !clip->IsPlaying()) {
+            // TODO: 0x004609f0(0) and the recorder (0x004bb640).
+            SetAnim(ANIM_IDLE);
+        }
+    } else if (!Move()) {
+        return;
+    }
+
+    m_flags = (m_flags & 0xffffefa7) | CHARF_JUMP_FRESH;
+    m_cameraTarget[0] = m_position[0];
+    m_cameraTarget[1] = m_position[1];
+    // TODO: the light at the character (+0x824, 0x004fc8e0 / 0x004fc8c0(400)).
+}
+
+// The movement part of 0x004e3000. Returns false where the original leaves
+// the step early (a clone, a frozen character).
+bool MeatBoyCharactor::Move()
+{
+    if (m_isClone)
+        return false;
+    ChooseAcceleration();
+    float dt = StepSeconds();
+    m_timeAlive += dt;
+    if (m_flags & CHARF_FROZEN)
+        return false;
+
+    uint32_t wasFacingLeft = m_flags & CHARF_FACING_LEFT;
+    m_away = wasFacingLeft ? 1.0f : -1.0f;
+
+    // TODO: dying when the character leaves the camera's view (0x0051a270
+    // on the camera's frustum, with the recorder in mode 1).
+
+    // The ground direction: along a slope the last step touched.
+    float ground[2] = { 1.0f, 0.0f };   // DAT_0070b218
+    uint32_t wasOnSlope = (m_flags >> 9) & 1;
+    m_flags = (m_flags & 0xf805f5ff) | 0x50000;
+    uint32_t wasAirborne = (m_flags & CHARF_AIRBORNE) >> 1;
+    int slope = SlopeField(m_flags);
+    const TileContacts& c = m_contacts;
+    if (c.wallTile && ShapeOf(c.wallTile) == TILESHAPE_SLOPE) {
+        int on = OnSlope(c.wallTile, c.wallPoint, c.xSide, &slope);
+        m_flags = (m_flags & ~CHARF_ON_SLOPE) | (on << 9);
+        if (on) {
+            ground[0] = 1.0f;   // DAT_0070b224
+            ground[1] = 1.0f;
+        }
+        m_flags |= CHARF_SLOPE_WALL;
+    } else if (c.wallTile2 && ShapeOf(c.wallTile2) == TILESHAPE_SLOPE) {
+        int on = OnSlope(c.wallTile2, c.wallPoint2, c.xSide, &slope);
+        m_flags = (m_flags & ~CHARF_ON_SLOPE) | (on << 9);
+        if (on) {
+            ground[0] = 1.0f;
+            ground[1] = 1.0f;
+        }
+        m_flags |= CHARF_SLOPE_WALL;
+    } else if (c.floorTile && ShapeOf(c.floorTile) == TILESHAPE_SLOPE) {
+        int on = OnSlope(c.floorTile, c.floorPoint, c.ySide, &slope);
+        m_flags = (m_flags & ~CHARF_ON_SLOPE) | (on << 9);
+        if (on) {
+            ground[0] = 1.0f;
+            ground[1] = -1.0f;
+        }
+    } else if (c.floorTile2 && ShapeOf(c.floorTile2) == TILESHAPE_SLOPE) {
+        int on = OnSlope(c.floorTile2, c.floorPoint2, c.ySide, &slope);
+        m_flags = (m_flags & ~CHARF_ON_SLOPE) | (on << 9);
+        if (on) {
+            ground[0] = 1.0f;
+            ground[1] = -1.0f;
+        }
+    }
+    m_flags ^= (((uint32_t)slope << 16) ^ m_flags) & 0x7ff0000;
+    slope = SlopeField(m_flags);
+    if (!(m_flags & CHARF_ON_SLOPE))
+        m_flags = (m_flags & 0xf805ffff) | 0x50000;
+    if (m_flags & CHARF_FACING_LEFT)
+        ground[0] *= -1.0f;
+    // TODO: the conveyor tiles (0x004852e0, CHARF_CONVEYOR).
+    if (m_acceleration[1] > 0.0f)
+        m_flags &= ~CHARF_JUMPING;
+
+    float maxSpeed = m_accel * 30.0f;
+    float frames = dt * 60.0f;
+    int field = SlopeField(m_flags);
+    if (((field == 0 && m_velocity[0] < 0.0f) || (field == 1 && m_velocity[0] > 0.0f)) &&
+        (m_flags & CHARF_ON_SLOPE))
+        maxSpeed *= m_props.extra[3];
+
+    if (!(m_flags & CHARF_AIRBORNE)) {
+        int runAnim = (int)(((m_flags & CHARF_RUN) | 0x100) >> 6);
+        UpdateRunning();
+        if (m_flags & CHARF_LEFT) {
+            float a = m_accel * (m_velocity[0] > 0.0f ? m_props.extra[4] : 1.0f) * frames;
+            m_velocity[0] += ground[0] * a;
+            m_velocity[1] += ground[1] * a;
+            if (m_anim != ANIM_TURN)
+                SetAnim(runAnim);
+            m_flags |= CHARF_FACING_LEFT;
+        } else if (m_flags & CHARF_RIGHT) {
+            float a = m_accel * (m_velocity[0] < 0.0f ? m_props.extra[4] : 1.0f) * frames;
+            m_velocity[0] += ground[0] * a;
+            m_velocity[1] += ground[1] * a;
+            if (m_anim != ANIM_TURN)
+                SetAnim(runAnim);
+            m_flags &= ~CHARF_FACING_LEFT;
+        } else if (m_anim != ANIM_TURN && m_anim != ANIM_LAND) {
+            m_velocity[0] = 0.0f;
+            int idle;
+            if (slope == 0)
+                idle = (m_flags & CHARF_FACING_LEFT) ? ANIM_SLANTUP : ANIM_SLANTDOWN;
+            else if (slope == 1)
+                idle = (m_flags & CHARF_FACING_LEFT) ? ANIM_SLANTDOWN : ANIM_SLANTUP;
+            else
+                idle = ANIM_IDLE;
+            SetAnim(idle);
+        }
+    } else {
+        // Letting go of jump stops the rise once it is a tile high.
+        if (m_flags & CHARF_JUMPING) {
+            float h = fabsf(m_position[1] - m_jumpStartY);
+            if (m_jumpHeight < h)
+                m_jumpHeight = h;
+            if (!(m_flags & CHARF_JUMP_HELD) && m_velocity[1] > 0.0f && kTileSize <= m_jumpHeight)
+                m_velocity[1] = 0.0f;
+        }
+        if (m_flags & CHARF_LEFT) {
+            float a = m_velocity[0] > 0.0f ? m_props.extra[4] * m_accel : m_accel;
+            m_velocity[0] -= a * frames;
+            if (!(m_flags & CHARF_FACING_LEFT)) {
+                SetAnim(m_velocity[1] < 0.0f ? ANIM_DOWNTURN : ANIM_UPTURN);
+                if (FlashLibraryInstance* clip = CurrentClip())
+                    clip->Restart();
+            }
+            m_flags |= CHARF_FACING_LEFT;
+        } else if (m_flags & CHARF_RIGHT) {
+            float a = m_velocity[0] < 0.0f ? m_props.extra[4] * m_accel : m_accel;
+            m_velocity[0] += a * frames;
+            if (m_flags & CHARF_FACING_LEFT) {
+                SetAnim(m_velocity[1] < 0.0f ? ANIM_DOWNTURN : ANIM_UPTURN);
+                if (FlashLibraryInstance* clip = CurrentClip())
+                    clip->Restart();
+            }
+            m_flags &= ~CHARF_FACING_LEFT;
+        }
+        WallJump();
+    }
+    Jump();
+
+    if (m_velocity[0] < -maxSpeed)
+        m_velocity[0] = -maxSpeed;
+    else if (m_velocity[0] > maxSpeed)
+        m_velocity[0] = maxSpeed;
+    if (!(m_flags & CHARF_AIRBORNE) && (m_flags & CHARF_ON_SLOPE))
+        m_velocity[1] = fabsf(m_velocity[0]) * ground[1];
+
+    if (wasFacingLeft != (m_flags & CHARF_FACING_LEFT)) {
+        bool restart = true;
+        if (!(m_flags & CHARF_AIRBORNE))
+            SetAnim(ANIM_TURN);
+        else if (!(m_flags & CHARF_ON_WALL))
+            SetAnim(m_velocity[1] <= 0.0f ? ANIM_DOWNTURN : ANIM_UPTURN);
+        else
+            restart = false;
+        if (restart) {
+            if (FlashLibraryInstance* clip = CurrentClip())
+                clip->Restart();
+        }
+    }
+
+    m_drag = m_props.values[6];
+    m_halfSize[0] = m_halfSize[1] = m_props.values[8];
+    if (!(m_flags & CHARF_ON_SLOPE) && wasOnSlope == 1 && !(m_flags & CHARF_JUMP_HELD))
+        m_velocity[1] = 0.0f;
+
+    Integrate(dt);
+    TileLevel* level = g_game ? g_game->m_level : nullptr;
+    if (level)
+        level->Collide(this, &m_contacts);
+
+    // TODO: the bounds of the two boxes (0x00518370); the hazards
+    // (0x0048e550, 0x004d5470, 0x004f1a80), which kill the character
+    // (state 14, vtable +0x6c, CHARF_DEAD); the blood left on the tiles
+    // touched (0x0048f000 / 0x0046b760); the special tiles pushing the
+    // character (0x00485820).
+
+    float gravity = m_props.values[7];
+    if (m_flags & CHARF_ON_WALL)
+        gravity *= 1.0f - m_props.values[5];
+    m_acceleration[1] += gravity;
+
+    {
+        const LevelTile* floor1 = m_contacts.floorTile;
+        const LevelTile* floor2 = m_contacts.floorTile2;
+        if ((m_flags & CHARF_AIRBORNE) && wasAirborne == 1) {
+            // Landed on a floor (or, with gravity reversed, a ceiling)?
+            bool hitFlat = (floor2 && ShapeOf(floor2) != TILESHAPE_SLOPE) ||
+                           (floor1 && ShapeOf(floor1) != TILESHAPE_SLOPE);
+            int landSide = 0.0f < m_props.values[7] ? 1 : 2;
+            if ((hitFlat && m_contacts.ySide == landSide) || (m_flags & CHARF_ON_SLOPE))
+                m_flags &= ~(CHARF_AIRBORNE | CHARF_ON_WALL);
+
+            if (m_flags & CHARF_AIRBORNE)
+                UpdateAirborne();
+        }
+
+        if ((!(m_flags & CHARF_AIRBORNE) && wasAirborne == 1) ||
+            (wasOnSlope == 0 && (m_flags & CHARF_ON_SLOPE))) {
+            Land();
+            if ((m_flags & CHARF_ON_SLOPE) && (m_flags & (CHARF_LEFT | CHARF_RIGHT)) == 0)
+                m_velocity[0] = 0.0f;
+        }
+        if (!m_contacts.floorTile2 && !m_contacts.floorTile && !(m_flags & CHARF_ON_SLOPE))
+            m_flags |= CHARF_AIRBORNE;
+        if (m_anim != ANIM_FALLSTART && m_anim != ANIM_WALLSLIDE && m_anim != ANIM_LAND &&
+            m_anim != ANIM_FALLSTOP && !m_contacts.floorTile2 && !m_contacts.floorTile &&
+            m_velocity[1] < 0.0f && !(m_flags & CHARF_ON_SLOPE)) {
+            SetAnim(ANIM_FALL);
+            m_flags = (m_flags & ~CHARF_ON_WALL) | CHARF_AIRBORNE;
+        }
+    }
+    return true;
+}
+
+// The airborne part of 0x004e3000 after the collision: the falling clip,
+// and holding on to a wall the character touches.
+void MeatBoyCharactor::UpdateAirborne()
+{
+    if (m_velocity[1] < 0.0f && m_anim != ANIM_FALL && m_anim != ANIM_FALLSTOP &&
+        m_anim != ANIM_WALLSLIDE)
+        SetAnim(ANIM_FALLSTART);
+
+    // TODO: the moving blocks (0x0048fc00 on the palette's +0x2dd4 list),
+    // which the character holds on to first.
+    const LevelTile* wall2 = m_contacts.wallTile2;
+    const LevelTile* wall1 = m_contacts.wallTile;
+    if (!(m_flags & CHARF_ON_SLOPE) && (wall2 || wall1)) {
+        // Ran into a wall this step.
+        int corner1 = 0, corner2;
+        if (!wall1) {
+            corner2 = SlopeCorner(wall2, m_contacts.wallPoint2);
+        } else {
+            corner1 = SlopeCorner(wall1, m_contacts.wallPoint);
+            corner2 = 0;
+        }
+        int side = m_contacts.xSide;
+        if ((wall2 && ((side == 4 && corner1 != 2) || (side == 8 && corner1 != 3))) ||
+            (wall1 && ((side == 4 && corner2 != 2) || (side == 8 && corner2 != 3)))) {
+            GrabWall(side);
+            if (m_contacts.xSide == 8)
+                m_flags &= ~CHARF_FACING_LEFT;
+            else
+                m_flags |= CHARF_FACING_LEFT;
+        }
+        return;
+    }
+    if (wall2 || wall1)
+        return;
+
+    // Touching a wall without running into it: the tiles just beside the
+    // box.
+    TileLevel* level = g_game->m_level;
+    float reach = m_props.values[9] + 1.0f;
+    float leftAt[2] = { m_position[0] - reach, m_position[1] };
+    float rightAt[2] = { m_position[0] + reach, m_position[1] };
+    float leftCentre[2], rightCentre[2];
+    int column, row;
+    level->TileAt(leftAt, leftCentre, &column, &row);
+    LevelTile* left = level->TileAtCell(column, row);
+    level->TileAt(rightAt, rightCentre, &column, &row);
+    LevelTile* right = level->TileAtCell(column, row);
+    int leftCorner = SlopeCorner(left, leftCentre);
+    int rightCorner = SlopeCorner(right, rightCentre);
+    uint16_t leftWord = ((const uint16_t*)left)[1];
+    uint16_t rightWord = ((const uint16_t*)right)[1];
+
+    bool onLeft = false;
+    // Bit 8 of the second word: the tile's right face is open; bit 9 its left.
+    if (IsWallTile(left) && (leftWord & 0x100) && (*left & 0xff) != 0 && (leftWord & 0xc) != 0xc &&
+        (leftCorner == 3 || leftCorner == 1 || leftCorner == 5)) {
+        onLeft = true;
+        m_flags |= CHARF_FACING_LEFT;
+        // TODO: blood on the wall (0x0046b760), the crumbling blocks
+        // (0x00486160) and the special push tiles (0x00485820).
+        GrabWall(4);
+    }
+    if (IsWallTile(right) && (rightWord & 0x200) && (*right & 0xff) != 0 && (rightWord & 0xc) != 0xc &&
+        (rightCorner == 2 || rightCorner == 0 || rightCorner == 5)) {
+        m_flags &= ~CHARF_FACING_LEFT;
+        GrabWall(8);
+    } else if (!onLeft) {
+        m_flags &= ~CHARF_ON_WALL;
+        if (m_velocity[1] <= 0.0f || m_anim == ANIM_JUMP || m_anim == ANIM_JUMPSTOP) {
+            if (m_velocity[1] < 0.0f && m_anim != ANIM_FALL && m_anim != ANIM_FALLSTOP &&
+                m_anim != ANIM_FALLSTART)
+                SetAnim(ANIM_FALLSTART);
+        } else {
+            SetAnim(ANIM_JUMP);
+        }
+        return;
+    }
+    m_flags |= CHARF_ON_WALL;
+    SetAnim(ANIM_WALLSLIDE);
+}
+
+// 0x004e2260 -> 0x004e1db0(this, nullptr, 0). TODO: the clones (vtable
+// +0x24, 0x004e22f0), the shadow (0x004d90a0), the replay ghost's alpha
+// (+0xa40), the light (0x00502d70) and the effects (0x004e2390).
+void MeatBoyCharactor::Render()
+{
+    FlashLibraryInstance* clip = CurrentClip();
+    if (!clip)
+        return;
+    clip->m_time = m_clipTime;
+    // TODO: a finished death clip asks for the respawn (bit 31); clones
+    // are not drawn then.
+    if (m_anim == ANIM_APPEAR && !clip->IsPlaying()) {
+        SetAnim(ANIM_IDLE);
+        clip = CurrentClip();
+        if (!clip)
+            return;
+        clip->m_time = m_clipTime;
+    }
+    clip->m_colorMult[3] = 1.0f;
+
+    float sx = (m_flags & CHARF_FACING_LEFT) ? 1.0f : -1.0f;
+    if (m_anim == ANIM_TURN)
+        sx = -sx;
+    if (m_anim == ANIM_FALLSTOP || m_anim == ANIM_JUMPSTOP)
+        sx *= -1.0f;
+    const float* offset = m_props.vec2[m_anim < 24 ? m_anim : 0];
+    float at[2] = { sx * offset[0], offset[1] };
+    float scaleX = sx;
+    if (m_anim == ANIM_SLANTDOWN || m_anim == ANIM_SLANTUP) {
+        // Standing on a slope: the slant clips face along it.
+        uint32_t field = m_flags & 0x7ff0000;
+        if (m_flags & CHARF_FACING_LEFT)
+            scaleX = field != 0 ? 1.0f : -1.0f;
+        else
+            scaleX = field == 0x10000 ? 1.0f : -1.0f;
+    }
+    float lean = 0.0f;   // +0xbc
+    if ((m_flags & CHARF_ON_SLOPE) && m_anim != ANIM_SLANTDOWN && m_anim != ANIM_SLANTUP) {
+        // Running on a slope: the clip leans 45 degrees with it, and its
+        // offset turns the other way (0x00451a40 / 0x00452520).
+        float turn = (m_flags & 0x7ff0000) == 0 ? 0.7853982f : -0.7853982f;
+        float cs = cosf(turn), sn = sinf(turn);
+        at[0] = offset[0] * cs - offset[1] * sn;
+        at[1] = offset[0] * sn + offset[1] * cs;
+        lean = -turn;
+    }
+    if (0.0f < m_props.values[7])
+        at[1] = -at[1];
+    clip->m_position[0] = m_position[0] + at[0];
+    clip->m_position[1] = m_position[1] + at[1];
+    clip->m_scale[0] = m_halfSize[0] * scaleX;
+    clip->m_scale[1] = 0.0f < m_props.values[7] ? -m_halfSize[1] : m_halfSize[1];
+    clip->m_skew[0] = clip->m_skew[1] = lean;
+    clip->Render();
+    m_clipTime = clip->m_time;
+
+    // One-shot clips lead on to the next state when they end.
+    if (clip->IsPlaying())
+        return;
+    int next;
+    switch (m_anim) {
+    case ANIM_TURN:
+        next = (int)(((m_flags & CHARF_RUN) | 0x100) >> 6);
+        break;
+    case ANIM_UPTURN:
+    case ANIM_DOWNTURN:
+        next = m_velocity[1] <= 0.0f ? ANIM_FALL : ANIM_JUMP;
+        break;
+    case ANIM_FALLSTART:
+        next = ANIM_FALL;
+        break;
+    case ANIM_LAND:
+        next = ANIM_IDLE;
+        break;
+    default:
+        return;
+    }
+    clip->Restart();
+    SetAnim(next);
+}
+
+} // namespace SMB_1

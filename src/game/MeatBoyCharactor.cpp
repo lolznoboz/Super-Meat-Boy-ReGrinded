@@ -118,9 +118,11 @@ MeatBoyCharactor::MeatBoyCharactor(const std::string& libraryPath, int type)
     // TODO: +0x9dc = DAT_0070a230 (the 0x190-byte object from 0x004babd0),
     // reset by 0x004bb590.
     LoadProps(libraryPath);
-    // TODO: the collision shapes built from props values 9 and 10
-    // (0x00517c80 -> +0x44 and +0x71c); +0xb4 / +0xb8 = value 8; and the
-    // input callbacks (0x004e28e0).
+    SetUpBoxes();
+    // TODO: the hazard box (props value 10, 0x00517c80 -> +0x71c). The
+    // original also binds the keys here (0x004e28e0), so the character
+    // loaded last owns them until LoadCharacterSlot binds the player's;
+    // that is left to LoadCharacterSlot so the menus keep theirs.
     Log::Unindent(g_engineLog);
     Log_Printf(g_engineLog, "Finished Loading Character: %s", libraryPath.c_str());
 }
@@ -136,7 +138,7 @@ MeatBoyCharactor::MeatBoyCharactor(const MeatBoyCharactor& source, int cloneInde
     m_unk9dc = source.m_unk9dc;
     m_clips = source.m_clips;
     m_props = source.m_props;   // 0x004e0260
-    // TODO: the collision shapes, as in the main constructor.
+    SetUpBoxes();
     Log::Unindent(g_engineLog);
     Log_Printf(g_engineLog, "Finished Charactor");
 }
@@ -284,6 +286,15 @@ void MeatBoyCharactor::LoadProps(const std::string& libraryPath)
     }
 }
 
+// The box that hits tiles (+0x44, 0x00517c80 with props value 9 as its
+// half size) and the sprite scale (+0xb4 / +0xb8, value 8).
+void MeatBoyCharactor::SetUpBoxes()
+{
+    m_hitHalfSize[0] = m_hitHalfSize[1] = m_props.values[9];
+    m_ownerHalfSize = m_hitHalfSize;
+    m_halfSize[0] = m_halfSize[1] = m_props.values[8];
+}
+
 // 0x004e15d0
 void MeatBoyCharactor::Initialize()
 {
@@ -361,14 +372,46 @@ MeatBoyCharactor* LoadCharacterSlot(int type, int secondPlayer, int notListed)
 {
     std::map<int, MeatBoyCharactor*>& slots = SlotTable(secondPlayer);
     auto it = slots.find(type);
-    if (it != slots.end()) {
-        // TODO: the old character is released through vtable +0x30, and
-        // for the first player its input callbacks (0x004e28e0) and
-        // library memory label are reset.
+    if (it == slots.end()) {
+        MeatBoyCharactor* c = CreateCharacter(type, secondPlayer, notListed);
+        slots[type] = c;
+        if (!notListed && !secondPlayer)
+            c->BindKeys();   // the constructor's 0x004e28e0
+        return c;
     }
-    MeatBoyCharactor* c = CreateCharacter(type, secondPlayer, notListed);
-    slots[type] = c;
+    // Loaded before: reset and reused.
+    MeatBoyCharactor* c = it->second;
+    c->Reset();
+    c->m_flags = (c->m_flags & ~0x10000000u) | ((uint32_t)secondPlayer << 28 & 0x10000000u);
+    if (notListed)
+        return c;
+    CharacterList().push_back(c);   // 0x004e9340
+    if (!secondPlayer) {
+        c->BindKeys();
+        // TODO: the library's memory label (0x0044ad80) and 0x00456fd0(9).
+    }
     return c;
+}
+
+// 0x004e9cd0: takes `c` off the character list. TODO: 0x004e1be0.
+void RemoveCharacter(MeatBoyCharactor* c)
+{
+    if (!c)
+        return;
+    std::vector<MeatBoyCharactor*>& list = CharacterList();
+    for (size_t i = 0; i < list.size(); ++i) {
+        if (list[i] == c) {
+            list.erase(list.begin() + i);
+            return;
+        }
+    }
+}
+
+// 0x004e9fc0: draws every character on the list.
+void RenderCharacters()
+{
+    for (MeatBoyCharactor* c : CharacterList())
+        c->Render();
 }
 
 } // namespace SMB_1

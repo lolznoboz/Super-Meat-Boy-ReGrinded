@@ -1,5 +1,6 @@
 // Src\LevelBase.cpp
 #include "LevelBase.h"
+#include "SceneObject2D.h"
 #include "Camera.h"
 #include "Engine.h"
 #include "Graphics.h"
@@ -181,6 +182,159 @@ void TileLevel::RemoveLayers()
 }
 
 // 0x0050c560
+int TileLevel::TileAt(const float* pos, float* centre, int* column, int* row) const
+{
+    int index = TileAt(pos, column, row);
+    centre[0] = m_origin[0] + (float)*column * kTileSize + kTileSize * 0.5f;
+    centre[1] = m_origin[1] + (float)*row * kTileSize + kTileSize * 0.5f;
+    return index;
+}
+
+// 0x0050c370
+LevelTile* TileLevel::TileAtCell(int column, int row, int layer) const
+{
+    if (column < 0)
+        column = 0;
+    if (column > m_width - 1)
+        column = m_width - 1;
+    if (row < 0)
+        row = 0;
+    if (row > m_height - 1)
+        row = m_height - 1;
+    int index = m_width * row + column;
+    if (layer == 1)
+        return m_tileData[1] + index;   // +0x04
+    if (layer == 2)
+        return m_tileData[2] + index;   // +0x08
+    return m_tileData[0] + index;
+}
+
+// 0x0050e230
+void TileLevel::Collide(SceneObject2D* obj, TileContacts* contacts)
+{
+    float end[2] = { obj->m_position[0], obj->m_position[1] };
+    float start[2] = { obj->m_prevPosition[0], obj->m_prevPosition[1] };
+    float delta[2] = { end[0] - start[0], end[1] - start[1] };
+    float distance = sqrtf(delta[0] * delta[0] + delta[1] * delta[1]);
+    float halfTile = kTileSize * 0.5f;
+    if (distance <= halfTile) {
+        CollideStep(obj, obj->m_prevPosition, contacts);
+        return;
+    }
+    float dir[2];
+    if (obj->m_speed > 0.0f) {
+        dir[0] = obj->m_moveVelocity[0] / obj->m_speed;   // 0x00455510
+        dir[1] = obj->m_moveVelocity[1] / obj->m_speed;
+    } else {
+        dir[0] = 0.0f;
+        dir[1] = 1.0f;
+    }
+    int steps = (int)(float)ceil((double)(distance / halfTile));
+    float step = distance / (float)steps;
+    float at[2] = { start[0], start[1] };
+    for (int i = 0; i < steps; ++i) {
+        float from[2] = { at[0], at[1] };
+        at[0] += dir[0] * step;
+        at[1] += dir[1] * step;
+        obj->m_dirty = 1;
+        obj->m_position[0] = at[0];
+        obj->m_position[1] = at[1];
+        if (CollideStep(obj, from, contacts) == 1) {
+            // Stopped: the blocked axis stays where the hit left it, the
+            // other one moves on to the end.
+            float result[2] = { end[0], end[1] };
+            if (contacts->ySide != 0)
+                result[1] = obj->m_position[1];
+            if (contacts->xSide != 0)
+                result[0] = obj->m_position[0];
+            obj->m_dirty = 1;
+            obj->m_position[0] = result[0];
+            obj->m_position[1] = result[1];
+            return;
+        }
+    }
+    obj->m_dirty = 1;
+    obj->m_position[0] = end[0];
+    obj->m_position[1] = end[1];
+}
+
+// 0x0050e440
+int TileLevel::CollideStep(SceneObject2D* obj, const float* prevPos, TileContacts* c)
+{
+    c->floorTile = c->floorTile2 = c->wallTile2 = c->wallTile = nullptr;
+    c->ySide = c->xSide = 0;
+    float pos[2] = { obj->m_position[0], obj->m_position[1] };
+    float velocity[2] = { obj->m_velocity[0], obj->m_velocity[1] };
+    float move[2] = { obj->m_moveVelocity[0], obj->m_moveVelocity[1] };
+    const float* half = obj->HalfSize();
+    float hw = half[0], hh = half[1];
+    int hit = 0;
+    LevelTile* wallHits[2] = {};
+    int numWallHits = 0;
+    int column, row;
+
+    // Sideways: the two corners in front, at the old height.
+    if (move[0] != 0.0f) {
+        int side = move[0] > 0.0f ? 8 : 4;
+        float x = move[0] > 0.0f ? hw : -hw;
+        float probe[2] = { pos[0] + x, prevPos[1] - hh };
+        LevelTile* tile = m_tileData[0] + TileAt(probe, c->wallPoint, &column, &row);
+        if (m_palette->CollideTile(tile, pos, prevPos, velocity, obj, c->wallPoint, side, 0) == 1) {
+            c->xSide = side;
+            c->wallTile = tile;
+            wallHits[numWallHits++] = tile;
+            hit = 1;
+        }
+        probe[0] = pos[0] + x;
+        probe[1] = prevPos[1] + hh;
+        tile = m_tileData[0] + TileAt(probe, c->wallPoint2, &column, &row);
+        if (m_palette->CollideTile(tile, pos, prevPos, velocity, obj, c->wallPoint2, side, 0) == 1) {
+            c->xSide = side;
+            wallHits[numWallHits++] = tile;
+            c->wallTile2 = tile;
+            hit = 1;
+        }
+    }
+
+    // Up or down: the two corners in front, at the old x.
+    if (move[1] != 0.0f) {
+        int side = move[1] > 0.0f ? 1 : 2;
+        float y = move[1] > 0.0f ? hh : -hh;
+        float* points[2] = { c->floorPoint, c->floorPoint2 };
+        float xs[2] = { hw, -hw };
+        for (int i = 0; i < 2; ++i) {
+            float probe[2] = { prevPos[0] + xs[i], pos[1] + y };
+            LevelTile* tile = m_tileData[0] + TileAt(probe, points[i], &column, &row);
+            bool skip = false;
+            if (c->skipWallTiles != 0) {
+                for (int j = 0; j < numWallHits; ++j)
+                    if (wallHits[j] == tile)
+                        skip = true;
+            }
+            if (skip) {
+                if (i == 0)
+                    continue;
+                break;
+            }
+            if (m_palette->CollideTile(tile, pos, prevPos, velocity, obj, points[i], side, 0) == 1) {
+                c->ySide = side;
+                if (i == 0)
+                    c->floorTile = tile;
+                else
+                    c->floorTile2 = tile;
+                hit = 1;
+            }
+        }
+    }
+
+    obj->m_dirty = 1;
+    obj->m_position[0] = pos[0];
+    obj->m_position[1] = pos[1];
+    obj->m_velocity[0] = velocity[0];
+    obj->m_velocity[1] = velocity[1];
+    return hit;
+}
+
 int TileLevel::TileAt(const float* pos, int* column, int* row) const
 {
     int c = (int)floor((pos[0] - m_origin[0]) / kTileSize);

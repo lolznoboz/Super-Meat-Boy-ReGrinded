@@ -1,5 +1,6 @@
 // The level camera (SuperMeatBoy\Src\SuperMeatBoy.cpp)
 #include "SMBGameCamera.h"
+#include "MeatBoyCharactor.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Camera.h"
@@ -75,8 +76,7 @@ void SMBGameCamera::Snap()
     m_eye[3] = 0.0f;
 }
 
-// 0x00462a90. Only the one-point camera is rebuilt; it follows the level
-// start until Meat Boy is (0x00466c60 gives his position).
+// 0x00462a90. Only the one-point camera is rebuilt: it follows Meat Boy.
 void SMBGameCamera::Update()
 {
     Camera& c = GameCamera();
@@ -99,9 +99,15 @@ void SMBGameCamera::Update()
         float t = 0.0f;
         if (m_first && m_first->next == nullptr) {
             from[0] = m_eye[0]; from[1] = m_eye[1]; from[2] = m_eye[2]; from[3] = m_eye[3];
-            // TODO: Meat Boy's position (0x00466c60); the level start until then.
-            to[0] = level->m_start[0];
-            to[1] = level->m_start[1];
+            // Meat Boy's position (0x00466c60); the level start without
+            // him. TODO: the replay ghost's (DAT_0070b3e4).
+            if (g_game->m_player) {
+                to[0] = g_game->m_player->CameraTarget()[0];
+                to[1] = g_game->m_player->CameraTarget()[1];
+            } else {
+                to[0] = level->m_start[0];
+                to[1] = level->m_start[1];
+            }
             to[2] = m_first->position[2];
             t = 0.25f;
             bool wide = g_aspectMode == 2 &&

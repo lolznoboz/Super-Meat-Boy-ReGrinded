@@ -44,6 +44,7 @@ add_executable(SuperMeatBoy WIN32
     src/game/main.cpp
     src/game/SuperMeatBoy.cpp
     src/game/MeatBoyCharactor.cpp
+    src/game/MeatBoyMovement.cpp
     src/game/MeatHUD.cpp
     src/game/SMBMenu.cpp
     src/game/SMBMenuLevelSelect.cpp
@@ -75,6 +76,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/ShaderFragments.cpp
     src/engine/ShaderLibrary.cpp
     src/engine/Sprite.cpp
+    src/engine/SceneObject2D.cpp
     src/engine/Texture.cpp
     src/engine/TexturePackage.cpp
     src/engine/VertexBuffer.cpp

@@ -23,6 +23,8 @@ class File;
 namespace SMB_1 {
 
 class Camera;
+class SceneObject2D;
+struct TileContacts;
 class TileLevel;
 class TileLevelSetPiece;
 
@@ -46,6 +48,12 @@ public:
     virtual void DrawCachedTiles(void* cache) {}                      // 3  0x00492030 TODO
     virtual void DrawObject(TileLevelSetPiece* object, int unused) = 0;   // 5  0x00490b70
     virtual void DrawLayerExtras(int layerIndex) {}                   // 6  0x00494500 TODO (the entities)
+    // 8 (0x004864e0): pushes `obj` (at `pos`, from `prevPos`, moving at
+    // `velocity`) out of `tile`, whose centre is `centre`, when it moved
+    // into the face `side` (1 up, 2 down, 4 left, 8 right). Returns 1 on a
+    // hit; `pos` and `velocity` are changed.
+    virtual int CollideTile(LevelTile* tile, float* pos, const float* prevPos, float* velocity,
+                            SceneObject2D* obj, const float* centre, int side, int useTileMask) { return 0; }
 };
 
 // One placed object (0x50 bytes; constructor 0x0050a6b0, vtable 0x00693648).
@@ -124,6 +132,17 @@ public:
 
     // 0x0050c560: the tile column and row under `pos`, clamped to the level.
     int TileAt(const float* pos, int* column, int* row) const;
+    // 0x0050c560 with its centre output: also the centre of the tile.
+    int TileAt(const float* pos, float* centre, int* column, int* row) const;
+    // 0x0050c370: the tile at (column, row), clamped to the level, in tile
+    // layer `layer` (0 the one that collides).
+    LevelTile* TileAtCell(int column, int row, int layer = 0) const;
+
+    // 0x0050e230: moves `obj` from its previous position to its position
+    // in steps of half a tile, stopping it at the first tile it hits.
+    void Collide(SceneObject2D* obj, TileContacts* contacts);
+    // 0x0050e440: one step: the tiles in front of the box's corners.
+    int CollideStep(SceneObject2D* obj, const float* prevPos, TileContacts* contacts);
 
     uint16_t Width() const  { return m_width; }
     uint16_t Height() const { return m_height; }

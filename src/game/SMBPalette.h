@@ -23,6 +23,7 @@ class PropertiesFile;
 class Sprite;
 class TextureAtlas;
 class TileSheet;
+class SceneObject2D;
 
 class SMBPalette : public TilePalette
 {
@@ -39,6 +40,8 @@ public:
     void EndTiles() override;                                          // 0x0051c0d0
     void DrawTile(const LevelTile* tile, const float* pos) override;   // 0x00491e60
     void DrawObject(TileLevelSetPiece* object, int unused) override;   // 0x00490b70
+    int  CollideTile(LevelTile* tile, float* pos, const float* prevPos, float* velocity,
+                     SceneObject2D* obj, const float* centre, int side, int useTileMask) override;   // 0x004864e0
 
 private:
     // 0x00488410: the vertex streams, tile sheet, backgrounds, parallax
@@ -79,6 +82,25 @@ private:
     int            m_levelEndClip = -1;          // +0x2e94 "levelend1" in the obstacles (DAT_0070a3b4 points here)
     int            m_bandaidClip = -1;           // +0x2eec "bandaid"
 };
+
+// Tile shapes (bits 2-3 of a tile's second word).
+enum TileShape
+{
+    TILESHAPE_FULL = 0,
+    TILESHAPE_HALF = 1,        // half a tile
+    TILESHAPE_SLOPE = 2,       // a triangle filling half the tile
+    TILESHAPE_SMALLSLOPE = 3,  // a quarter triangle: never collides
+};
+
+// 0x0048b1e0: the faces of `tile` (centre `centre`) a mover can hit: 2 its
+// top (the tile above is open), 1 its bottom, 8 its left, 4 its right,
+// and for slopes 0x10 / 0x20 their sides.
+uint32_t TileFaces(const LevelTile* tile, const float* centre);
+// 0x0048bba0: which corner a slope fills (0-3; 5 for another shape).
+int SlopeCorner(const LevelTile* tile, const float* centre);
+// 0x0048b650: which side a half tile fills (0 top, 1 bottom, 2 / 3 the
+// sides; 5 for another shape).
+int HalfTileSide(const LevelTile* tile, const float* centre);
 
 // 0x00469430: the palette `name`, loading it (and dropping the old one)
 // when it is not the current one. The original loads it on a thread

@@ -5,8 +5,10 @@
 #include "engine/Camera.h"
 #include "engine/Engine.h"
 #include "engine/Graphics.h"
+#include "engine/LevelBase.h"
 #include "engine/Log.h"
 #include "engine/PropertiesFile.h"
+#include "engine/SceneObject2D.h"
 #include "engine/Sprite.h"
 #include "engine/Texture.h"
 #include "engine/TexturePackage.h"
@@ -498,6 +500,414 @@ void SMBPalette::DrawSetPiece(TileLevelSetPiece* obj)
     g_graphics->SetPixelStage(SourceTexture(slot), 1, SRC_NONE, 0, OP_NONE, OUT_CHANNEL1);
     g_graphics->Draw(g_fullscreenQuad, nullptr);
     g_graphics->ClearPixelStages();
+}
+
+
+// ---------------------------------------------------------------------------
+// Collision
+
+static int TileShapeOf(const LevelTile* tile)
+{
+    return (((const uint16_t*)tile)[1] >> 2) & 3;
+}
+
+// A tile's own turn and flip (bits 12-15 of its first word) as a matrix
+// around `centre`.
+static void TileTransform(Matrix44* m, const LevelTile* tile, const float* centre)
+{
+    uint16_t word = ((const uint16_t*)tile)[0];
+    float angle = QuarterTurns(word >> 12);
+    float scale[2] = { 1.0f, 1.0f };
+    switch (word >> 14) {
+    case 1: scale[0] = -1.0f; break;
+    case 2: scale[1] = -1.0f; break;
+    case 3: scale[0] = -1.0f; scale[1] = -1.0f; break;
+    }
+    m->SetScaleRotateTranslate(scale, &angle, centre);
+}
+
+// 0x0048bba0
+int SlopeCorner(const LevelTile* tile, const float* centre)
+{
+    if (TileShapeOf(tile) != TILESHAPE_SLOPE)
+        return 5;
+    Matrix44 m;
+    TileTransform(&m, tile, centre);
+    float corner[2] = { -kTileSize * 0.5f, kTileSize * 0.5f };
+    float out[2];
+    m.Transform2(out, corner, true);
+    if (out[1] < centre[1])
+        return centre[0] < out[0] ? 1 : 0;
+    return out[0] <= centre[0] ? 2 : 3;
+}
+
+// 0x0048b650
+int HalfTileSide(const LevelTile* tile, const float* centre)
+{
+    if (TileShapeOf(tile) != TILESHAPE_HALF)
+        return 5;
+    Matrix44 m;
+    TileTransform(&m, tile, centre);
+    float middle[2] = { 0.0f, kTileSize * 0.25f };
+    float out[2];
+    m.Transform2(out, middle, true);
+    if (out[1] == centre[1])
+        return (centre[0] < out[0] ? 1 : 0) + 2;
+    if (centre[1] < out[1])
+        return 0;
+    return 1;
+}
+
+// The tile next to `centre` at `offset`, with its centre.
+static LevelTile Neighbour(const float* centre, float dx, float dy, float* neighbourCentre)
+{
+    TileLevel* level = g_game->m_level;
+    float at[2] = { centre[0] + dx, centre[1] + dy };
+    int column, row;
+    level->TileAt(at, neighbourCentre, &column, &row);
+    return *level->TileAtCell(column, row);
+}
+
+static bool IsOpen(LevelTile tile)
+{
+    return (tile & 0xff) == 0 || ((tile >> 16) & 0xc) == 0xc;
+}
+
+// 0x0048b1e0
+uint32_t TileFaces(const LevelTile* tile, const float* centre)
+{
+    uint32_t faces = 0;
+    SlopeCorner(tile, centre);
+    int half = HalfTileSide(tile, centre);
+    float c[2];
+    LevelTile above = Neighbour(centre, 0.0f, kTileSize, c);
+    int aboveHalf = HalfTileSide(&above, c);
+    if (IsOpen(above))
+        faces = 2;
+    LevelTile below = Neighbour(centre, 0.0f, -kTileSize, c);
+    int belowHalf = HalfTileSide(&below, c);
+    if (IsOpen(below))
+        faces |= 1;
+    LevelTile left = Neighbour(centre, -kTileSize, 0.0f, c);
+    int leftHalf = HalfTileSide(&left, c);
+    if (IsOpen(left))
+        faces |= 8;
+    LevelTile right = Neighbour(centre, kTileSize, 0.0f, c);
+    int rightHalf = HalfTileSide(&right, c);
+    if (IsOpen(right))
+        faces |= 4;
+
+    int shape = TileShapeOf(tile);
+    auto shapeOf = [](LevelTile t) { return (int)((t >> 18) & 3); };
+    if (shape == TILESHAPE_SLOPE && shapeOf(above) == TILESHAPE_SLOPE) {
+        if (faces & 8)
+            faces |= 0x20;
+        if (faces & 4)
+            faces |= 0x10;
+    }
+    if (shape == TILESHAPE_HALF) {
+        // A half tile beside another half tile on the same side has that
+        // face open too.
+        if (shapeOf(above) == TILESHAPE_HALF && aboveHalf == 0 && half == 1)
+            faces |= 2;
+        if (shapeOf(below) == TILESHAPE_HALF && belowHalf == 1 && half == 0)
+            faces |= 1;
+        if (shapeOf(left) == TILESHAPE_HALF && leftHalf == 2 && half == 3)
+            faces |= 8;
+        if (shapeOf(right) == TILESHAPE_HALF && rightHalf == 3 && half == 2)
+            faces |= 4;
+        if (shapeOf(right) == TILESHAPE_HALF && half != rightHalf)
+            faces |= 4;
+        if (shapeOf(left) == TILESHAPE_HALF && half != leftHalf)
+            faces |= 8;
+    }
+    if (shape == TILESHAPE_FULL) {
+        if (shapeOf(right) == TILESHAPE_HALF && (rightHalf == 1 || rightHalf == 0))
+            faces |= 4;
+        if (shapeOf(left) == TILESHAPE_HALF && (leftHalf == 1 || leftHalf == 0))
+            faces |= 8;
+        if (shapeOf(below) == TILESHAPE_HALF && (belowHalf == 2 || belowHalf == 3))
+            faces |= 1;
+        if (shapeOf(above) == TILESHAPE_HALF && (aboveHalf == 2 || aboveHalf == 3))
+            faces |= 2;
+    }
+    return faces;
+}
+
+// Pushes the velocity out along `n`: what moves into the face is taken
+// away (and bounced back by the restitution). `along` is the velocity's
+// component on the normal's axis.
+static void Bounce(float* velocity, float nx, float ny, float restitution)
+{
+    float along[2] = { nx != 0.0f ? velocity[0] : 0.0f, ny != 0.0f ? velocity[1] : 0.0f };
+    float into = along[0] * nx + along[1] * ny;   // 0x004551e0
+    float j = -(into * (restitution + 1.0f));
+    if (0.0f < j) {
+        velocity[0] += nx * j;
+        velocity[1] += ny * j;
+    }
+}
+
+static float Clamp(float v, float lo, float hi)
+{
+    if (v > hi)
+        return hi;
+    if (v < lo)
+        return lo;
+    return v;
+}
+
+// The slope shape: a right triangle filling the half of the tile at its
+// marked corner (local (-10, 10), turned and flipped with the tile). The
+// floor or ceiling along the diagonal is at 45 degrees.
+static int CollideSlope(const LevelTile* tile, float* pos, const float* prevPos, float* velocity,
+                        const float* c, int side, float hw, float hh, float rest)
+{
+    const float T = kTileSize * 0.5f;
+    const float E = T - 0.01f;
+    Matrix44 m;
+    TileTransform(&m, tile, c);
+    float local[2] = { -T, T };
+    float corner[2];
+    m.Transform2(corner, local, true);
+
+    switch (side) {
+    case 8:
+        if (corner[0] < c[0] && prevPos[0] + hw < c[0] - T) {
+            // The vertical side faces the character: a wall.
+            pos[0] = ((c[0] - T) - hw) - 0.01f;
+            Bounce(velocity, -1.0f, 0.0f, rest);
+            return 1;
+        }
+        if (corner[0] < c[0])
+            return 0;
+        if (corner[1] <= c[1]) {
+            // A floor rising to the right: walk up it.
+            bool low = corner[1] <= (pos[1] - hh) + E;
+            float d[2] = { pos[0] + hw - c[0], pos[1] - hh - c[1] };
+            if (d[0] < d[1] || !low) {
+                if (low)
+                    return 0;
+                pos[0] = ((c[0] - T) - hw) - 0.01f;
+                Bounce(velocity, -1.0f, 0.0f, rest);
+                return 1;
+            }
+            pos[1] = Clamp(d[0], -T, T) + c[1] + hh + 0.01f;
+            Bounce(velocity, 0.0f, 1.0f, rest);
+            return 1;
+        }
+        {
+            // A ceiling sloping down to the right.
+            float d[2] = { pos[0] + hw - c[0], pos[1] + hh - c[1] };
+            if (d[1] < -d[0])
+                return 0;
+            pos[0] = ((Clamp(-d[1], -T, T) + c[0]) - hw) - 0.01f;
+            Bounce(velocity, -1.0f, 0.0f, rest);
+            return 1;
+        }
+
+    case 4:
+        if (c[0] < corner[0] && c[0] + T < prevPos[0] - hw) {
+            pos[0] = c[0] + T + hw + 0.01f;
+            Bounce(velocity, 1.0f, 0.0f, rest);
+            return 1;
+        }
+        if (c[0] < corner[0])
+            return 0;
+        if (corner[1] <= c[1]) {
+            // A floor rising to the left.
+            bool low = corner[1] <= (pos[1] - hh) + E;
+            float d[2] = { pos[0] - hw - c[0], pos[1] - hh - c[1] };
+            if (d[1] <= -d[0] && low) {
+                pos[1] = (c[1] - Clamp(d[0], -T, T)) + hh + 0.01f;
+                Bounce(velocity, 0.0f, 1.0f, rest);
+                return 1;
+            }
+            if (low)
+                return 0;
+            pos[0] = c[0] + T + hw + 0.01f;
+            Bounce(velocity, 1.0f, 0.0f, rest);
+            return 1;
+        }
+        {
+            // A ceiling sloping down to the left. The original pushes along
+            // (-1, 0) here, so the velocity is left alone.
+            float d[2] = { pos[0] - hw - c[0], pos[1] + hh - c[1] };
+            if (!(d[0] < d[1]))
+                return 0;
+            pos[0] = Clamp(d[1], -T, T) + c[0] + hw + 0.01f;
+            Bounce(velocity, -1.0f, 0.0f, rest);
+            return 1;
+        }
+
+    case 2:
+        if (c[1] < corner[1] && c[1] + T <= prevPos[1]) {
+            // Landing on the flat top.
+            pos[1] = c[1] + T + hh + 0.01f;
+            Bounce(velocity, 0.0f, 1.0f, rest);
+            return 1;
+        }
+        if (!(corner[1] < c[1]))
+            return 0;
+        if (corner[0] <= c[0]) {
+            float d[2] = { pos[0] - hw - c[0], pos[1] - hh - c[1] };
+            float v = -d[0];
+            if (!(d[1] <= v))
+                return 0;
+            pos[1] = Clamp(v, -T, T) + c[1] + hh + 0.01f;
+        } else {
+            float d[2] = { pos[0] + hw - c[0], pos[1] - hh - c[1] };
+            if (!(d[1] <= d[0]))
+                return 0;
+            pos[1] = Clamp(d[0], -T, T) + c[1] + hh + 0.01f;
+        }
+        Bounce(velocity, 0.0f, 1.0f, rest);
+        return 1;
+
+    case 1:
+        if (corner[1] < c[1]) {
+            // The flat underside.
+            pos[1] = ((c[1] - T) - hh) - 0.01f;
+            Bounce(velocity, 0.0f, -1.0f, rest);
+            return 1;
+        }
+        if (c[0] <= corner[0]) {
+            float d[2] = { pos[0] + hw - c[0], pos[1] + hh - c[1] };
+            float v = -d[0];
+            if (!(v < d[1]))
+                return 0;
+            pos[1] = ((Clamp(v, -T, T) + c[1]) - hh) - 0.01f;
+        } else {
+            float d[2] = { pos[0] - hw - c[0], pos[1] + hh - c[1] };
+            if (!(d[0] < d[1]))
+                return 0;
+            pos[1] = ((Clamp(d[0], -T, T) + c[1]) - hh) - 0.01f;
+        }
+        Bounce(velocity, 0.0f, -1.0f, rest);
+        return 1;
+    }
+    return 0;
+}
+
+// The half tile: the half of the tile on the side of local (0, 5).
+static int CollideHalf(const LevelTile* tile, float* pos, const float* prevPos, float* velocity,
+                       const float* c, int side, float hw, float hh, float rest)
+{
+    const float T = kTileSize * 0.5f;
+    const float Q = kTileSize * 0.25f;
+    Matrix44 m;
+    TileTransform(&m, tile, c);
+    float local[2] = { 0.0f, Q };
+    float h[2];
+    m.Transform2(h, local, true);
+
+    switch (side) {
+    case 2:
+        if (h[1] != c[1]) {
+            float top = Q + h[1];
+            if (!(pos[1] - hh <= top))
+                return 0;
+            pos[1] = top + hh + 0.01f;
+        } else {
+            if ((h[0] < c[0] || hw + pos[0] <= h[0] - Q) && (c[0] < h[0] || h[0] + Q <= pos[0] - hw))
+                return 0;
+            pos[1] = c[1] + T + hh + 0.01f;
+        }
+        Bounce(velocity, 0.0f, 1.0f, rest);
+        return 1;
+    case 1:
+        if (h[1] == c[1]) {
+            if (!((c[0] <= h[0] && h[0] - Q < hw + pos[0]) || (h[0] <= c[0] && pos[0] - hw < Q + h[0])))
+                return 0;
+            pos[1] = ((c[1] - T) - hh) - 0.01f;
+        } else {
+            float bottom = h[1] - Q;
+            if (!(bottom <= hh + pos[1]))
+                return 0;
+            pos[1] = (bottom - hh) - 0.01f;
+        }
+        Bounce(velocity, 0.0f, -1.0f, rest);
+        return 1;
+    case 4:
+        if (h[0] == c[0]) {
+            if (!((c[1] <= h[1] && h[1] - Q < prevPos[1] + hh) || (h[1] <= c[1] && prevPos[1] - hh < Q + h[1])))
+                return 0;
+            pos[0] = c[0] + T + hw + 0.01f;
+        } else {
+            float right = Q + h[0];
+            if (!(pos[0] - hw <= right))
+                return 0;
+            pos[0] = right + hw + 0.01f;
+        }
+        Bounce(velocity, 1.0f, 0.0f, rest);
+        return 1;
+    case 8:
+        if (h[0] == c[0]) {
+            if (!((c[1] <= h[1] && h[1] - Q < prevPos[1] + hh) || (h[1] <= c[1] && prevPos[1] - hh < Q + h[1])))
+                return 0;
+            pos[0] = ((c[0] - T) - hw) - 0.01f;
+        } else {
+            float left = h[0] - Q;
+            if (!(left <= hw + pos[0]))
+                return 0;
+            pos[0] = (left - hw) - 0.01f;
+        }
+        Bounce(velocity, -1.0f, 0.0f, rest);
+        return 1;
+    }
+    return 0;
+}
+
+// 0x004864e0. TODO: the special group's tiles (+0x2ea8 / +0xda0: the
+// switch blocks, which can collide while empty and are turned on here),
+// the crumbling blocks (+0xdac and the obstacle clip DAT_0070a3b4 + 0x50,
+// which start to break when stood on).
+int SMBPalette::CollideTile(LevelTile* tile, float* pos, const float* prevPos, float* velocity,
+                            SceneObject2D* obj, const float* centre, int side, int useTileMask)
+{
+    if ((*tile & 0xff) == 0 || (*tile & 0xc0000) == 0xc0000)
+        return 0;
+    uint32_t faces = TileFaces(tile, centre);
+    if (useTileMask == 1)
+        faces = ((const uint16_t*)tile)[1] >> 6;
+    if (((uint32_t)side & faces) == 0)
+        return 0;
+    const float* half = obj->HalfSize();
+    float hw = half[0], hh = half[1];
+    float rest = obj->m_restitution;
+    float T = kTileSize * 0.5f;
+
+    // A slope or half tile is treated as a box on a side its neighbours
+    // close.
+    bool asBox = ((faces & 0x20) && side == 8) || ((faces & 0x10) && side == 4) ||
+                 ((faces & 0x40) && side == 1) || ((faces & 0x80) && side == 2);
+    int shape = TileShapeOf(tile);
+    if (shape == TILESHAPE_HALF && !asBox)
+        return CollideHalf(tile, pos, prevPos, velocity, centre, side, hw, hh, rest);
+    if (shape == TILESHAPE_SLOPE && !asBox)
+        return CollideSlope(tile, pos, prevPos, velocity, centre, side, hw, hh, rest);
+    if (shape == TILESHAPE_SMALLSLOPE && !asBox)
+        return 0;
+
+    switch (side) {
+    case 8:
+        pos[0] = ((centre[0] - T) - hw) - 0.01f;
+        Bounce(velocity, -1.0f, 0.0f, rest);
+        return 1;
+    case 4:
+        pos[0] = centre[0] + T + hw + 0.01f;
+        Bounce(velocity, 1.0f, 0.0f, rest);
+        return 1;
+    case 1:
+        pos[1] = ((centre[1] - T) - hh) - 0.01f;
+        Bounce(velocity, 0.0f, -1.0f, rest);
+        return 1;
+    case 2:
+        pos[1] = centre[1] + T + hh + 0.01f;
+        Bounce(velocity, 0.0f, 1.0f, rest);
+        return 1;
+    }
+    return 0;
 }
 
 // ---------------------------------------------------------------------------

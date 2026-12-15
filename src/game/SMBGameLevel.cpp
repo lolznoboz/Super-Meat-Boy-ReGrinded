@@ -1,6 +1,7 @@
 // Loading and showing a level (SuperMeatBoy\Src\SuperMeatBoy.cpp and
 // SMBChapter.cpp).
 #include "SuperMeatBoy.h"
+#include "MeatBoyCharactor.h"
 #include "SMBChapter.h"
 #include "SMBGameCamera.h"
 #include "SMBMenu.h"
@@ -76,10 +77,53 @@ static void ReadLevelTrailer(File& file, TileLevel* level, int version)
 // 0x004665c0
 void GSuperMeatBoy::SetCharacter(int character)
 {
-    if (m_character != character /* || DAT_006f6820 == 1 || no character loaded (+0x28) */) {
+    if (m_character != character || !m_player /* || DAT_006f6820 == 1 */) {
         m_character = character;
         m_characterChanged = 1;
     }
+}
+
+// DAT_0070a1c0: steps of the level played.
+static int g_levelFrames = 0;
+
+// 0x00467db0
+void GSuperMeatBoy::LoadPlayer(int keepPosition)
+{
+    // TODO: the lock DAT_0070b66c.
+    if (m_player) {
+        RemoveCharacter(m_player);   // 0x004e9cd0
+        m_player = nullptr;
+    }
+    m_player = LoadCharacterSlot(m_character, 0, 0);
+    // TODO: 0x00511180.
+    if (keepPosition != 1) {
+        // TODO: character 7 sets DAT_0070a1b4; 0x004f1a70; with a level:
+        // 0x004d69b0, 0x0050da60, 0x00493270 (with a palette), 0x0046bea0
+        // and the recorder (0x004bb590).
+        if (m_level)
+            m_player->Reset();   // vtable +0x30
+    }
+    m_characterChanged = 0;
+}
+
+// The GAMESTATE_GAME part of 0x0046ab30. TODO: the warp zone check
+// (DAT_0070a1e4 -> 0x00466870); character 7's unlock message
+// (DAT_0070a1b4 / DAT_0070a1dc); the race countdown (DAT_0070aca8 /
+// DAT_0070acf0); the palette's update (0x00495760); 0x00515500; the
+// entities (0x004d8b00, 0x004f1aa0); the HUD (0x00461cd0); the pause key
+// with a pad (0x29 -> 0x004699e0).
+void GSuperMeatBoy::UpdateLevel()
+{
+    if (g_menu)
+        g_menu->Update();   // 0x004cdd00
+    if (m_characterChanged == 1) {
+        LoadPlayer(0);
+        if (m_player)
+            m_player->Appear();   // vtable +0x34
+    }
+    if (m_player)
+        m_player->Update();   // vtable +0x1c
+    ++g_levelFrames;
 }
 
 // 0x00469a30
@@ -99,8 +143,11 @@ void GSuperMeatBoy::ShowGame()
         m_level->InsertLayers(m_gameLayer);   // 0x0050b3c0
         // TODO: 0x00468360
     }
-    // TODO: the character (0x00467db0 when m_characterChanged), the
-    // character's layers (0x004e28e0), the game's keys and pad bindings
+    if (m_characterChanged == 1)
+        LoadPlayer(0);
+    if (m_player)
+        m_player->BindKeys();   // 0x004e28e0 (TODO: race mode, DAT_0070aca8)
+    // TODO: the game's keys and pad bindings
     // (0x13, 0x61, 0x23; pad 7 -> 0x0046a0d0), 0x00461bb0, 0x00475d30 and
     // 0x004fb240; the race mode's sounds (DAT_0070aca8).
     if (!m_bossLevel && m_level)

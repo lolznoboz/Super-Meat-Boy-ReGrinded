@@ -8,6 +8,7 @@
 
 namespace SMB_1 {
 
+class MeatBoyCharactor;
 class RenderLayer;
 class TileLevel;
 
@@ -60,6 +61,11 @@ public:
     // 0x00469070: drops the current level and makes `level` current,
     // putting its layers around the game layer.
     void SetLevel(TileLevel* level);
+    // 0x00467db0: replaces the player with the character m_character and,
+    // unless `keepPosition` (1), puts it at the level start.
+    void LoadPlayer(int keepPosition);
+    // The GAMESTATE_GAME part of 0x0046ab30: one step of the level.
+    void UpdateLevel();
     // 0x004665c0: the character to play.
     void SetCharacter(int character);
 
@@ -71,6 +77,7 @@ public:
     int m_state = GAMESTATE_GAME;   // +0x18
     int m_prevState = 0;            // +0x1c
     TileLevel* m_level = nullptr;   // +0x24 (the camera is +0x20, see SMBGameCamera)
+    MeatBoyCharactor* m_player = nullptr;   // +0x28
     RenderLayer* m_gameLayer = nullptr;   // +0x4c (the interface's +0x3c)
     SMBChapter m_chapter;           // +0x50 (its constructor creates the save data)
     int m_startingLevel = 0;        // +0x34c 1 while the menu starts a level (0x004c53e0)

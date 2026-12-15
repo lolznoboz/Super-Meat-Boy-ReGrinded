@@ -3,15 +3,21 @@
 //
 // SMB_1::MeatBoyCharactor (0xa48 bytes) is a SceneObject2D. Every
 // character type is a subclass that passes its own animation library to
-// the base constructor. Only loading is rebuilt so far: the library and
-// its clips, the CharProps/<name>.props tuning file, and the 40 clones
-// made when a character is initialised. Movement, collision and drawing
-// are TODO.
+// the base constructor. Rebuilt: loading (the library and its clips, the
+// CharProps/<name>.props tuning file, the 40 clones made when a character
+// is initialised), the keys, running, jumping, wall sliding and wall
+// jumping against full tiles, and drawing. The hazards, death, the
+// special tiles, slopes, blood and the replay recorder are TODO.
 #pragma once
+
+#include "engine/LevelBase.h"
+#include "engine/SceneObject2D.h"
 
 #include <stdint.h>
 #include <string>
 #include <vector>
+
+struct KeyState;
 
 namespace SMB_1 {
 
@@ -51,13 +57,51 @@ enum CharacterType
     NUM_CHARACTER_SLOTS  = 31,
 };
 
+// The character's flags (+0x7b4).
+enum CharacterFlag : uint32_t
+{
+    CHARF_FACING_LEFT  = 0x1,        // the sprite is drawn unflipped (its art faces left)
+    CHARF_AIRBORNE     = 0x2,
+    CHARF_ON_WALL      = 0x4,
+    CHARF_RIGHT        = 0x8,        // the right key this poll
+    CHARF_LEFT         = 0x10,       // the left key this poll
+    CHARF_JUMP_HELD    = 0x20,
+    CHARF_RUN          = 0x40,       // the special (run) key this poll
+    CHARF_JUMP_FRESH   = 0x80,       // the jump key has not been held since the last jump
+    CHARF_DEAD         = 0x100,
+    CHARF_ON_SLOPE     = 0x200,
+    CHARF_SLOPE_WALL   = 0x800,
+    CHARF_CONVEYOR     = 0x1000,
+    CHARF_JUMPING      = 0x2000,     // rising from a jump: the height is tracked
+    CHARF_NO_BLOOD     = 0x4000,
+    CHARF_CLIP_CHANGED = 0x8000000,
+    CHARF_SECOND_PLAYER = 0x10000000,
+    CHARF_FROZEN       = 0x40000000,
+};
+
+// The animation states (+0x7b0); each plays the clip of the same index.
+enum CharacterAnim
+{
+    ANIM_IDLE = 0, ANIM_WALK = 3, ANIM_RUN = 4, ANIM_RUNFAST = 5, ANIM_JUMP = 6,
+    ANIM_FALLSTART = 7, ANIM_FALL = 8, ANIM_WALLSLIDE = 9, ANIM_TURN = 10,
+    ANIM_UPTURN = 11, ANIM_DOWNTURN = 12, ANIM_RUNTURN = 13, ANIM_DEATH = 14,
+    ANIM_LAND = 15, ANIM_APPEAR = 16, ANIM_SHOCK = 17, ANIM_JUMPSTOP = 18,
+    ANIM_FALLSTOP = 19, ANIM_SLANTUP = 20, ANIM_SLANTDOWN = 21,
+};
+
 // The movement tuning read from CharProps/<name>.props (+0x84c..+0x9d8).
 struct CharacterProps
 {
-    float values[11];        // +0x84c (0x213) speeds, gravity, jump; [8] = +0x86c, [9] = +0x870, [10] = +0x874
+    // +0x84c (0x213): [0] run acceleration, [1] walk acceleration, [2] jump
+    // speed, [3] / [4] wall jump speed up / away, [5] wall friction, [6]
+    // drag, [7] gravity, [8] sprite scale, [9] half size of the box that
+    // hits tiles, [10] of the box that hits hazards.
+    float values[11];
     float vec2[24][2];       // +0x878 (0x21e) 16, 22 or 24 used by file version
     float vec4[9][4];        // +0x938 (0x24e) 8 or 9 used, xyz read
-    float extra[5];          // +0x9c8 (0x272) [0..2] colour, [3], [4]
+    // +0x9c8 (0x272): [0] ?, [1] / [2] the dust interval running /
+    // walking, [3] uphill speed factor, [4] turning acceleration factor.
+    float extra[5];
 };
 
 // The clips a character plays (0x568 bytes at +0xd8). Each state has its
@@ -70,7 +114,7 @@ struct CharacterClips
     FlashLibraryInstance* effects[NUM_EFFECTS] = {};            // +0x544
 };
 
-class MeatBoyCharactor
+class MeatBoyCharactor : public SceneObject2D
 {
 public:
     // 0x004dee80: logs "Loading Character: %s" ... "Finished Loading
@@ -87,6 +131,48 @@ public:
     // vtable +0x2c, 0x004e0e30: makes the 40 clones (0x004e9460).
     virtual void CreateClones();
 
+    // vtable +0x1c, 0x004e3000 (DefaultMeatBoy 0x004dc010 adds the replay
+    // ghost and the recorder around it): one step of movement.
+    virtual void Update();
+    // vtable +0x20, 0x004e2260 (DefaultMeatBoy 0x004dbfb0 adds the shadow
+    // 0x004d90a0): draws the character (0x004e1db0).
+    virtual void Render();
+    // vtable +0x34, 0x004e0ec0: plays the appear clip.
+    virtual void Appear();
+    // vtable +0x30, 0x004e2420: back to the level start, standing still.
+    virtual void Reset();
+    // vtable +0x38 .. +0x44 (0x004e2d50, 0x004e1720, 0x004e1770,
+    // 0x004e2b80): the key callbacks.
+    virtual void OnSpecialKey(const KeyState* key);
+    virtual void OnJumpKey(const KeyState* key);
+    virtual void OnLeftKey(const KeyState* key);
+    virtual void OnRightKey(const KeyState* key);
+    // vtable +0x48, 0x004e16a0 / +0x4c, 0x004e47c0
+    virtual void Jump();
+    virtual void WallJump();
+    // vtable +0x50, 0x004e0ab0 / +0x54, 0x004e0ad0
+    virtual bool CanJump() const;
+    virtual bool CanWallJump() const;
+    // vtable +0x58, 0x004e0e90: the acceleration of this step, running or
+    // walking.
+    virtual void ChooseAcceleration();
+    // vtable +0x5c, 0x004e2c40: the dust timer while running and the
+    // facing from the keys.
+    virtual void UpdateRunning();
+    // vtable +0x60, 0x004e46f0: holds on to the wall on `side` (4 / 8).
+    virtual void GrabWall(int side);
+    // vtable +0x64, 0x004e0f60: touches down.
+    virtual void Land();
+
+    // 0x004e28e0: binds the keys (and the pad) to this character.
+    void BindKeys();
+    // 0x004e2bd0: changes the animation state; a new state picks one of
+    // its clip's variants at random.
+    void SetAnim(int state);
+
+    // 0x004e5300 (+0x81c): where the camera looks.
+    const float* CameraTarget() const { return m_cameraTarget; }
+
     int  Type() const       { return m_type; }
     bool IsClone() const    { return m_isClone != 0; }
     uint32_t m_flags = 0x50081;   // +0x7b4 bit 28: second player's slot
@@ -96,10 +182,31 @@ public:
 protected:
     // 0x004e1030: loads (or reuses) the library and finds the clips.
     void LoadClips(const std::string& libraryPath, bool registerLibrary);
+    // The boxes and the sprite scale from the props (end of 0x004dee80).
+    void SetUpBoxes();
     // The props file part of 0x004dee80.
     void LoadProps(const std::string& libraryPath);
 
+    // The movement part of the step; false to leave the step early.
+    bool Move();
+    // The airborne part of the step after the collision (falling, walls).
+    void UpdateAirborne();
+    // The clip being played (0x004d8c90 on the state's variants).
+    FlashLibraryInstance* CurrentClip() const;
+
     CharacterClips*   m_clips = nullptr;          // +0x0d8
+    float             m_hitHalfSize[2] = {};      // the box at +0x44 (values[9])
+    int               m_anim = ANIM_IDLE;         // +0x7b0
+    float             m_timeAlive = 0.0f;         // +0x7c8
+    float             m_jumpHeight = 0.0f;        // +0x7cc highest point above m_jumpStartY
+    float             m_jumpStartY = 0.0f;        // +0x7d0
+    float             m_away = -1.0f;             // +0x7d4 +1 facing left, -1 facing right
+    float             m_accel = 0.0f;             // +0x7d8
+    float             m_dustTimer = 0.0f;         // +0x7dc
+    TileContacts      m_contacts;                 // +0x7e0
+    float             m_cameraTarget[2] = {};     // +0x81c
+    int               m_clipVariant = 0;          // +0x9ec
+    float             m_clipTime = 0.0f;          // +0x9f0
     std::vector<FlashLibraryInstance*> m_extraClips;  // +0xa48.. per class (see kExtraClips)
     MeatBoyCharactor* m_clones[NUM_CLONES] = {};  // +0x7c0 (0xa0-byte array)
     CharacterProps    m_props = {};               // +0x84c
@@ -118,6 +225,11 @@ MeatBoyCharactor* CreateCharacter(int type, int secondPlayer, int notListed);
 // 0x004e9b00: (re)creates the character in slot `type` for player
 // `secondPlayer` and stores it in that player's slot table.
 MeatBoyCharactor* LoadCharacterSlot(int type, int secondPlayer, int notListed);
+
+// 0x004e9cd0: takes `c` off the character list.
+void RemoveCharacter(MeatBoyCharactor* c);
+// 0x004e9fc0: draws the characters on the list.
+void RenderCharacters();
 
 // 0x004e9460: a clone of `source` of the same type.
 MeatBoyCharactor* CloneCharacter(const MeatBoyCharactor& source, int cloneIndex);
