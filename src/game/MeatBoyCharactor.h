@@ -10,6 +10,7 @@
 // special tiles, slopes, blood and the replay recorder are TODO.
 #pragma once
 
+#include "engine/Bounds.h"
 #include "engine/LevelBase.h"
 #include "engine/SceneObject2D.h"
 
@@ -77,6 +78,7 @@ enum CharacterFlag : uint32_t
     CHARF_CLIP_CHANGED = 0x8000000,
     CHARF_SECOND_PLAYER = 0x10000000,
     CHARF_FROZEN       = 0x40000000,
+    CHARF_RESPAWN      = 0x80000000,  // the death clip has ended: Reset on the next step
 };
 
 // The animation states (+0x7b0); each plays the clip of the same index.
@@ -163,6 +165,11 @@ public:
     virtual void GrabWall(int side);
     // vtable +0x64, 0x004e0f60: touches down.
     virtual void Land();
+    // vtable +0x6c, 0x004e0e60: counts the death in the save (0x00477ec0)
+    // when the level is played normally.
+    virtual void Die();
+    // vtable +0x70, 0x004e0aa0
+    virtual bool CanDie() const { return true; }
 
     // 0x004e28e0: binds the keys (and the pad) to this character.
     void BindKeys();
@@ -175,6 +182,8 @@ public:
 
     int  Type() const       { return m_type; }
     bool IsClone() const    { return m_isClone != 0; }
+    int  Anim() const       { return m_anim; }
+    int  Deaths() const     { return m_deaths; }
     uint32_t m_flags = 0x50081;   // +0x7b4 bit 28: second player's slot
 
     enum { NUM_CLONES = 40 };
@@ -196,6 +205,8 @@ protected:
 
     CharacterClips*   m_clips = nullptr;          // +0x0d8
     float             m_hitHalfSize[2] = {};      // the box at +0x44 (values[9])
+    Bounds2D          m_hazardBox;                // +0x71c (values[10])
+    int               m_deaths = 0;               // +0x7c4 this level's deaths
     int               m_anim = ANIM_IDLE;         // +0x7b0
     float             m_timeAlive = 0.0f;         // +0x7c8
     float             m_jumpHeight = 0.0f;        // +0x7cc highest point above m_jumpStartY

@@ -6,7 +6,10 @@
 #include "SMBGameCamera.h"
 #include "SMBMenu.h"
 #include "SMBPalette.h"
+#include "SMBChapterData.h"
 #include "engine/Camera.h"
+#include "engine/Engine.h"
+#include "engine/Keyboard.h"
 #include "engine/LevelBase.h"
 #include "engine/Log.h"
 #include "engine/Win32/File.h"
@@ -85,6 +88,7 @@ void GSuperMeatBoy::SetCharacter(int character)
 
 // DAT_0070a1c0: steps of the level played.
 static int g_levelFrames = 0;
+extern uint32_t g_levelPickups;   // DAT_006f6ac0 (SMBPaletteObstacles.cpp)
 
 // 0x00467db0
 void GSuperMeatBoy::LoadPlayer(int keepPosition)
@@ -123,8 +127,73 @@ void GSuperMeatBoy::UpdateLevel()
     }
     if (m_player)
         m_player->Update();   // vtable +0x1c
+    // TODO: the HUD keeps this timer (0x00461cd0), stopped while the
+    // character appears or after the level ends.
+    if (m_state == GAMESTATE_GAME && m_player && m_player->Anim() != ANIM_APPEAR)
+        m_levelTime += g_engine ? (float)g_engine->TimeStep() : 0.0f;   // 0x004f9950
     ++g_levelFrames;
 }
+
+// 0x00466600. TODO: 0x004f19c0, the palette's release (0x00508e30(0) on
+// DAT_0070a22c, kept loaded here), 0x0048e530 and 0x0046cb00.
+void GSuperMeatBoy::UnloadLevel()
+{
+    if (m_level) {
+        m_level->RemoveLayers();
+        delete m_level;   // 0x0050abe0
+        m_level = nullptr;
+    }
+    if (m_player)
+        RemoveCharacter(m_player);   // 0x004e9cd0
+    m_player = nullptr;
+    m_characterChanged = 1;
+}
+
+// 0x00469ee0 (with 0x004cd040): any key after the level: back to the
+// chapter map.
+static void OnLevelDoneKey(KeyState* key, void*)
+{
+    if (key && key->state != KEYSTATE_PRESSED)
+        return;
+    if (g_game->m_levelStarting != 0)
+        return;
+    if (g_keyboard) {
+        static const int kKeys[8] = { 0x76, 0x6c, 0x6f, 0x43, 0x1b, 10, 0x71, 0x23 };
+        for (int k : kKeys)
+            g_keyboard->SetCallback(k, nullptr, nullptr);
+    }
+    g_game->ReturnToChapterMap();
+}
+
+// 0x00466250. TODO: the warp zone's end (`warp` 1: 0x00465260 /
+// 0x0046b200, 0x0046fc70(0, 1)); the race mode (DAT_0070aca8); the
+// options it binds (space / enter watch the replay, 0x0046b1e0 ->
+// 0x00469600; S quits, 0x00469ee0), the pads; the HUD's "level complete"
+// (0x00461b40, state 7) with the time and the best time, 0x00462760,
+// 0x004e17c0, the recorder's death count (0x004a0d30); the level's
+// leaderboard upload (0x00465260 / 0x0046b200). Here every key goes back
+// to the chapter map.
+void GSuperMeatBoy::LevelComplete(int warp)
+{
+    if (m_devMode == 1)
+        return;
+    // +0x376 = 1, the HUD's +0x388 = 2.0, +0x374 = 1
+    m_state = 8;
+    // TODO: 0x004d4720, 0x00463c40, 0x004609f0(1)
+    if (warp == 1)
+        return;
+    LevelResult result;   // DAT_006f6abc
+    result.time = m_levelTime;
+    result.flags = (g_levelPickups & 1) ? LEVEL_BANDAGE : 0;
+    result.character = m_character;
+    g_chapterData->RecordLevel(&result);   // 0x0047b340
+    if (g_keyboard) {
+        static const int kKeys[8] = { 0x76, 0x6c, 0x6f, 0x43, 0x1b, 10, 0x71, 0x23 };
+        for (int k : kKeys)
+            g_keyboard->SetCallback(k, OnLevelDoneKey, nullptr);
+    }
+}
+
 
 // 0x00469a30
 void GSuperMeatBoy::ShowGame()
@@ -169,6 +238,7 @@ void GSuperMeatBoy::LoadNextLevel()
         return;
     }
     // TODO: rich presence (0x00456f50 / 0x00456f40), 0x0047b8d0.
+    g_chapterData->SetCurrentLevel(g_levelIndex);   // 0x0047b8d0
     if (g_menu)
         g_menu->SelectLevel(g_levelIndex, 1);   // 0x004cace0
     LoadSMBLevel(level->file);
@@ -211,10 +281,14 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
         return;
     level->m_palette = SMBPalette_Current();
     level->m_camera = &GameCamera();
-    if (SMBPalette* palette = SMBPalette_Current())
-        palette->PrepareLevel(level);   // 0x0048e000(1)
+    if (SMBPalette* palette = SMBPalette_Current()) {
+        palette->BuildObstacles(level);   // 0x00489e10
+        palette->PrepareLevel(level);     // 0x0048e000(1)
+    }
+    m_levelTime = 0.0f;
+    g_levelPickups = 0;
     // TODO: 0x0050b460, 0x0050b450, 0x0046f080, 0x00489e10 (the entities
-    // from the objects), outside dev mode 0x00493270, the
+    // from the objects, partly), outside dev mode 0x00493270, the
     // character (0x00467db0), 0x00461560; the light, boss, animal and last
     // layers.
     level->InsertLayers(m_gameLayer);   // 0x0050b3c0

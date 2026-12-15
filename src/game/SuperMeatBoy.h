@@ -68,6 +68,15 @@ public:
     void UpdateLevel();
     // 0x004665c0: the character to play.
     void SetCharacter(int character);
+    // 0x00466600: drops the level and the player (entering the menus).
+    void UnloadLevel();
+    // 0x00466250: Bandage Girl is reached (`warp` 1: a warp zone's end).
+    // Records the time and waits for a key to go back to the level
+    // select.
+    void LevelComplete(int warp);
+    // 0x004cd040 -> 0x004cd620 (through 0x00469ee0): covers the screen,
+    // then shows the chapter map.
+    void ReturnToChapterMap();
 
     // 0x00469e90 / 0x00466ed0
     void ShowIntroPlayer();
@@ -85,6 +94,7 @@ public:
     int m_characterChanged = 0;     // +0x368 1: the character must be loaded again
     int m_levelStarting = 0;        // +0x36c
     int m_devMode = 0;              // +0x370 "-devmode"
+    float m_levelTime = 0.0f;       // the HUD's timer (+0x384 of DAT_007098d8)
     char m_bossLevel = 0;           // +0x377 the level picked is the boss
 };
 

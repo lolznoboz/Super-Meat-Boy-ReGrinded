@@ -24,6 +24,42 @@ class Sprite;
 class TextureAtlas;
 class TileSheet;
 class SceneObject2D;
+struct Bounds2D;
+
+// One row of the palette's obstacle table (0x28 bytes at +0xde4; count
+// +0x1d84): what touching an obstacle clip does.
+struct ObstacleType
+{
+    int      clip = -1;       // +0x00 the clip touched
+    int      next = -1;       // +0x04 the clip it turns into (or the next "alt" clip)
+    int      base = -1;       // +0x08 the clip an "alt" clip belongs to
+    uint32_t flags = 0;       // +0x24 OBSTACLE_*
+};
+
+enum ObstacleFlag
+{
+    OBSTACLE_DEADLY   = 0x001,
+    OBSTACLE_GOAL     = 0x002,   // Bandage Girl
+    OBSTACLE_SOLID    = 0x004,   // not a hazard (the level end, pickups, warps)
+    OBSTACLE_BANDAGE  = 0x008,   // collected: turns into `next`
+    OBSTACLE_WARP     = 0x010,
+    OBSTACLE_ALT      = 0x020,   // an "<name>alt<i>" frame of a hazard
+    OBSTACLE_KEY      = 0x040,
+    OBSTACLE_SWITCH   = 0x080,
+    OBSTACLE_ALT2     = 0x100,
+};
+
+// The palette's check mask (+0xdb4), set by the character each step
+// (0x00489d10(0x3f)).
+enum PaletteCheck
+{
+    PALCHECK_GOAL     = 0x02,
+    PALCHECK_HAZARDS  = 0x04,
+    PALCHECK_WARPS    = 0x08,
+    PALCHECK_PICKUPS  = 0x10,   // bandages and keys
+    PALCHECK_PORTALS  = 0x20,
+    PALCHECK_REPLAY   = 0x40,
+};
 
 class SMBPalette : public TilePalette
 {
@@ -45,6 +81,17 @@ public:
     int  CollideTile(LevelTile* tile, float* pos, const float* prevPos, float* velocity,
                      SceneObject2D* obj, const float* centre, int side, int useTileMask) override;   // 0x004864e0
 
+    // 0x00489e10: collects the level's obstacle clips. TODO: the entities
+    // it builds from the other objects (saws on rails, shooters, ...).
+    void BuildObstacles(TileLevel* level);
+    // 0x00489d10
+    void AddChecks(uint32_t mask) { m_checkMask |= mask; }
+    // 0x0048e550: whether `mover`'s hazard box `box` is touching
+    // something deadly. Reaching Bandage Girl ends the level from here.
+    bool CheckHazards(SceneObject2D* mover, const Bounds2D& box);
+    // +0xdb8: Bandage Girl was reached.
+    bool LevelEnded() const { return m_levelEnded != 0; }
+
 private:
     // 0x00488410: the vertex streams, tile sheet, backgrounds, parallax
     // strips and set pieces (again after a device reset in the original).
@@ -54,6 +101,11 @@ private:
     void DrawParallax(TileLevelSetPiece* obj);
     void DrawClip(TileLevelSetPiece* obj);
     void DrawSetPiece(TileLevelSetPiece* obj);
+    // The obstacle table part of 0x0047dc00.
+    void LoadObstacleTypes();
+    void AddObstacleType(int clip, int next, int base, uint32_t flags);
+    // 0x00482b10: Bandage Girl is reached.
+    void ReachGoal(TileLevelSetPiece* girl);
 
     std::string    m_name;
     uint32_t       m_lastTile = 0xffffffff;      // +0x24 the tile bound last
@@ -83,6 +135,20 @@ private:
     FlashLibraryInstance* m_levelEnd2 = nullptr; // +0x2e54 (with character 7)
     int            m_levelEndClip = -1;          // +0x2e94 "levelend1" in the obstacles (DAT_0070a3b4 points here)
     int            m_bandaidClip = -1;           // +0x2eec "bandaid"
+    int            m_bandaidPickupClip = -1;     // +0x2ef0 "bandaidpickup"
+    int            m_warpClip = -1;              // +0x2efc
+    int            m_warpCloseClip = -1;         // +0x2f00 "warp close"
+    int            m_keyClip = -1;               // +0x2ea8
+    int            m_keyPickupClip = -1;         // +0x2eac "keypickup"
+    int            m_portalIdleClip = -1;        // +0x2fe4 "portalidle"
+    int            m_portalEnterClip = -1;       // +0x2fe8 "portalenter"
+    int            m_portalExitClip = -1;        // +0x2fec "portalexit"
+
+    int            m_lastHit = 0;                // +0x50 what the last check hit: 2 an obstacle, 4 a portal, 8 a tile
+    std::vector<TileLevelSetPiece*> m_obstacles; // +0x124 (obstacle, rotation) pairs, at most 399
+    uint32_t       m_checkMask = 0;              // +0xdb4 PALCHECK_*
+    int            m_levelEnded = 0;             // +0xdb8
+    std::vector<ObstacleType> m_obstacleTypes;   // +0xde4, count +0x1d84 (at most 100)
 };
 
 // Tile shapes (bits 2-3 of a tile's second word).

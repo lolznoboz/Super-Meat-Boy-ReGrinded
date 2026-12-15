@@ -5,9 +5,11 @@
 // The level's y axis points up: gravity (props value 7) is negative, a
 // floor is hit moving down (side 2) and a ceiling moving up (side 1).
 #include "MeatBoyCharactor.h"
+#include "SMBGameCamera.h"
 #include "SMBPalette.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
+#include "engine/Camera.h"
 #include "engine/Engine.h"
 #include "engine/Keyboard.h"
 
@@ -251,10 +253,11 @@ void MeatBoyCharactor::Appear()
         clip->Restart();
 }
 
-// 0x004e2420. TODO: after a death (CHARF_DEAD): the appear animation, the
-// death count and its achievements, the level reset (0x00462830,
-// 0x0050da60, 0x00493270, 0x004d69b0, 0x004f1a70) and the replay
-// recorder; the second player's start.
+// 0x004e2420. TODO: the second player's start (CHARF_SECOND_PLAYER);
+// the replay recorder's record of the death (0x0046a000); the level reset
+// after a death (0x00462830, 0x0050da60, 0x00493270, 0x004d69b0,
+// 0x004f1a70); the light (0x004693f0); the HUD (0x00461560, 0x004609f0);
+// the death achievements (0x004cbc70 at 20, 0x00477060).
 void MeatBoyCharactor::Reset()
 {
     TileLevel* level = g_game ? g_game->m_level : nullptr;
@@ -265,22 +268,41 @@ void MeatBoyCharactor::Reset()
     m_position[0] = level->m_start[0];
     m_position[1] = level->m_start[1];
     m_acceleration[0] = m_acceleration[1] = 0.0f;
+    float half[2] = { m_props.values[10], m_props.values[10] };
+    m_hazardBox.SetBox(m_position, 0.0f, half);
     m_contacts = TileContacts();
     m_flags &= ~CHARF_NO_BLOOD;
+    if (!m_isClone && (m_flags & CHARF_DEAD)) {
+        // Back from a death: the appear clip.
+        SetAnim(ANIM_APPEAR);
+        if (FlashLibraryInstance* clip = CurrentClip())
+            clip->Restart();
+        ++m_deaths;
+    }
     m_flags = (m_flags & ~(CHARF_RIGHT | CHARF_LEFT | CHARF_JUMP_HELD)) | CHARF_JUMP_FRESH;
     m_flags &= ~CHARF_DEAD;
     m_cameraTarget[0] = m_position[0];
     m_cameraTarget[1] = m_position[1];
 }
 
+// 0x004e0e60. TODO: the save's death count (0x00477ec0: +0x38ac, and
+// +0x3960 = 0), when the level is played normally and not online.
+void MeatBoyCharactor::Die()
+{
+}
+
 // 0x004e3000
 void MeatBoyCharactor::Update()
 {
     m_flags &= ~CHARF_CLIP_CHANGED;
-    // TODO: 0x00489d10(0x3f); the respawn requested by a death (bit 31 ->
-    // vtable +0x30); the death and appear states (14, 16); the replay
-    // ghosts (the clones, through +0x9dc) and the recorder (+0x7b8,
-    // 0x004bb640 / 0x004bb550).
+    if (SMBPalette* palette = SMBPalette_Current())
+        palette->AddChecks(0x3f);   // 0x00489d10
+    if (m_flags & CHARF_RESPAWN) {
+        m_flags &= ~CHARF_RESPAWN;
+        Reset();
+    }
+    // TODO: the replay ghosts (the clones, through +0x9dc) and the
+    // recorder (+0x7b8, 0x004bb640 / 0x004bb550).
     m_flags = ((m_flags * 2) ^ m_flags) & 0x8000 ^ m_flags;
     if (m_anim == ANIM_DEATH) {
         // TODO: the recorder.
@@ -315,8 +337,22 @@ bool MeatBoyCharactor::Move()
     uint32_t wasFacingLeft = m_flags & CHARF_FACING_LEFT;
     m_away = wasFacingLeft ? 1.0f : -1.0f;
 
-    // TODO: dying when the character leaves the camera's view (0x0051a270
-    // on the camera's frustum, with the recorder in mode 1).
+    // Leaving the camera's view (grown by 15%) kills. TODO: only when the
+    // level is played normally (+0x9dc +0x17c), not by the recorder.
+    {
+        const Camera& camera = GameCamera();
+        float centre[2] = { camera.m_eye[0], camera.m_eye[1] };
+        float half[2] = { camera.m_viewHalfSize[0] * 1.15f, camera.m_viewHalfSize[1] * 1.15f };
+        Bounds2D view;
+        view.SetBox(centre, 0.0f, half);
+        if (g_game && g_game->m_level && !BoxContains(view, m_position)) {   // 0x0051a270
+            m_flags |= CHARF_DEAD;
+            Die();
+            Reset();
+            // TODO: 0x0050da60 (the level's objects back to their start).
+            return false;
+        }
+    }
 
     // The ground direction: along a slope the last step touched.
     float ground[2] = { 1.0f, 0.0f };   // DAT_0070b218
@@ -464,17 +500,35 @@ bool MeatBoyCharactor::Move()
     if (level)
         level->Collide(this, &m_contacts);
 
-    // TODO: the bounds of the two boxes (0x00518370); the hazards
-    // (0x0048e550, 0x004d5470, 0x004f1a80), which kill the character
-    // (state 14, vtable +0x6c, CHARF_DEAD); the blood left on the tiles
-    // touched (0x0048f000 / 0x0046b760); the special tiles pushing the
-    // character (0x00485820).
+    // The hazard box follows the character (0x00518370).
+    {
+        float half[2] = { m_props.values[10], m_props.values[10] };
+        m_hazardBox.SetBox(m_position, 0.0f, half);
+    }
+    // TODO: the entities (0x004d5470) and the boss (0x004f1a80); the
+    // debug switch DAT_0070a19c (no deaths); the replay's own rules
+    // (+0x9e0 / +0x9dc +0x34).
+    SMBPalette* palette = SMBPalette_Current();
+    if (palette && palette->CheckHazards(this, m_hazardBox) && CanDie()) {
+        SetAnim(ANIM_DEATH);
+        if (FlashLibraryInstance* clip = CurrentClip())
+            clip->Restart();
+        Die();
+        LevelCamera().m_shake = 2.0f;        // 0x00462980(2.0, 0.5)
+        LevelCamera().m_shakeTime = 0.5f;
+        m_flags |= CHARF_DEAD;
+    }
+    // TODO: the blood left on the tiles touched (0x0048f000 / 0x0046b760);
+    // the special tiles pushing the character (0x00485820).
 
     float gravity = m_props.values[7];
     if (m_flags & CHARF_ON_WALL)
         gravity *= 1.0f - m_props.values[5];
     m_acceleration[1] += gravity;
 
+    // Dead: the clips below are not picked.
+    if (m_anim == ANIM_DEATH)
+        return true;
     {
         const LevelTile* floor1 = m_contacts.floorTile;
         const LevelTile* floor2 = m_contacts.floorTile2;
@@ -598,8 +652,11 @@ void MeatBoyCharactor::Render()
     if (!clip)
         return;
     clip->m_time = m_clipTime;
-    // TODO: a finished death clip asks for the respawn (bit 31); clones
-    // are not drawn then.
+    if (m_anim == ANIM_DEATH && !clip->IsPlaying()) {
+        if (m_isClone)
+            return;
+        m_flags |= CHARF_RESPAWN;
+    }
     if (m_anim == ANIM_APPEAR && !clip->IsPlaying()) {
         SetAnim(ANIM_IDLE);
         clip = CurrentClip();

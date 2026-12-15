@@ -3,6 +3,7 @@
 #include "Animation.h"
 #include <stdarg.h>
 #include "Audio.h"
+#include "Bounds.h"
 #include "Engine.h"
 #include "FontEmitter.h"
 #include "Graphics.h"
@@ -208,6 +209,116 @@ void FlashLibraryInstance::DrawElement(float time, float tween, const float* col
     // Rotate and scale about the pivot.
     Matrix44::Multiply(world, pivot, world);
     m_library->Entry(m_entry)->Draw(time, offset, mult, this);
+}
+
+// ---------------------------------------------------------------------------
+// Hit tests
+
+// 0x00502120
+bool FlashLibraryInstance::HitTest(const Bounds2D& other) const
+{
+    if (m_entry == -1)
+        return false;
+    Matrix44 world;
+    world.SetScaleSkewTranslate(m_scale, m_skew, nullptr);   // 0x004523d0
+    world.m[3] = m_position[0];
+    world.m[7] = m_position[1];
+    world.m[11] = m_position[2];
+    return m_library->Entry(m_entry)->HitTest(m_time, other, m_hidden, world);
+}
+
+// 0x005021e0: the element's matrix is built as for drawing, but in the
+// order translate * scale * rotate * pivot.
+bool FlashLibraryInstance::HitTestElement(const Bounds2D& other, float time, const Matrix44& parent,
+                                          float tween) const
+{
+    if (m_entry == -1)
+        return false;
+    float pivot[2], skew[2], scale[2], pos[4];
+    if (!m_next || tween <= 0.0f) {
+        memcpy(pivot, m_pivot, sizeof(pivot));
+        memcpy(skew, m_skew, sizeof(skew));
+        memcpy(scale, m_scale, sizeof(scale));
+        memcpy(pos, m_position, sizeof(pos));
+    } else {
+        const FlashLibraryInstance& to = *m_next;
+        Lerp2(pivot, m_pivot, to.m_pivot, tween);
+        Lerp2(skew, m_skew, to.m_skew, tween);
+        Lerp2(scale, m_scale, to.m_scale, tween);
+        float a[4], b[4];
+        memcpy(a, m_position, sizeof(a));
+        memcpy(b, to.m_position, sizeof(b));
+        Lerp4(pos, a, b, tween);
+    }
+    Matrix44 pivotMatrix, rotate, local;
+    pivotMatrix.SetIdentity();
+    pivotMatrix.m[3] = pivot[0];
+    pivotMatrix.m[7] = pivot[1];
+    rotate.SetScaleSkewTranslate(nullptr, skew, nullptr);
+    Matrix44::Multiply(pivotMatrix, pivotMatrix, rotate);      // rotate * pivot
+    local.SetScaleSkewTranslate(scale, nullptr, nullptr);
+    local.m[3] = pos[0] - pivot[0];
+    local.m[7] = pos[1] - pivot[1];
+    local.m[11] = pos[2];
+    Matrix44::Multiply(local, pivotMatrix, local);             // local * rotate * pivot
+    Matrix44::Multiply(local, local, parent);                  // parent * that
+    return m_library->Entry(m_entry)->HitTest(time, other, m_hidden, local);
+}
+
+// 0x00502710 (through 0x005024f0). Unlike drawing, a one-shot clip's time
+// is not clamped, and elements get the clip's own time.
+bool FlashMovieClip::HitTest(float time, const Bounds2D& other, uint32_t mode, const Matrix44& world)
+{
+    (void)mode;
+    float t = time;
+    if (m_loops == 1 && m_duration <= time) {
+        float cycles = time / m_duration;
+        t = (cycles - floorf(cycles)) * m_duration;
+    }
+    for (int i = 0; i < m_numLayers; ++i) {
+        FlashKey* key;
+        FlashKey* next;
+        FindKey(m_layers[i], (double)t, &key, &next);
+        if (!key)
+            continue;
+        for (int e = 0; e < key->numElements; ++e) {
+            const FlashElement& el = key->elements[e];
+            if (el.m_hidden == 0) {
+                // Without a hit shape only nested clips are looked into.
+                const FlashLibraryEntry* entry = el.m_entry == -1 ? nullptr : m_library->Entry(el.m_entry);
+                if (!entry || entry->m_type != FLASH_MOVIECLIP)
+                    continue;
+            }
+            float tween = key->tween == 1 ? (t - key->startTime) / key->duration : 0.0f;
+            if (el.HitTestElement(other, time, world, tween))
+                return true;
+        }
+    }
+    return false;
+}
+
+// 0x00502520. TODO: the debug drawing of the shape (DAT_0070c044).
+bool FlashSymbol::HitTest(float time, const Bounds2D& other, uint32_t mode, const Matrix44& world)
+{
+    (void)time;
+    // 0x00452cd0 / 0x00452ee0 / 0x00452e40: scale, position and turn of
+    // the matrix.
+    float sx = sqrtf(world.m[0] * world.m[0] + world.m[4] * world.m[4]);
+    float sy = sqrtf(world.m[1] * world.m[1] + world.m[5] * world.m[5]);
+    float centre[2] = { world.m[3], world.m[7] };
+    Bounds2D shape;
+    if (mode == 1) {
+        float scale = sx >= sy ? sx : sy;
+        float size = m_halfWidth >= m_halfHeight ? m_halfWidth : m_halfHeight;
+        shape.SetCircle(centre, fabsf(size * scale));
+    } else if (mode == 2) {
+        float half[2] = { fabsf(m_halfWidth * sx * 0.5f), fabsf(m_halfHeight * sy * 0.5f) };
+        float angle = atan2f(world.m[4], world.m[0]);
+        shape.SetBox(centre, -angle, half);
+    } else {
+        return false;
+    }
+    return BoundsIntersect(shape, other);
 }
 
 // 0x00503480

@@ -1212,6 +1212,42 @@ static void OnLevelCovered(void*, int, int)
     g_game->m_levelStarting = 0;      // 0x00466960(0)
 }
 
+// 0x004cd620 (through 0x004c8f60): the screen is covered: back to the
+// chapter map behind the loading clip, then uncover it. TODO: 0x00511180
+// (the loader's jobs).
+static void OnLevelLeftCovered(void*, int, int)
+{
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    desc.clip = g_menu->m_gameTransOut;
+    desc.onFinished = OnCoverDone;   // 0x004c8d70
+    desc.showLayers = 1;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);   // 0x00463f40
+    g_engine->StartLoadingThread(&DrawLevelLoading);   // 0x004f85f0
+    g_game->ChangeState(GAMESTATE_CHAPTERMAP);         // 0x0046a5d0(9)
+    g_engine->StopLoadingThread();   // 0x004f8470
+    g_game->m_levelStarting = 0;      // 0x00466960(0)
+}
+
+// 0x004cd040: covers the screen ("gametransin") to leave the level.
+void GSuperMeatBoy::ReturnToChapterMap()
+{
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    desc.clip = g_menu->m_gameTransIn;
+    desc.onFinished = OnLevelLeftCovered;
+    desc.showLayers = 1;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);
+    m_levelStarting = 1;              // 0x00466960(1)
+    g_menuInputLock = 1;              // DAT_0070ad00
+}
+
 // 0x004ccfc0: covers the screen ("gametransin").
 void GSMBMenu::CoverForLevel()
 {

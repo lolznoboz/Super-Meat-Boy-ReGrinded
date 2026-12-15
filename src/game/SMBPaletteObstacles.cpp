@@ -1,0 +1,224 @@
+// SuperMeatBoy\Src\SMBPalette.cpp: the obstacle clips placed in a level
+// (saws, needles, Bandage Girl, bandages ...) and touching them.
+#include "SMBPalette.h"
+#include "MeatBoyCharactor.h"
+#include "SuperMeatBoy.h"
+#include "engine/Animation.h"
+#include "engine/Bounds.h"
+#include "engine/Log.h"
+
+#include <stdio.h>
+#include <string.h>
+
+namespace SMB_1 {
+
+uint32_t g_levelPickups = 0;   // DAT_006f6ac0: 1 the bandage was collected, 8 ...
+
+void SMBPalette::AddObstacleType(int clip, int next, int base, uint32_t flags)
+{
+    if (m_obstacleTypes.size() >= 100)
+        return;
+    ObstacleType type;
+    type.clip = clip;
+    type.next = next;
+    type.base = base;
+    type.flags = flags;
+    m_obstacleTypes.push_back(type);
+}
+
+// The obstacle part of 0x0047dc00. TODO: the clips the entities use
+// (platform, breakblock1break, lockbreak, missileblock, the on/off blocks,
+// shooters, turrets, launchers, portals' effects, lasers, conveyors,
+// signposts, smoke, particles, quake, bosspos%i) beyond their indices, and
+// the switch's (0x80) clip times.
+void SMBPalette::LoadObstacleTypes()
+{
+    FlashLibrary* lib = m_obstacleLibrary;
+    m_obstacleTypes.clear();
+
+    m_levelEndClip = lib->FindClipIndex("levelend1");
+    AddObstacleType(m_levelEndClip, -1, -1, OBSTACLE_GOAL | OBSTACLE_SOLID);
+
+    m_bandaidClip = lib->FindClipIndex("bandaid");
+    m_bandaidPickupClip = lib->FindClipIndex("bandaidpickup");
+    AddObstacleType(m_bandaidClip, m_bandaidPickupClip, -1, OBSTACLE_BANDAGE | OBSTACLE_SOLID);
+
+    m_warpClip = lib->FindClipIndex("warp");   // DAT_0068010c
+    m_warpCloseClip = lib->FindClipIndex("warp close");
+    AddObstacleType(m_warpClip, m_warpCloseClip, -1, OBSTACLE_WARP | OBSTACLE_SOLID);
+
+    m_keyClip = lib->FindClipIndex("key");     // DAT_006810c8
+    m_keyPickupClip = lib->FindClipIndex("keypickup");
+    if (m_keyClip != -1 && m_keyPickupClip != -1)
+        AddObstacleType(m_keyClip, m_keyPickupClip, -1, OBSTACLE_KEY | OBSTACLE_SOLID);
+
+    int switchIdle = lib->FindClipIndex("switchidle");
+    if (switchIdle != -1 && lib->FindClipIndex("switchin") != -1 && lib->FindClipIndex("switchout") != -1 &&
+        lib->FindClipIndex("switchontick") != -1 && lib->FindClipIndex("switchon") != -1)
+        AddObstacleType(switchIdle, switchIdle, -1, OBSTACLE_SWITCH);
+
+    m_portalEnterClip = lib->FindClipIndex("portalenter");
+    m_portalExitClip = lib->FindClipIndex("portalexit");
+    m_portalIdleClip = lib->FindClipIndex("portalidle");
+
+    // A hazard drawn in frames: "<name>alt1", "<name>alt2" ... each kill
+    // like the clip itself; touching one never matches by its later name.
+    char name[260];
+    for (int i = 0; i < lib->NumClips(); ++i) {
+        const char* clipName = lib->Name(i);
+        if (strstr(clipName, "alt"))   // 0x0049b990(DAT_006813bc "alt")
+            continue;
+        int base = lib->FindClipIndex(clipName);
+        int previous = i;
+        for (int n = 1;; ++n) {
+            snprintf(name, sizeof(name), "%salt%i", clipName, n);
+            int alt = lib->FindClipIndex(name);
+            if (alt == -1)
+                break;
+            AddObstacleType(previous, alt, base, OBSTACLE_DEADLY | OBSTACLE_ALT | OBSTACLE_ALT2);
+            previous = alt;
+        }
+    }
+}
+
+// 0x00489e10 (the obstacle part). An object is an obstacle when its id
+// has both 0x2000 and 0x1000 set.
+void SMBPalette::BuildObstacles(TileLevel* level)
+{
+    m_levelEnded = 0;
+    m_obstacles.clear();
+    if (!level)
+        return;
+    for (int i = 0; i < level->m_numObjects; ++i) {
+        TileLevelSetPiece* obj = &level->m_objects[i];
+        if ((obj->m_id & 0x3000) != 0x3000)
+            continue;
+        // TODO: the entities: the clips matched against +0x2d50 (moving
+        // saws and the like, 0x004f1590), the boss's (state 2, 4, 5),
+        // the bandage pickup already collected (+0x2ef0) and the warp's
+        // and key's set up (+0x2f04 / +0x2f08 / +0x2f0c, 0x004805e0).
+        if (m_obstacles.size() >= 399)
+            break;
+        m_obstacles.push_back(obj);
+    }
+}
+
+// 0x0048e550 (the obstacle part). TODO: the special tiles that kill
+// (0x0048f550, +0x50 = 8), the moving obstacles (+0x2d00, 0x0048cf40),
+// the lasers (0x00489050), the key doors (+0x1db8), the circling saws
+// (+0x2c30) and the broad test against the object's bounds (palette
+// vtable +0x1c) done in state 0.
+bool SMBPalette::CheckHazards(SceneObject2D* mover, const Bounds2D& box)
+{
+    (void)mover;
+    uint32_t replay = (m_checkMask >> 6) & 1;
+    m_lastHit = 0;
+    if (!(m_checkMask & PALCHECK_HAZARDS) || m_levelEnded == 1) {
+        if (replay == 0)
+            return false;
+    }
+    FlashLibraryInstance* hit = m_obstacle2;   // +0x70
+    if (!hit)
+        return false;
+
+    for (size_t i = 0; i < m_obstacles.size(); ++i) {
+        TileLevelSetPiece* obj = m_obstacles[i];
+        int clip = obj->m_id & 0xff;
+        // TODO: the entity clips skipped here (+0x2ffc, DAT_0070a3b4
+        // +0x34 .. +0x44) and the bandage already collected.
+        float flip[2] = { 1.0f, 1.0f };
+        unsigned bits = (obj->m_id >> 10) & 3;
+        if (bits == 1)
+            flip[0] = -1.0f;
+        else if (bits == 2)
+            flip[1] = -1.0f;
+        else if (bits == 3)
+            flip[0] = flip[1] = -1.0f;
+        hit->m_position[0] = obj->m_position[0];
+        hit->m_position[1] = obj->m_position[1];
+        hit->m_position[2] = obj->m_position[2];
+        hit->m_unk30 = obj->m_position[3];
+        hit->m_scale[0] = obj->m_scale[0] * flip[0];
+        hit->m_scale[1] = obj->m_scale[1] * flip[1];
+        hit->m_skew[0] = obj->m_rotation;
+        hit->m_skew[1] = obj->m_rotation;
+        hit->m_entry = clip;
+        hit->m_hidden = 0;
+        hit->m_time = obj->m_timeOffset + obj->m_time;
+        hit->m_speed = obj->m_speed;
+        if (!hit->HitTest(box))   // 0x00502120
+            continue;
+
+        if (clip == m_portalIdleClip) {
+            // TODO: entering a portal (0x0048fe40); +0x50 = 4.
+            continue;
+        }
+        if (clip == m_portalEnterClip || clip == m_portalExitClip || replay == 1)
+            continue;
+
+        for (size_t t = 0; t < m_obstacleTypes.size(); ++t) {
+            ObstacleType& type = m_obstacleTypes[t];
+            if (type.clip == clip) {
+                uint32_t flags = type.flags;
+                if (!(flags & OBSTACLE_ALT)) {
+                    obj->m_time = 0.0f;
+                    obj->m_timeOffset = 0.0f;
+                }
+                // A goal, warp or bandage counts as handled whether or not
+                // its check is on.
+                bool handled = false;
+                if (flags & OBSTACLE_GOAL) {
+                    handled = true;
+                    // TODO: +0x5a (the warp zone's ends) calls 0x00466250(1)
+                    // instead.
+                    if (m_checkMask & PALCHECK_GOAL)
+                        ReachGoal(obj);
+                }
+                if (flags & OBSTACLE_WARP) {
+                    handled = true;
+                    if (m_checkMask & PALCHECK_WARPS) {
+                        obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (type.next & 0xff));
+                        // TODO: into the warp zone (0x00466190).
+                        Log_Printf(g_engineLog, "TODO: enter the warp zone");
+                    }
+                }
+                if (flags & OBSTACLE_BANDAGE) {
+                    handled = true;
+                    if (m_checkMask & PALCHECK_PICKUPS) {
+                        obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (type.next & 0xff));
+                        g_levelPickups |= 1;
+                    }
+                }
+                if (!(flags & OBSTACLE_KEY)) {
+                    // A hazard drawn in frames moves on to its next frame.
+                    // TODO: not while a replay plays (0x0046b3a0(0) +0x9f4).
+                    if (!handled && (flags & OBSTACLE_DEADLY) && (flags & OBSTACLE_ALT2))
+                        obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (type.next & 0xff));
+                } else if (m_checkMask & PALCHECK_PICKUPS) {
+                    obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (type.next & 0xff));
+                    // TODO: the key opens its locks (0x00483bb0, +0x2ea0).
+                }
+                return (flags & OBSTACLE_DEADLY) != 0;
+            }
+            if (type.next == clip && !(type.flags & OBSTACLE_ALT))
+                return (type.flags & OBSTACLE_DEADLY) != 0;
+        }
+        // Any other obstacle kills.
+        m_lastHit = 2;
+        return true;
+    }
+    m_lastHit = 0;
+    return false;
+}
+
+// 0x00482b10. TODO: Bandage Girl's kiss clip (one of +0xa0, or +0xd4
+// for character 7, played by the instance at +0xe0 where she stands, with
+// 0x00466670 when it ends).
+void SMBPalette::ReachGoal(TileLevelSetPiece* girl)
+{
+    (void)girl;
+    m_levelEnded = 1;
+    g_game->LevelComplete(0);   // 0x00466250(0)
+}
+
+} // namespace SMB_1

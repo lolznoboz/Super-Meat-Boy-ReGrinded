@@ -454,3 +454,21 @@ FUN_0046ab30,GSuperMeatBoy::UpdateLevel (state 0),src/game/SMBGameLevel.cpp,part
 FUN_00466c60,SMBGameCamera::Update (player position),src/game/SMBGameCamera.cpp,done
 FUN_0048e000,SMBPalette::PrepareLevel,src/game/SMBPalette.cpp,partial
 FUN_0048e3b0,PrepareTile,src/game/SMBPalette.cpp,partial
+FUN_00517c80,Bounds2D::SetBox,src/engine/Bounds.cpp,done
+FUN_005197d0,BoundsIntersect,src/engine/Bounds.cpp,partial
+FUN_0051a270,BoxContains,src/engine/Bounds.cpp,done
+FUN_00502120,FlashLibraryInstance::HitTest,src/engine/Animation.cpp,done
+FUN_005021e0,FlashLibraryInstance::HitTestElement,src/engine/Animation.cpp,done
+FUN_00502710,FlashMovieClip::HitTest,src/engine/Animation.cpp,done
+FUN_00502520,FlashSymbol::HitTest,src/engine/Animation.cpp,partial
+FUN_00489e10,SMBPalette::BuildObstacles,src/game/SMBPaletteObstacles.cpp,partial
+FUN_0048e550,SMBPalette::CheckHazards,src/game/SMBPaletteObstacles.cpp,partial
+FUN_00482b10,SMBPalette::ReachGoal,src/game/SMBPaletteObstacles.cpp,partial
+FUN_0047dc00,SMBPalette::LoadObstacleTypes (obstacle table),src/game/SMBPaletteObstacles.cpp,partial
+FUN_004e0e60,MeatBoyCharactor::Die,src/game/MeatBoyMovement.cpp,partial
+FUN_004e2420,MeatBoyCharactor::Reset,src/game/MeatBoyMovement.cpp,partial
+FUN_00466600,GSuperMeatBoy::UnloadLevel,src/game/SMBGameLevel.cpp,partial
+FUN_00466250,GSuperMeatBoy::LevelComplete,src/game/SMBGameLevel.cpp,partial
+FUN_00469ee0,OnLevelDoneKey,src/game/SMBGameLevel.cpp,partial
+FUN_004cd040,GSuperMeatBoy::ReturnToChapterMap,src/game/SMBMenuLevelSelect.cpp,partial
+FUN_004cd620,OnLevelLeftCovered,src/game/SMBMenuLevelSelect.cpp,partial

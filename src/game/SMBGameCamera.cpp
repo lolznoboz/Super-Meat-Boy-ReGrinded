@@ -74,6 +74,14 @@ void SMBGameCamera::Snap()
     m_eye[1] = m_first->position[1];
     m_eye[2] = m_first->position[2];
     m_eye[3] = 0.0f;
+    // The camera itself goes there too, so its view box (which the
+    // character's off-screen check reads) is right on the level's first
+    // step. TODO: the level's bounds clamp, as in Update.
+    Camera& c = GameCamera();
+    c.m_eye[0] = m_eye[0]; c.m_eye[1] = m_eye[1]; c.m_eye[2] = m_eye[2]; c.m_eye[3] = 0.0f;
+    c.m_at[0] = m_eye[0]; c.m_at[1] = m_eye[1]; c.m_at[2] = 0.0f; c.m_at[3] = 0.0f;
+    c.m_dirty = 1;
+    c.UpdateIfDirty();   // 0x00504970
 }
 
 // 0x00462a90. Only the one-point camera is rebuilt: it follows Meat Boy.

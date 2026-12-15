@@ -140,11 +140,7 @@ SMBPalette::SMBPalette(const char* name)
         m_numObstacles = m_obstacleLibrary->NumClips();
         m_obstacle = m_obstacleLibrary->CreateInstance(0);
         m_obstacle2 = m_obstacleLibrary->CreateInstance(0);
-        m_levelEndClip = m_obstacleLibrary->FindClipIndex("levelend1");
-        m_bandaidClip = m_obstacleLibrary->FindClipIndex("bandaid");
-        // TODO: the rest of the obstacle clip table (bandaidpickup, warp
-        // close, platform, breakblock1break ... the lasers) and the
-        // entity records at +0x1de4.
+        LoadObstacleTypes();
     }
     // TODO: "transition" (trans.am: trans%i-1 / -2, warptext), "animals"
     // (0x004d4f50) and "Pickup" (drfetuspickup); the device callbacks

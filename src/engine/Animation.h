@@ -10,6 +10,7 @@
 // keep the original field offsets in comments.
 #pragma once
 
+#include "Matrix.h"
 #include "RenderLayer.h"
 
 #include <stdint.h>
@@ -33,6 +34,7 @@ enum FlashEntryType
 };
 
 class FlashLibraryInstance;
+struct Bounds2D;
 
 // DAT_0070acb4 / DAT_006f79bc: how the 16:9 art is fitted to the screen
 // (0 as is; 1 / 2 stretched vertically / horizontally by 1 + g_aspectExtra).
@@ -49,6 +51,10 @@ public:
     // transform.
     virtual void Draw(float time, const float* colorOffset, const float* colorMult,
                       FlashLibraryInstance* placement) {}
+    // vtable slot 3: whether the entry, drawn at `time` with transform
+    // `world`, touches `other`. `mode` is the placing element's hit shape
+    // (1 circle, 2 box, 0 none). Text fields never hit (0x00502700).
+    virtual bool HitTest(float time, const Bounds2D& other, uint32_t mode, const Matrix44& world) { return false; }
 
     FlashLibrary* m_library = nullptr;   // +0x04
     int           m_type = 0;            // +0x08
@@ -96,6 +102,10 @@ public:
     // 0x00501600: the key of `layer` containing `time` (and the one after
     // it). Returns the end time of the key found.
     static double FindKey(const FlashLayer& layer, double time, FlashKey** key, FlashKey** next);
+
+    // 0x005024f0 -> 0x00502710: tests the elements under `time` that have
+    // a hit shape, and every nested clip.
+    bool HitTest(float time, const Bounds2D& other, uint32_t mode, const Matrix44& world) override;
 
     int         m_loops = 0;          // +0x10 flags & 1
     int         m_playing = 1;        // +0x14 cleared when a one-shot clip reaches its end
@@ -150,6 +160,10 @@ public:
     void Draw(float time, const float* colorOffset, const float* colorMult,
               FlashLibraryInstance* placement) override;
 
+    // 0x00502520: mode 1 a circle as wide as the larger side, mode 2 a box
+    // half the drawn size, turned with the symbol.
+    bool HitTest(float time, const Bounds2D& other, uint32_t mode, const Matrix44& world) override;
+
     float m_halfWidth = 0, m_halfHeight = 0;   // +0x0c? copied by 0x004555e0
     int   m_bitmap = 0;                        // +0x14 (symbol index >> 1) - number of clips
 };
@@ -170,6 +184,12 @@ public:
     // 0x00503d10: draws an element of a key. `tween` (0..1) interpolates
     // towards m_next.
     void DrawElement(float time, float tween, const float* colorOffset, const float* colorMult);
+
+    // 0x00502120: whether the entry, at the instance's time, position,
+    // scale and rotation, touches `other`.
+    bool HitTest(const Bounds2D& other) const;
+    // 0x005021e0: the same for an element of a key, inside `parent`.
+    bool HitTestElement(const Bounds2D& other, float time, const Matrix44& parent, float tween) const;
 
     // 0x005028e0: true while a one-shot clip has not reached its end (and
     // always for looping clips).
@@ -195,7 +215,8 @@ public:
     float         m_speed = 1.0f;       // +0x60
     float         m_colorOffset[4] = {};   // +0x64 added (r, g, b, a)
     float         m_colorMult[4] = { 1.0f, 1.0f, 1.0f, 1.0f };   // +0x74 multiplied
-    uint32_t      m_hidden = 0;         // +0x84 instances: not drawn; elements: file flags
+    uint32_t      m_hidden = 0;         // +0x84 instances: not drawn; elements: file flags,
+                                        //       the hit shape (1 circle, 2 box)
     FlashLibraryInstance* m_next = nullptr;   // +0x88 same symbol in the next key
     FlashLibraryInstance* m_prev = nullptr;   // +0x8c same symbol in the previous key
     int           m_unk90 = 0;          // +0x90

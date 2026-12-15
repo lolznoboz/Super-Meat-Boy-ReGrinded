@@ -384,7 +384,10 @@ void GSuperMeatBoy::ChangeState(int state)
     RenderLayer_Remove(g_cutSceneManager);
     RenderLayer_Remove(g_resolutionLayer);
     m_prevState = m_state;
-    // TODO: 0x00466600 when entering states 9, 0xc or 10 from the game.
+    if (((state == GAMESTATE_CHAPTERMAP || state == GAMESTATE_MAINMENU) &&
+         (m_state == GAMESTATE_GAME || m_state == 8 || m_state == 0xf)) ||
+        state == GAMESTATE_WORLDMAP)
+        UnloadLevel();   // 0x00466600
     switch (m_state) {
     case GAMESTATE_GAME:
     case 8:
