@@ -35,22 +35,27 @@ public:
     // inside the level's bounds and sends the matrices.
     void Update();
 
-    // Puts the camera on its first point at once (what the level start
-    // does through the camera's vtable slots 0x30 / 0x34; TODO).
+    // 0x00462830: back on its first point at once, following again and
+    // not shaking (the level start and a restart after a death).
     void Snap();
+    // 0x00462760: zooms in on Meat Boy (the end of a level), outside the
+    // online modes (TODO: game +0x240 < 2 is assumed).
+    void ZoomIn() { m_mode = 3; }
+    // 0x00462980: shakes by `amount` for `time` seconds.
+    void Shake(float amount, float time) { m_shake = amount; m_shakeTime = time; }
 
     CameraPoint  m_points[MAX_POINTS];   // +0x1e0
     CameraPoint* m_first = nullptr;      // +0xcd0
     CameraPoint* m_last = nullptr;       // +0xcd4
-    int          m_mode = 0;             // +0xcd8 0 follow, 3 (the end of a level, TODO)
+    int          m_mode = 0;             // +0xcd8 0 follow, 3 zooming in on Meat Boy (the end of a level)
     CameraPoint* m_current = nullptr;    // +0xcdc the rail point last passed
     float        m_eye[4] = {};          // +0xce0 where the eye was last frame
     int          m_following = 0;        // +0xcf0 set while the level is drawn
     float        m_railTime = 0.0f;      // +0xcf4
     float        m_segmentStart = 0.0f;  // +0xcf8
     float        m_segmentEnd = 0.0f;    // +0xcfc
-    float        m_shake = 0.0f;         // +0xd00 TODO
-    float        m_shakeTime = 0.0f;     // +0xd04
+    float        m_shake = 0.0f;         // +0xd00 how far a shake moves the camera
+    float        m_shakeTime = 0.0f;     // +0xd04 seconds of shaking left
 };
 
 SMBGameCamera& LevelCamera();

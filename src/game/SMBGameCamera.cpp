@@ -68,8 +68,20 @@ static void Lerp4(float* out, const float* a, const float* b, float t)   // 0x00
 
 void SMBGameCamera::Snap()
 {
-    if (!m_first)
+    m_railTime = 0.0f;
+    m_segmentStart = 0.0f;
+    m_segmentEnd = (m_first && m_first->next) ? m_first->next->time : 0.0f;
+    m_current = m_first;
+    m_mode = 0;
+    m_shake = 0.0f;
+    m_shakeTime = 0.0f;
+    if (!m_first) {
+        m_eye[0] = 0.0f;
+        m_eye[1] = 0.0f;
+        m_eye[2] = -500.0f;
+        m_eye[3] = 0.0f;
         return;
+    }
     m_eye[0] = m_first->position[0];
     m_eye[1] = m_first->position[1];
     m_eye[2] = m_first->position[2];
@@ -177,10 +189,54 @@ void SMBGameCamera::Update()
         c.m_dirty = 1;
         m_eye[0] = x; m_eye[1] = y; m_eye[2] = p[2]; m_eye[3] = 0.0f;
         m_railTime += (float)g_engine->TimeStep();
+    } else if (m_mode == 3 && g_game && g_game->m_player) {
+        // The end of a level: towards Meat Boy (0x0046b3a0(1), the one
+        // played, not a ghost), a little above him, moving in a tenth of
+        // the way and closer each frame.
+        const float* at = g_game->m_player->m_position;
+        float target[2] = { at[0], at[1] + 30.0f };
+        float x = (target[0] - c.m_eye[0]) * 0.1f + c.m_eye[0];   // 0x00462310
+        float y = (target[1] - c.m_eye[1]) * 0.1f + c.m_eye[1];
+        c.m_eye[0] = x; c.m_eye[1] = y;
+        c.m_at[0] = x;  c.m_at[1] = y;
+        c.m_eye[2] = c.m_eye[2] * 0.9f - 20.0f;
+        c.m_dirty = 1;
+        c.Apply(1);   // 0x00504750
     }
-    // TODO: mode 3 (zooming in on Bandage Girl, 0x0046b3a0) and the shake
-    // (m_shakeTime).
-    c.UpdateIfDirty();   // 0x00504970
+    if (m_shakeTime <= 0.0f) {
+        c.UpdateIfDirty();   // 0x00504970
+    } else {
+        // Shaking: the view moves up by the amount and left or right at
+        // random for this frame only.
+        float eye[4], at[4];
+        for (int i = 0; i < 4; ++i) {
+            eye[i] = c.m_eye[i];
+            at[i] = c.m_at[i];
+        }
+        RandomInt(0, 100);   // 0x00452f00, unused
+        c.m_at[1] += m_shake;
+        c.m_eye[1] += m_shake;
+        if (RandomInt(0, 100) < 0x33) {
+            c.m_at[0] += m_shake;
+            c.m_eye[0] += m_shake;
+        } else {
+            c.m_at[0] -= m_shake;
+            c.m_eye[0] -= m_shake;
+        }
+        m_shakeTime -= (float)g_engine->TimeStep();
+        if (m_shakeTime <= 0.0f) {
+            for (int i = 0; i < 4; ++i) {
+                c.m_eye[i] = eye[i];
+                c.m_at[i] = at[i];
+            }
+        }
+        c.m_dirty = 1;
+        c.UpdateIfDirty();   // 0x00504970
+        for (int i = 0; i < 4; ++i) {
+            c.m_eye[i] = eye[i];
+            c.m_at[i] = at[i];
+        }
+    }
     if (!g_engine->LoadingThreadRunning())
         c.Apply(1);
 }

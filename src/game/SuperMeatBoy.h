@@ -110,6 +110,24 @@ public:
 void SetGameLayersVisible(bool visible);
 
 extern GSuperMeatBoy* g_game;   // DAT_0070a1a0
+
+// DAT_0070a24c: a full-screen colour over everything (drawn by the last
+// layer). Fading out, it holds the colour `hold` seconds, then clears in
+// `length` seconds; fading in, it covers the screen in `length` seconds.
+struct ScreenFade
+{
+    float hold = 0.0f;         // +0x00
+    float length = 0.0f;       // +0x04
+    float colour[4] = {};      // +0x08 its alpha is how far the fade is
+    int   clearing = 0;        // +0x18 1: from the colour to the game
+
+    // 0x004693f0: the screen in `colour` for `hold` seconds, then clearing.
+    void Start(float hold, float length, const float* colour);
+    // 0x00468a80: one step and the colour drawn; false when nothing is
+    // drawn.
+    bool Draw();
+};
+extern ScreenFade g_screenFade;
 extern int g_levelIndex;        // DAT_0070a348 the chapter's level to load next
 
 // 0x00467a60: reads buttonmap.cfg into the control globals below. A file

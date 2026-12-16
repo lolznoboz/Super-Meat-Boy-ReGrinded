@@ -198,8 +198,8 @@ static void OnNextLevelKey(KeyState* key, void*)
 // 0x00466250. TODO: the warp zone's end (`warp` 1: the leaderboard,
 // 0x00465260 / 0x0046b200, and 0x0046fc70(0, 1)); the race mode
 // (DAT_0070aca8); the pads; the last layer's +0x388 = 2.0; 0x004d4720
-// (0x00463c40: +0x3b0 = 0 and the game layers shown); 0x00462760 (the
-// camera's +0xcd8 = 3); the recorder's death count (0x004a0d30); the
+// (0x00463c40: +0x3b0 = 0 and the game layers shown); the recorder's
+// death count (0x004a0d30); the
 // level's leaderboard upload (0x00465260 / 0x0046b200).
 void GSuperMeatBoy::LevelComplete(int warp)
 {
@@ -221,6 +221,7 @@ void GSuperMeatBoy::LevelComplete(int warp)
     if (warp == 1)
         return;
     g_hud->ShowLevelComplete();   // 0x00461b40
+    LevelCamera().ZoomIn();       // 0x00462760
     if (m_player)
         m_player->ShowLevelEnd();   // 0x004e17c0
     if (g_recordPending == 1) {
@@ -248,7 +249,7 @@ void GSuperMeatBoy::PickupDone()
 
 // 0x00469600: the replay of every attempt, played again each time the
 // winning ghost reaches Bandage Girl. TODO: the rest of the level reset
-// (0x0046bea0, 0x0050da60, 0x00462830, 0x004d69b0); the pads; shift
+// (0x0046bea0, 0x0050da60, 0x004d69b0); the pads; shift
 // saves the replay (0x0046a250 / 0x0046a2c0), left / right (0x004665a0 /
 // 0x00467040) and W the leaderboard (0x00468c10); rich presence
 // (0x00456f40); Super Meat World's own keys.
@@ -262,6 +263,7 @@ void GSuperMeatBoy::StartReplay(int force)
         m_player->Reset();   // vtable +0x30: the last attempt is closed
     if (SMBPalette* palette = SMBPalette_Current())
         palette->ResetLevel();   // 0x00493270
+    LevelCamera().Snap();        // 0x00462830: no longer zoomed in
     m_state = GAMESTATE_GAME;
     if (m_player)
         m_player->StartGhosts();   // 0x004e2e00

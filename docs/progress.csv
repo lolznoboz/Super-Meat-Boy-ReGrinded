@@ -546,3 +546,9 @@ FUN_00501100,FlashSymbol::GetBounds,src/engine/Animation.cpp,done
 FUN_00500b00,FlashLibraryInstance::GrowBounds,src/engine/Animation.cpp,done
 FUN_005014b0,FlashLibraryInstance::GetExtents,src/engine/Animation.cpp,done
 FUN_005013e0,ClipLength,src/game/SMBPaletteObstacles.cpp,done
+FUN_00462830,SMBGameCamera::Snap,src/game/SMBGameCamera.cpp,done
+FUN_00462760,SMBGameCamera::ZoomIn,src/game/SMBGameCamera.h,partial
+FUN_00462980,SMBGameCamera::Shake,src/game/SMBGameCamera.h,done
+FUN_004693f0,ScreenFade::Start,src/game/SuperMeatBoy.cpp,done
+FUN_00468a80,ScreenFade::Draw,src/game/SuperMeatBoy.cpp,done
+FUN_00468590,GameLayer::Render,src/game/SuperMeatBoy.cpp,partial

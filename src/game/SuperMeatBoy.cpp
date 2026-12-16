@@ -22,6 +22,7 @@
 #include "engine/Log.h"
 #include "engine/PropertiesFile.h"
 #include "engine/Registry.h"
+#include "engine/VertexBuffer.h"
 #include "engine/Window.h"
 #include "engine/Win32/File.h"
 #include "engine/Win32/UserProfile.h"
@@ -130,8 +131,59 @@ GSuperMeatBoy* g_game = nullptr;   // DAT_0070a1a0
 class GameLayer : public RenderLayer
 {
 public:
-    void Render() override {}
+    // 0x00468590: the screen fade. TODO: the hazard shapes drawn for
+    // debugging (DAT_0070b6c0 +0x574 == 2).
+    void Render() override { g_screenFade.Draw(); }
 };
+
+ScreenFade g_screenFade;
+
+// 0x004693f0
+void ScreenFade::Start(float holdTime, float fadeLength, const float* fadeColour)
+{
+    hold = holdTime;
+    length = fadeLength;
+    colour[0] = fadeColour[0];
+    colour[1] = fadeColour[1];
+    colour[2] = fadeColour[2];
+    colour[3] = 0.0f;
+    clearing = 1;
+}
+
+// 0x00468a80
+bool ScreenFade::Draw()
+{
+    float step = (float)g_engine->TimeStep();   // 0x004f9950
+    if (clearing == 1) {
+        if (hold <= 0.0f) {
+            colour[3] -= step / length;
+            if (colour[3] <= 0.0f)
+                return false;
+        } else {
+            colour[3] = 1.0f;
+            hold -= step;
+        }
+        g_graphics->ClearTexGens();
+        g_graphics->ClearPixelStages();
+    } else {
+        g_graphics->ClearTexGens();
+        g_graphics->ClearPixelStages();
+        if (1.0f <= colour[3])
+            return false;
+        colour[3] += step / length;
+    }
+    Camera& camera = GameCamera();
+    camera.SetOrtho(1.0f, -1.0f, -1.0f, 1.0f, -1.0f, 1.0f);   // 0x005047e0
+    camera.Apply(2);                                          // 0x00504750
+    g_graphics->EditMatrix(0).SetIdentity();
+    g_graphics->SetPixelStage(SRC_CONSTANT1, 0, SRC_NONE, 0, OP_NONE, OUT_CHANNEL1);
+    g_graphics->SetPixelConstant(0, colour);
+    g_graphics->SetRenderState(RS_CULLMODE, 0);
+    g_graphics->SetRenderState(RS_SRCBLEND, 4);
+    g_graphics->SetRenderState(RS_DESTBLEND, 5);
+    g_graphics->Draw(g_fullscreenQuad, nullptr);
+    return true;
+}
 
 // The game object is itself a render layer (vtable 0x0067f9c4), placed
 // among the level's layers: it draws the characters (0x00468540).

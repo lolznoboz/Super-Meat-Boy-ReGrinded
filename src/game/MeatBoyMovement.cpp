@@ -295,7 +295,10 @@ void MeatBoyCharactor::Reset()
     g_hud->ResetTime();   // 0x00461560
     m_flags &= ~CHARF_NO_BLOOD;
     if (!m_isClone && (m_flags & CHARF_DEAD)) {
-        // Back from a death: the appear clip, the timer from 0.
+        // Back from a death: out of black, the appear clip, the timer
+        // from 0.
+        static const float kBlack[4] = { 0.0f, 0.0f, 0.0f, 1.0f };   // DAT_006f83e8
+        g_screenFade.Start(0.01f, 0.25f, kBlack);   // 0x004693f0
         SetAnim(ANIM_APPEAR);
         if (FlashLibraryInstance* clip = CurrentClip())
             clip->Restart();
@@ -304,6 +307,8 @@ void MeatBoyCharactor::Reset()
         ++m_deaths;
     }
     if (!m_isClone && m_recorder && m_recorder->Recording()) {
+        // The camera back at the start.
+        LevelCamera().Snap();   // 0x00462830
         // The level as it started: the palette's special tiles.
         if (SMBPalette* palette = SMBPalette_Current())
             palette->ResetLevel();   // 0x00493270
@@ -672,8 +677,7 @@ bool MeatBoyCharactor::Move()
         if (FlashLibraryInstance* clip = CurrentClip())
             clip->Restart();
         Die();
-        LevelCamera().m_shake = 2.0f;        // 0x00462980(2.0, 0.5)
-        LevelCamera().m_shakeTime = 0.5f;
+        LevelCamera().Shake(2.0f, 0.5f);   // 0x00462980
         m_flags |= CHARF_DEAD;
     }
     // TODO: the blood left on the tiles touched (0x0048f000 / 0x0046b760);
