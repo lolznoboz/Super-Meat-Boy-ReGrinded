@@ -275,8 +275,8 @@ void MeatBoyCharactor::Appear()
 }
 
 // 0x004e2420. TODO: the second player's start (CHARF_SECOND_PLAYER);
-// the replay recorder's record of the death (0x0046a000); the level reset
-// after a death (0x00462830, 0x0050da60, 0x00493270, 0x004d69b0,
+// the replay recorder's record of the death (0x0046a000); the rest of the
+// level reset after a death (0x00462830, 0x0050da60, 0x004d69b0,
 // 0x004f1a70); the light (0x004693f0); the death achievements
 // (0x004cbc70 at 20, 0x00477060).
 void MeatBoyCharactor::Reset()
@@ -302,6 +302,11 @@ void MeatBoyCharactor::Reset()
         g_hud->ResetTime();
         g_hud->StopTimer(1);
         ++m_deaths;
+    }
+    if (!m_isClone && m_recorder && m_recorder->Recording()) {
+        // The level as it started: the palette's special tiles.
+        if (SMBPalette* palette = SMBPalette_Current())
+            palette->ResetLevel();   // 0x00493270
     }
     if (!m_isClone && m_recorder) {
         // TODO: not in Super Meat World (0x004c25b0).

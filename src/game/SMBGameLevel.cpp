@@ -123,7 +123,7 @@ void GSuperMeatBoy::LoadPlayer(int keepPosition)
 // The GAMESTATE_GAME part of 0x0046ab30. TODO: the warp zone check
 // (DAT_0070a1e4 -> 0x00466870); character 7's unlock message
 // (DAT_0070a1b4 / DAT_0070a1dc); the race countdown (DAT_0070aca8 /
-// DAT_0070acf0); the palette's update (0x00495760); 0x00515500; the
+// DAT_0070acf0); 0x00515500; the
 // entities (0x004d8b00, 0x004f1aa0); the HUD (0x00461cd0); the pause key
 // with a pad (0x29 -> 0x004699e0).
 void GSuperMeatBoy::UpdateLevel()
@@ -135,6 +135,9 @@ void GSuperMeatBoy::UpdateLevel()
         if (m_player)
             m_player->Appear();   // vtable +0x34
     }
+    // TODO: not while the race mode counts down (DAT_0070aca8).
+    if (SMBPalette* palette = SMBPalette_Current())
+        palette->Update();   // 0x00495760
     if (m_player)
         m_player->Update();   // vtable +0x1c
     g_hud->Update();   // 0x00461cd0

@@ -76,8 +76,16 @@ public:
     void EndTiles() override;                                          // 0x0051c0d0
     void DrawTile(const LevelTile* tile, const float* pos) override;   // 0x00491e60
     void DrawObject(TileLevelSetPiece* object, int unused) override;   // 0x00490b70
-    // 0x0048e000: works out the tiles' open faces for a new level.
-    void PrepareLevel(TileLevel* level);
+    // 0x0048e000: works out the tiles' open faces; with `build` (a new
+    // level) also lists its special tiles.
+    void PrepareLevel(TileLevel* level, int build = 1);
+    // 0x00494500 (vtable +0x18): on layer 0, the special tiles' break and
+    // appear clips. TODO: the entities drawn on each layer.
+    void DrawLayerExtras(int layerIndex) override;
+    // 0x00495760: the palette's step, before the player's. Only the
+    // special tiles' part is rebuilt (TODO: the obstacle types' timers,
+    // the entities, the switch blocks and the portals).
+    void Update();
     int  CollideTile(LevelTile* tile, float* pos, const float* prevPos, float* velocity,
                      SceneObject2D* obj, const float* centre, int side, int useTileMask) override;   // 0x004864e0
 
@@ -95,9 +103,31 @@ public:
     // the replay's winning ghost does).
     void ReachGoal(TileLevelSetPiece* girl);
     // The part of 0x00493270 rebuilt: the level as it started (Bandage
-    // Girl back) for the replay. TODO: the bandages, the crumbling blocks
-    // and the rest of the objects.
+    // Girl and the special tiles back), after a death and for the replay.
+    // TODO: the obstacles' types, the bandages and the entities.
     void ResetLevel();
+
+    // A special tile (0x28 bytes; the list at +0x2be4, count +0x2bfc,
+    // data +0x2c0c): one of the tile sheet's last cells, which breaks.
+    struct SpecialTile
+    {
+        int        state = 0;           // +0x00 SPECIALTILE_*
+        float      timer = 0.5f;        // +0x04 seconds left once touched
+        LevelTile* tile = nullptr;      // +0x08
+        float      position[4] = {};    // +0x0c its centre
+        float      clipTime = 0.0f;     // +0x1c of the break / appear clip
+        int        id = 0;              // +0x20 its tile index
+        uint32_t   faces = 0;           // +0x24 its open faces, kept for its return
+        int        column = 0, row = 0; // (the original finds them from the tile, 0x0050c4e0)
+    };
+    enum
+    {
+        SPECIALTILE_WHOLE = 0,
+        SPECIALTILE_TOUCHED = 1,    // breaks when its timer runs out
+        SPECIALTILE_BREAKING = 2,   // its break clip plays; the tile is gone
+        SPECIALTILE_RETURNING = 3,  // its appear clip plays (the on/off blocks)
+        SPECIALTILE_GONE = 4,
+    };
 
     // A level-to-level transition: the clip that covers the screen and
     // the one that uncovers it ("trans<n>-1" / "trans<n>-2").
@@ -167,8 +197,34 @@ private:
     int            m_keyClip = -1;               // +0x2ea8
     int            m_keyPickupClip = -1;         // +0x2eac "keypickup"
     int            m_portalIdleClip = -1;        // +0x2fe4 "portalidle"
+    int            m_bossPosClips[10] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };         // +0x2d50 "bosspos0".. (-1 past the last)
+    int            m_buttholeKillerClip = -1;    // +0x2ef8 "buttholekiller"
+    int            m_particleClip = -1;          // +0x3000 "particle": an effect's marker
+    int            m_smokeClip = -1;             // +0x3004 "smoke"
+    int            m_quakeClip = -1;             // +0x3008 "quake"
     int            m_portalEnterClip = -1;       // +0x2fe8 "portalenter"
     int            m_portalExitClip = -1;        // +0x2fec "portalexit"
+
+    // The special tiles: the tile sheet's last five cells (0x0047dc00).
+    int            m_crumbleTile = -1;           // +0x2e98 numtiles: breaks half a second after a touch
+    int            m_crumbleBreakClip = -1;      // +0x2e9c "breakblock1break"
+    int            m_lockTile = -1;              // +0x2ea0 numtiles - 1: a key's lock
+    int            m_lockBreakClip = -1;         // +0x2ea4 "lockbreak"
+    int            m_switchTile = -1;            // +0x2eb4 numtiles - 2
+    int            m_onOffTile = -1;             // +0x2ebc numtiles - 3
+    int            m_onOffDisappearClip = -1;    // +0x2ec0 "onoffdisappear"
+    int            m_onOffAppearClip = -1;       // +0x2ec4 "onoffappear"
+    int            m_missileTile = -1;           // +0x2ee4 numtiles - 4: breaks when a missile hits it
+    int            m_missileBlockClip = -1;      // +0x2ee8 "missileblock"
+    std::vector<SpecialTile> m_specialTiles;     // +0x2be4
+
+    // 0x0048cee0: whether a tile index is one of the special tiles.
+    bool IsSpecialTile(int id) const;
+    // 0x00489d20: the special tile at `tile`, or NULL.
+    SpecialTile* FindSpecialTile(const LevelTile* tile);
+    // 0x0048ded0: takes the tile out of the level; its neighbours' faces
+    // open up.
+    void RemoveTile(SpecialTile& special);
 
     int            m_lastHit = 0;                // +0x50 what the last check hit: 2 an obstacle, 4 a portal, 8 a tile
     std::vector<TileLevelSetPiece*> m_obstacles; // +0x124 (obstacle, rotation) pairs, at most 399

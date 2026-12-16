@@ -117,8 +117,12 @@ SMBPalette::SMBPalette(const char* name)
     const PropertiesBlock* tiles = nullptr;
     m_file->FindBlock(&tiles, "tiles");
     m_numTiles = atoi(Value(tiles, "numtiles"));
-    // TODO: +0x2e98 = numtiles and +0x2ea0 ... = numtiles - 1 ... - 4 (the
-    // special tiles the cached buffers leave out).
+    // The sheet's last five cells are the special tiles.
+    m_crumbleTile = m_numTiles;
+    m_lockTile = m_numTiles - 1;
+    m_switchTile = m_numTiles - 2;
+    m_onOffTile = m_numTiles - 3;
+    m_missileTile = m_numTiles - 4;
     m_backgrounds.resize(CountBlocks(*m_file, "background"), nullptr);
     m_parallax.resize(CountBlocks(*m_file, "paralax"), nullptr);
     CreateGraphics();
@@ -503,9 +507,19 @@ void SMBPalette::DrawClip(TileLevelSetPiece* obj)
         }
         return;
     }
-    // TODO: the entities' clips (0x0048ceb0 and the ones at +0x2ef8,
-    // +0x2ff0 ...) are drawn by the entities, not here; the crumbling
-    // blocks' cracks (+0x2fbc ...) draw extra triangles.
+    if ((obj->m_id & 0x2000) && g_game->m_state != GAMESTATE_EDITOR) {
+        // The editor's markers: the boss's positions (0x0048ceb0), the
+        // butthole killer and the effects' emitters.
+        for (int bossPos : m_bossPosClips)
+            if (bossPos != -1 && bossPos == index)
+                return;
+        if (index == m_buttholeKillerClip || index == m_particleClip || index == m_smokeClip ||
+            index == m_quakeClip)
+            return;
+    }
+    // TODO: the entities' clips are drawn by the entities, not here; the
+    // crumbling blocks' cracks (+0x2fbc ...) draw extra triangles; the
+    // emitters' effects (particle, smoke, quake).
 
     g_graphics->SetRenderState(RS_ZFUNC, 7);
     float time = obj->m_time;
@@ -935,20 +949,152 @@ static void PrepareTile(TileLevel* level, LevelTile* tile, int column, int row)
         w[1] |= (uint16_t)(HalfTileSide(tile, centre) << 14);
 }
 
-// 0x0048e000: the palette's pass over a level just made current. Only the
-// tile faces are rebuilt; TODO: the obstacle, switch block and crumbling
-// block lists it fills from the special tiles.
-void SMBPalette::PrepareLevel(TileLevel* level)
+// 0x0048e000: the palette's pass over a level just made current (`build`
+// 1) or reset (0). TODO: the switch blocks' list (+0x2d90, the tiles
+// numtiles - 2) and the tile groups for the replay's ghosts.
+void SMBPalette::PrepareLevel(TileLevel* level, int build)
 {
-    for (int column = 0; column < level->m_width; ++column)
-        for (int row = 0; row < level->m_height; ++row)
-            PrepareTile(level, level->TileAtCell(column, row), column, row);
+    if (build == 1)
+        m_specialTiles.clear();
+    for (int column = 0; column < level->m_width; ++column) {
+        for (int row = 0; row < level->m_height; ++row) {
+            LevelTile* tile = level->TileAtCell(column, row);
+            PrepareTile(level, tile, column, row);   // 0x0048e3b0
+            int id = *tile & 0xff;
+            if (build == 1 && IsSpecialTile(id)) {
+                SpecialTile special;
+                special.tile = tile;
+                special.position[0] = level->m_origin[0] + (float)column * kTileSize + kTileSize * 0.5f;   // 0x0050c6a0
+                special.position[1] = level->m_origin[1] + (float)row * kTileSize + kTileSize * 0.5f;
+                special.id = id;
+                special.column = column;
+                special.row = row;
+                m_specialTiles.push_back(special);
+            }
+        }
+    }
 }
 
-// 0x004864e0. TODO: the special group's tiles (+0x2ea8 / +0xda0: the
-// switch blocks, which can collide while empty and are turned on here),
-// the crumbling blocks (+0xdac and the obstacle clip DAT_0070a3b4 + 0x50,
-// which start to break when stood on).
+// 0x0048cee0
+bool SMBPalette::IsSpecialTile(int id) const
+{
+    return id == m_crumbleTile || id == m_lockTile || id == m_onOffTile || id == m_missileTile;
+}
+
+// 0x00489d20
+SMBPalette::SpecialTile* SMBPalette::FindSpecialTile(const LevelTile* tile)
+{
+    for (SpecialTile& special : m_specialTiles)
+        if (special.tile == tile)
+            return &special;
+    return nullptr;
+}
+
+// 0x0048ded0
+void SMBPalette::RemoveTile(SpecialTile& special)
+{
+    uint16_t* w = (uint16_t*)special.tile;
+    w[1] &= 0x3f;
+    w[0] &= 0xff00;
+    TileLevel* level = g_game->m_level;
+    if (!level)
+        return;
+    // DAT_00681530: right, up, left, down.
+    static const int kNeighbours[4][2] = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } };
+    for (const auto& n : kNeighbours) {
+        int column = special.column + n[0], row = special.row + n[1];
+        PrepareTile(level, level->TileAtCell(column, row), column, row);
+    }
+}
+
+// 0x00495760: the special tiles' part. A touched crumbling block breaks
+// after half a second, a missile's block at once. TODO: the locks (the
+// key's timers at +0x2374, with a camera shake) and the on/off blocks
+// (+0x23a8); the cached tile buffers (+0x58, 0x0046f080).
+void SMBPalette::Update()
+{
+    float step = g_engine ? (float)g_engine->TimeStep() : 0.0f;   // 0x004f9950
+    for (SpecialTile& special : m_specialTiles) {
+        if (special.id != m_crumbleTile && special.id != m_missileTile)
+            continue;
+        if (special.state != SPECIALTILE_TOUCHED)
+            continue;
+        special.timer -= step;
+        if (special.timer > 0.0f && special.id != m_missileTile)
+            continue;
+        special.state = SPECIALTILE_BREAKING;
+        RemoveTile(special);
+    }
+}
+
+// 0x00494500: the special tiles' part, on layer 0 outside the editor. A
+// whole tile is drawn again over the layer; a breaking one plays its
+// type's break clip, then is gone; a returning one plays the appear clip
+// and is back. TODO: the editor's overlay of the special tiles (+0xda8).
+void SMBPalette::DrawLayerExtras(int layerIndex)
+{
+    if (layerIndex != 0 || g_game->m_state == GAMESTATE_EDITOR || !m_obstacle)
+        return;
+    BeginTiles();
+    for (SpecialTile& special : m_specialTiles) {
+        if (special.state == SPECIALTILE_WHOLE || special.state == SPECIALTILE_TOUCHED) {
+            g_graphics->SetRenderState(RS_ZWRITEENABLE, 0);
+            g_graphics->SetRenderState(RS_ZFUNC, 7);
+            g_graphics->SetRenderState(RS_CULLMODE, 0);
+            m_lastTile = 0xffffffff;
+            DrawTile(special.tile, special.position);
+            continue;
+        }
+        if (special.state != SPECIALTILE_BREAKING && special.state != SPECIALTILE_RETURNING)
+            continue;
+        FlashLibraryInstance* clip = m_obstacle;
+        clip->m_position[0] = special.position[0];
+        clip->m_position[1] = special.position[1];
+        clip->m_position[2] = special.position[2];
+        clip->m_unk30 = special.position[3];
+        clip->m_scale[0] = clip->m_scale[1] = 1.0f;
+        clip->m_skew[0] = clip->m_skew[1] = 0.0f;
+        if (special.state == SPECIALTILE_BREAKING) {
+            if (special.id == m_crumbleTile)
+                clip->m_entry = m_crumbleBreakClip;
+            else if (special.id == m_lockTile)
+                clip->m_entry = m_lockBreakClip;
+            else if (special.id == m_onOffTile)
+                clip->m_entry = m_onOffDisappearClip;
+            else
+                clip->m_entry = m_missileBlockClip;
+        } else {
+            clip->m_entry = m_onOffAppearClip;
+        }
+        clip->m_time = special.clipTime;
+        clip->m_speed = 1.0f;
+        g_graphics->SetRenderState(RS_ZWRITEENABLE, 0);
+        g_graphics->SetRenderState(RS_ZFUNC, 7);
+        g_graphics->SetRenderState(RS_CULLMODE, 0);
+        // TODO: the light position (0x00502d70).
+        clip->Render();
+        special.clipTime = clip->m_time;
+        if (clip->IsPlaying())   // 0x005028e0
+            continue;
+        if (special.state == SPECIALTILE_BREAKING) {
+            special.state = SPECIALTILE_GONE;
+        } else {
+            // An on/off block back in place.
+            special.state = SPECIALTILE_WHOLE;
+            uint16_t* w = (uint16_t*)special.tile;
+            w[0] = (uint16_t)((w[0] & 0xff00) | (m_onOffTile & 0xff));
+            w[1] = (uint16_t)((special.faces << 6) | (w[1] & 0x3f));
+        }
+    }
+    EndTiles();
+}
+
+// 0x004864e0 (on the TilePalette part, palette + 8). A special tile that
+// is breaking or gone is passed through; a crumbling block (or a
+// missile's block) hit on a side starts to break. TODO: the tile groups
+// of the replay's ghosts (+0xda8 / +0xdac, each ghost with its own
+// special tiles) and the switch blocks' group (+0x2eb0); with check
+// 0x80, a missile's block takes its neighbours with it.
 int SMBPalette::CollideTile(LevelTile* tile, float* pos, const float* prevPos, float* velocity,
                             SceneObject2D* obj, const float* centre, int side, int useTileMask)
 {
@@ -975,6 +1121,14 @@ int SMBPalette::CollideTile(LevelTile* tile, float* pos, const float* prevPos, f
         return CollideSlope(tile, pos, prevPos, velocity, centre, side, hw, hh, rest);
     if (shape == TILESHAPE_SMALLSLOPE && !asBox)
         return 0;
+
+    SpecialTile* special = FindSpecialTile(tile);
+    if (special && (special->state == SPECIALTILE_BREAKING || special->state == SPECIALTILE_GONE))
+        return 0;
+    if (special && (m_checkMask & 1) && (side == 1 || side == 2 || side == 4 || side == 8) &&
+        (special->id == m_crumbleTile || special->id == m_missileTile) &&
+        special->state == SPECIALTILE_WHOLE)
+        special->state = SPECIALTILE_TOUCHED;
 
     switch (side) {
     case 8:
@@ -1065,6 +1219,18 @@ void SMBPalette::ReachGoal(TileLevelSetPiece* girl)
 void SMBPalette::ResetLevel()
 {
     m_levelEnded = 0;
+    // The special tiles back as they were.
+    for (SpecialTile& special : m_specialTiles) {
+        special.state = SPECIALTILE_WHOLE;
+        *(uint16_t*)special.tile = (uint16_t)((*(uint16_t*)special.tile & 0xff00) | (special.id & 0xff));
+        special.timer = 0.5f;
+        special.clipTime = 0.0f;
+        // TODO: the sounds at its position (0x004fc590).
+    }
+    if (TileLevel* level = g_game->m_level)
+        PrepareLevel(level, 0);   // 0x0048e000(0)
+    for (SpecialTile& special : m_specialTiles)
+        special.faces = ((const uint16_t*)special.tile)[1] >> 6;
 }
 
 // 0x0048b760

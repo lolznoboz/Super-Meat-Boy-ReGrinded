@@ -35,6 +35,7 @@ void SMBPalette::LoadObstacleTypes()
 {
     FlashLibrary* lib = m_obstacleLibrary;
     m_obstacleTypes.clear();
+    char name[260];
 
     m_levelEndClip = lib->FindClipIndex("levelend1");
     AddObstacleType(m_levelEndClip, -1, -1, OBSTACLE_GOAL | OBSTACLE_SOLID);
@@ -47,6 +48,13 @@ void SMBPalette::LoadObstacleTypes()
     m_warpCloseClip = lib->FindClipIndex("warp close");
     AddObstacleType(m_warpClip, m_warpCloseClip, -1, OBSTACLE_WARP | OBSTACLE_SOLID);
 
+    // The special tiles' clips.
+    m_crumbleBreakClip = lib->FindClipIndex("breakblock1break");
+    m_lockBreakClip = lib->FindClipIndex("lockbreak");
+    m_missileBlockClip = lib->FindClipIndex("missileblock");
+    m_onOffAppearClip = lib->FindClipIndex("onoffappear");
+    m_onOffDisappearClip = lib->FindClipIndex("onoffdisappear");
+
     m_keyClip = lib->FindClipIndex("key");     // DAT_006810c8
     m_keyPickupClip = lib->FindClipIndex("keypickup");
     if (m_keyClip != -1 && m_keyPickupClip != -1)
@@ -57,13 +65,22 @@ void SMBPalette::LoadObstacleTypes()
         lib->FindClipIndex("switchontick") != -1 && lib->FindClipIndex("switchon") != -1)
         AddObstacleType(switchIdle, switchIdle, -1, OBSTACLE_SWITCH);
 
+    // Markers placed in the editor and not drawn in the game.
+    m_buttholeKillerClip = lib->FindClipIndex("buttholekiller");
+    m_particleClip = lib->FindClipIndex("particle");
+    m_smokeClip = lib->FindClipIndex("smoke");
+    m_quakeClip = lib->FindClipIndex("quake");
+    for (int i = 0; i < 10; ++i) {
+        snprintf(name, sizeof(name), "bosspos%i", i);
+        m_bossPosClips[i] = lib->FindClipIndex(name);
+    }
+
     m_portalEnterClip = lib->FindClipIndex("portalenter");
     m_portalExitClip = lib->FindClipIndex("portalexit");
     m_portalIdleClip = lib->FindClipIndex("portalidle");
 
     // A hazard drawn in frames: "<name>alt1", "<name>alt2" ... each kill
     // like the clip itself; touching one never matches by its later name.
-    char name[260];
     for (int i = 0; i < lib->NumClips(); ++i) {
         const char* clipName = lib->Name(i);
         if (strstr(clipName, "alt"))   // 0x0049b990(DAT_006813bc "alt")

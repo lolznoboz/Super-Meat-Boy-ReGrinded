@@ -530,3 +530,9 @@ FUN_004e2e00,MeatBoyCharactor::StartGhosts,src/game/MeatBoyMovement.cpp,partial
 FUN_004e2260,MeatBoyCharactor::Render,src/game/MeatBoyMovement.cpp,partial
 FUN_004e22f0,MeatBoyCharactor::RenderGhosts,src/game/MeatBoyMovement.cpp,partial
 FUN_004e2d70,SetLevel new recording,src/game/SMBGameLevel.cpp,partial
+FUN_0048cee0,SMBPalette::IsSpecialTile,src/game/SMBPalette.cpp,done
+FUN_00489d20,SMBPalette::FindSpecialTile,src/game/SMBPalette.cpp,done
+FUN_0048ded0,SMBPalette::RemoveTile,src/game/SMBPalette.cpp,partial
+FUN_00495760,SMBPalette::Update,src/game/SMBPalette.cpp,partial
+FUN_00494500,SMBPalette::DrawLayerExtras,src/game/SMBPalette.cpp,partial
+FUN_00493270,SMBPalette::ResetLevel,src/game/SMBPalette.cpp,partial
