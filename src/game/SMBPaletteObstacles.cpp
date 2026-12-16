@@ -26,6 +26,14 @@ void SMBPalette::AddObstacleType(int clip, int next, int base, uint32_t flags)
     m_obstacleTypes.push_back(type);
 }
 
+// 0x005013e0: a clip's length in seconds (0 for anything else).
+static float ClipLength(const FlashLibraryEntry* entry)
+{
+    if (entry->m_type == FLASH_MOVIECLIP)
+        return ((const FlashMovieClip*)entry)->m_duration;
+    return 0.0f;
+}
+
 // The obstacle part of 0x0047dc00. TODO: the clips the entities use
 // (platform, breakblock1break, lockbreak, missileblock, the on/off blocks,
 // shooters, turrets, launchers, portals' effects, lasers, conveyors,
@@ -54,6 +62,27 @@ void SMBPalette::LoadObstacleTypes()
     m_missileBlockClip = lib->FindClipIndex("missileblock");
     m_onOffAppearClip = lib->FindClipIndex("onoffappear");
     m_onOffDisappearClip = lib->FindClipIndex("onoffdisappear");
+
+    // The shooters: the length of their shoot and reload clips, and the
+    // size of their shot.
+    m_shooter1Clip = lib->FindClipIndex("shooter1");
+    m_shooter1ShootClip = lib->FindClipIndex("shooter1shoot");
+    m_shooter1ReloadClip = lib->FindClipIndex("shooter1reload");
+    m_ammo1Clip = lib->FindClipIndex("ammo1");
+    m_ammo1BreakClip = lib->FindClipIndex("ammo1break");
+    if (m_shooter1ShootClip != -1)
+        m_shooter1ShootTime = ClipLength(lib->Entry(m_shooter1ShootClip));
+    if (m_shooter1ReloadClip != -1)
+        m_shooter1ReloadTime = ClipLength(lib->Entry(m_shooter1ReloadClip));
+    if (m_ammo1Clip != -1) {
+        if (FlashLibraryInstance* ammo = lib->CreateInstance(m_ammo1Clip)) {
+            float halfWidth = 0.0f, halfHeight = 0.0f, centre[2];
+            ammo->GetExtents(&halfWidth, &halfHeight, centre);
+            m_ammo1Size = halfHeight > halfWidth ? halfHeight : halfWidth;
+            delete ammo;
+        }
+    }
+    // TODO: shooter2, turret1, the launchers and the butthole's clips.
 
     m_keyClip = lib->FindClipIndex("key");     // DAT_006810c8
     m_keyPickupClip = lib->FindClipIndex("keypickup");
@@ -104,6 +133,7 @@ void SMBPalette::BuildObstacles(TileLevel* level)
 {
     m_levelEnded = 0;
     m_obstacles.clear();
+    m_shooters.clear();
     if (!level)
         return;
     for (int i = 0; i < level->m_numObjects; ++i) {
@@ -112,11 +142,25 @@ void SMBPalette::BuildObstacles(TileLevel* level)
             continue;
         // TODO: the entities: the clips matched against +0x2d50 (moving
         // saws and the like, 0x004f1590), the boss's (state 2, 4, 5),
-        // the bandage pickup already collected (+0x2ef0) and the warp's
-        // and key's set up (+0x2f04 / +0x2f08 / +0x2f0c, 0x004805e0).
+        // the signpost swapped for the pad's (+0x2ef0 / +0x2ef4) and the
+        // other shooters' types (shooter2, turrets, launchers, buttholes).
         if (m_obstacles.size() >= 399)
             break;
         m_obstacles.push_back(obj);
+
+        // A shooter starts idle, at the start of its clip, and gets its
+        // list of shots. TODO: the trail emitters at detail 1 and 2
+        // (0x0051c8e0) and the other shooters' types.
+        int clip = obj->m_id & 0xff;
+        if (clip == m_shooter1Clip || clip == m_shooter1ReloadClip || clip == m_shooter1ShootClip) {
+            obj->m_timeOffset = 0.0f;
+            obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (m_shooter1Clip & 0xff));
+            Shooter shooter;
+            shooter.obj = obj;
+            shooter.type = SHOOTER_SHOOTER1;
+            shooter.delay = (float)obj->m_delay / 1000.0f;
+            m_shooters.push_back(shooter);
+        }
     }
 }
 
@@ -224,7 +268,38 @@ bool SMBPalette::CheckHazards(SceneObject2D* mover, const Bounds2D& box)
         m_lastHit = 2;
         return true;
     }
+    // Then the shots in flight.
+    if (ShotHits(box)) {
+        m_lastHit = 2;
+        return true;
+    }
     m_lastHit = 0;
+    return false;
+}
+
+// The shooters' part of 0x0048e550: a flying shot is a circle as big as
+// its clip, scaled like its shooter. TODO: a launcher's missile breaks
+// on the player with a shake (0x00462980).
+bool SMBPalette::ShotHits(const Bounds2D& box)
+{
+    for (Shooter& shooter : m_shooters) {
+        for (Shot& shot : shooter.shots) {
+            if (shot.state != SHOT_FLYING)
+                continue;
+            float size = 1.0f;
+            switch (shooter.type) {
+            case SHOOTER_SHOOTER1:
+                size = m_ammo1Size;
+                break;
+            default:
+                break;   // TODO: +0x2f40, +0x2f60, +0x2fb8
+            }
+            Bounds2D circle;
+            circle.SetCircle(shot.m_position, shooter.obj->m_scale[0] * size);
+            if (BoundsIntersect(box, circle))   // 0x005197d0
+                return true;
+        }
+    }
     return false;
 }
 

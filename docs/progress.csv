@@ -536,3 +536,13 @@ FUN_0048ded0,SMBPalette::RemoveTile,src/game/SMBPalette.cpp,partial
 FUN_00495760,SMBPalette::Update,src/game/SMBPalette.cpp,partial
 FUN_00494500,SMBPalette::DrawLayerExtras,src/game/SMBPalette.cpp,partial
 FUN_00493270,SMBPalette::ResetLevel,src/game/SMBPalette.cpp,partial
+FUN_00484600,SMBPalette::Fire,src/game/SMBPalette.cpp,done
+FUN_004805e0,SMBPalette::Shooter,src/game/SMBPalette.h,partial
+FUN_00480640,SMBPalette::Shot,src/game/SMBPalette.h,partial
+FUN_0050c9d0,TileLevel::Contains,src/engine/LevelBase.cpp,done
+FUN_005010e0,FlashMovieClip::GetBounds,src/engine/Animation.cpp,done
+FUN_00501160,FlashMovieClip::GetBounds,src/engine/Animation.cpp,done
+FUN_00501100,FlashSymbol::GetBounds,src/engine/Animation.cpp,done
+FUN_00500b00,FlashLibraryInstance::GrowBounds,src/engine/Animation.cpp,done
+FUN_005014b0,FlashLibraryInstance::GetExtents,src/engine/Animation.cpp,done
+FUN_005013e0,ClipLength,src/game/SMBPaletteObstacles.cpp,done

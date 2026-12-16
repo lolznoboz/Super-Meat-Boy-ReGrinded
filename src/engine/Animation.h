@@ -51,6 +51,15 @@ public:
     // transform.
     virtual void Draw(float time, const float* colorOffset, const float* colorMult,
                       FlashLibraryInstance* placement) {}
+    // vtable slot 2: the entry's bounds at `time` in its own space, grown
+    // into `min` / `max`. Entries with nothing to measure (text fields,
+    // 0x00501130) give an empty box at the origin.
+    virtual void GetBounds(float time, float* min, float* max)
+    {
+        (void)time;
+        min[0] = min[1] = 0.0f;
+        max[0] = max[1] = 0.0f;
+    }
     // vtable slot 3: whether the entry, drawn at `time` with transform
     // `world`, touches `other`. `mode` is the placing element's hit shape
     // (1 circle, 2 box, 0 none). Text fields never hit (0x00502700).
@@ -94,6 +103,10 @@ public:
     // under it on every layer, tweening towards the next key.
     void DrawTimeline(float time, const float* colorOffset, const float* colorMult,
                       FlashLibraryInstance* placement);
+
+    // 0x005010e0 -> 0x00501160: the bounds of the elements under `time`
+    // (wrapped for a looping clip) on every layer.
+    void GetBounds(float time, float* min, float* max) override;
 
     // 0x005009f0: the `skip`-th element (counting from 0) placed from
     // entry `entryIndex`, searching every layer's keys; NULL if none.
@@ -160,6 +173,9 @@ public:
     void Draw(float time, const float* colorOffset, const float* colorMult,
               FlashLibraryInstance* placement) override;
 
+    // 0x00501100: the box from -size to +size.
+    void GetBounds(float time, float* min, float* max) override;
+
     // 0x00502520: mode 1 a circle as wide as the larger side, mode 2 a box
     // half the drawn size, turned with the symbol.
     bool HitTest(float time, const Bounds2D& other, uint32_t mode, const Matrix44& world) override;
@@ -190,6 +206,14 @@ public:
     bool HitTest(const Bounds2D& other) const;
     // 0x005021e0: the same for an element of a key, inside `parent`.
     bool HitTestElement(const Bounds2D& other, float time, const Matrix44& parent, float tween) const;
+
+    // 0x00500b00: grows `min` / `max` by the element's entry, measured at
+    // `time` less the element's start and turned into the clip's space.
+    void GrowBounds(float time, float* min, float* max, float tween) const;
+    // 0x005014b0: the half width and half height of the entry at the
+    // instance's time, and the centre of its box turned by the instance's
+    // scale and rotation (both 0 for a text field).
+    void GetExtents(float* halfWidth, float* halfHeight, float* centre) const;
 
     // 0x005028e0: true while a one-shot clip has not reached its end (and
     // always for looping clips).

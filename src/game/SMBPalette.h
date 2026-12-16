@@ -9,6 +9,7 @@
 #pragma once
 
 #include "engine/LevelBase.h"
+#include "engine/SceneObject2D.h"
 
 #include <string>
 #include <vector>
@@ -23,7 +24,6 @@ class PropertiesFile;
 class Sprite;
 class TextureAtlas;
 class TileSheet;
-class SceneObject2D;
 struct Bounds2D;
 
 // One row of the palette's obstacle table (0x28 bytes at +0xde4; count
@@ -129,6 +129,55 @@ public:
         SPECIALTILE_GONE = 4,
     };
 
+    enum
+    {
+        SHOT_FLYING = 0,
+        SHOT_BREAKING = 1,   // its break clip plays where it hit
+        SHOT_DEAD = 2,
+    };
+    enum
+    {
+        SHOOTER_IDLE = 0,
+        SHOOTER_SHOOTING = 1,   // the shoot clip plays; the shot leaves at its end
+        SHOOTER_RELOADING = 2,
+    };
+    enum
+    {
+        SHOOTER_SHOOTER1 = 0,   // "shooter1": straight shots
+        SHOOTER_SHOOTER2 = 1,   // "shooter2": turns to the player, homing shots
+        SHOOTER_TURRET = 2,     // "turret1"
+        SHOOTER_LAUNCHER = 3,   // "cannon": four homing missiles
+        SHOOTER_BUTTHOLE = 4,   // shots that fall and bounce
+        SHOOTER_LAUNCHER2 = 5,  // "launcher2": homing missiles
+    };
+
+    // A shooter's shot (0xf8 bytes, constructor 0x00480640): a mover with
+    // a box of 1 x 1.
+    struct Shot : public SceneObject2D
+    {
+        Shot() { m_halfSize[0] = m_halfSize[1] = 1.0f; }
+        float rotation = 0.0f;          // +0xbc drawn turned by this
+        int   state = SHOT_DEAD;        // +0xd8 SHOT_*
+        float clipTime = 0.0f;          // +0xdc of the ammo or break clip
+        int   type = 0;                 // +0xf0 the shooter's type
+        // +0xe0 the position the light is drawn from, +0xf4 the trail's
+        // particle emitter (detail 1 and 2). TODO.
+    };
+    // An object that fires (0x9d4 bytes, 0x004805e0; the list at +0x2c18,
+    // count +0x2c30, data +0x2c40).
+    struct Shooter
+    {
+        TileLevelSetPiece* obj = nullptr;   // +0x00
+        float timer = 1.0f;             // +0x04 until the next shot
+        float delay = 0.0f;             // +0x08 until it starts (obj->m_delay)
+        float unk0c = 0.0f;             // +0x0c a turret's next angle
+        int   state = SHOOTER_IDLE;     // +0x10 SHOOTER_*
+        int   type = SHOOTER_SHOOTER1;  // +0x14
+        int   canSee = 0;               // +0x18 the player is in its sight
+        float unk20 = 1.0f;             // +0x20
+        Shot  shots[10];                // +0x24
+    };
+
     // A level-to-level transition: the clip that covers the screen and
     // the one that uncovers it ("trans<n>-1" / "trans<n>-2").
     struct Transition
@@ -217,6 +266,27 @@ private:
     int            m_missileTile = -1;           // +0x2ee4 numtiles - 4: breaks when a missile hits it
     int            m_missileBlockClip = -1;      // +0x2ee8 "missileblock"
     std::vector<SpecialTile> m_specialTiles;     // +0x2be4
+
+    // The shooters (0x0047dc00 finds their clips).
+    int            m_shooter1Clip = -1;          // +0x2f04 "shooter1"
+    int            m_shooter1ShootClip = -1;     // +0x2f08 "shooter1shoot"
+    int            m_shooter1ReloadClip = -1;    // +0x2f0c "shooter1reload"
+    int            m_ammo1Clip = -1;             // +0x2f10 "ammo1"
+    int            m_ammo1BreakClip = -1;        // +0x2f14 "ammo1break"
+    float          m_shooter1ShootTime = 0.0f;   // +0x2f18 the shoot clip's length
+    float          m_shooter1ReloadTime = 0.0f;  // +0x2f1c the reload clip's length
+    float          m_ammo1Size = 0.0f;           // +0x2f20 the shot's radius at scale 1
+    std::vector<Shooter> m_shooters;             // +0x2c18
+
+    // 0x00484600: the shooter's first dead shot leaves from it.
+    void Fire(Shooter& shooter, int type);
+    // The shooters' part of 0x00495760.
+    void UpdateShooters(float step);
+    // The shooters' part of 0x00494500: the shots of the shooters on
+    // layer `layer`.
+    void DrawShots(LevelRenderLayer* layer);
+    // The shooters' part of 0x0048e550: whether a flying shot touches `box`.
+    bool ShotHits(const Bounds2D& box);
 
     // 0x0048cee0: whether a tile index is one of the special tiles.
     bool IsSpecialTile(int id) const;

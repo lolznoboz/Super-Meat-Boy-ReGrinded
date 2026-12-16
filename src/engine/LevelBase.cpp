@@ -190,6 +190,14 @@ int TileLevel::TileAt(const float* pos, float* centre, int* column, int* row) co
     return index;
 }
 
+// 0x0050c9d0
+bool TileLevel::Contains(const float* pos) const
+{
+    int column = (int)floor((pos[0] - m_origin[0]) / kTileSize);
+    int row = (int)floor((pos[1] - m_origin[1]) / kTileSize);
+    return column >= 0 && column <= m_width - 1 && row >= 0 && row <= m_height - 1;
+}
+
 // 0x0050c370
 LevelTile* TileLevel::TileAtCell(int column, int row, int layer) const
 {
@@ -451,8 +459,8 @@ TileLevel* TileLevel::Load(const char* path, TrailerReader trailer)
             if (magic != 0xffffffff) {
                 file.ReadValue(obj->m_speed);
                 file.ReadValue(obj->m_timeOffset);
-                file.Read(obj->m_unk3c, 8);
-                file.Read(obj->m_unk44, 8);
+                file.Read(&obj->m_interval, 8);   // and m_unk40
+                file.Read(&obj->m_delay, 8);      // and m_shotSpeed
             }
             obj->m_level = level;
             if (obj != &scratch) {

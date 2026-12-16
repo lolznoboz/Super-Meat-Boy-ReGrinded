@@ -297,6 +297,121 @@ bool FlashMovieClip::HitTest(float time, const Bounds2D& other, uint32_t mode, c
     return false;
 }
 
+// 0x005010e0 -> 0x00501160.
+void FlashMovieClip::GetBounds(float time, float* min, float* max)
+{
+    float t = time;
+    if (m_loops == 1 && m_duration <= time) {
+        float cycles = time / m_duration;
+        t = (cycles - floorf(cycles)) * m_duration;
+    }
+    for (int i = 0; i < m_numLayers; ++i) {
+        FlashKey* key;
+        FlashKey* next;
+        FindKey(m_layers[i], (double)t, &key, &next);
+        if (!key)
+            continue;
+        for (int e = 0; e < key->numElements; ++e) {
+            float tween = key->tween == 1 ? (t - key->startTime) / key->duration : 0.0f;
+            key->elements[e].GrowBounds(t, min, max, tween);
+        }
+    }
+}
+
+// 0x00501100
+void FlashSymbol::GetBounds(float time, float* min, float* max)
+{
+    (void)time;
+    min[0] = -m_halfWidth;
+    min[1] = -m_halfHeight;
+    max[0] = m_halfWidth;
+    max[1] = m_halfHeight;
+}
+
+// 0x00500b00
+void FlashLibraryInstance::GrowBounds(float time, float* min, float* max, float tween) const
+{
+    if (m_entry == -1)
+        return;
+    FlashLibraryEntry* entry = m_library->Entry(m_entry);
+    if (entry->m_type == FLASH_TEXTFIELD) {
+        // A text field sets the box to nothing at the origin.
+        min[0] = min[1] = 0.0f;
+        max[0] = max[1] = 0.0f;
+        return;
+    }
+    float scale[2] = { m_scale[0], m_scale[1] };
+    if (m_next && tween > 0.0f)
+        Lerp2(scale, m_scale, m_next->m_scale, tween);
+    float childMin[2] = { 1e8f, 1e8f };
+    float childMax[2] = { -1e8f, -1e8f };
+    entry->GetBounds(time - m_startTime, childMin, childMax);
+
+    Matrix44 pivotMatrix, local;
+    pivotMatrix.SetIdentity();
+    if (!m_next || tween <= 0.0f) {
+        pivotMatrix.m[3] = m_pivot[0];
+        pivotMatrix.m[7] = m_pivot[1];
+        local.SetScaleSkewTranslate(scale, m_skew, nullptr);
+        local.m[3] = m_position[0] - m_pivot[0];
+        local.m[7] = m_position[1] - m_pivot[1];
+        local.m[11] = m_position[2];
+    } else {
+        float pivot[2], skew[2], pos[4];
+        Lerp2(pivot, m_pivot, m_next->m_pivot, tween);
+        Lerp2(skew, m_skew, m_next->m_skew, tween);
+        float a[4], b[4];
+        memcpy(a, m_position, sizeof(float) * 3);
+        a[3] = m_unk30;
+        memcpy(b, m_next->m_position, sizeof(float) * 3);
+        b[3] = m_next->m_unk30;
+        Lerp4(pos, a, b, tween);
+        pivotMatrix.m[3] = pivot[0];
+        pivotMatrix.m[7] = pivot[1];
+        local.SetScaleSkewTranslate(scale, skew, nullptr);
+        local.m[3] = pos[0] - pivot[0];
+        local.m[7] = pos[1] - pivot[1];
+        local.m[11] = m_position[2];
+    }
+    Matrix44::Multiply(local, local, pivotMatrix);   // 0x00451490(local, pivot, local)
+
+    const float corners[4][2] = {
+        { childMin[0], childMin[1] }, { childMin[0], childMax[1] },
+        { childMax[0], childMax[1] }, { childMax[0], childMin[1] },
+    };
+    for (int i = 0; i < 4; ++i) {
+        float p[2];
+        local.Transform2(p, corners[i], true);
+        if (p[0] < min[0]) min[0] = p[0];
+        if (p[1] < min[1]) min[1] = p[1];
+        if (p[0] > max[0]) max[0] = p[0];
+        if (p[1] > max[1]) max[1] = p[1];
+    }
+}
+
+// 0x005014b0
+void FlashLibraryInstance::GetExtents(float* halfWidth, float* halfHeight, float* centre) const
+{
+    if (m_entry == -1)
+        return;
+    FlashLibraryEntry* entry = m_library->Entry(m_entry);
+    if (entry->m_type == FLASH_TEXTFIELD) {
+        centre[0] = centre[1] = 0.0f;
+        *halfWidth = 0.0f;
+        *halfHeight = 0.0f;
+        return;
+    }
+    float min[2] = { 1e8f, 1e8f };
+    float max[2] = { -1e8f, -1e8f };
+    entry->GetBounds(m_time, min, max);
+    *halfWidth = (max[0] - min[0]) * 0.5f;
+    *halfHeight = (max[1] - min[1]) * 0.5f;
+    float c[2] = { *halfWidth + min[0], *halfHeight + min[1] };
+    Matrix44 m;
+    m.SetScaleRotateTranslate(m_scale, &m_skew[1], nullptr);
+    m.Transform2(centre, c, true);
+}
+
 // 0x00502520. TODO: the debug drawing of the shape (DAT_0070c044).
 bool FlashSymbol::HitTest(float time, const Bounds2D& other, uint32_t mode, const Matrix44& world)
 {

@@ -1024,6 +1024,191 @@ void SMBPalette::Update()
             continue;
         special.state = SPECIALTILE_BREAKING;
         RemoveTile(special);
+    
+    }
+    UpdateShooters(step);
+}
+
+// 0x00484600: the first dead shot leaves the shooter 20 units out along
+// its aim. A launcher (type 3) fires every way it faces, one shot after
+// another while it has dead ones: five in all, the last the way the first
+// went.
+void SMBPalette::Fire(Shooter& shooter, int type)
+{
+    const float kHalfPi = 1.5707964f;
+    for (int turn = 0;; ++turn) {
+        Shot* shot = nullptr;
+        for (Shot& s : shooter.shots) {
+            if (s.state == SHOT_DEAD) {
+                shot = &s;
+                break;
+            }
+        }
+        if (!shot)
+            return;
+        // TODO: the trail emitter restarts (+0xf4 vtable +0xc).
+        shot->state = SHOT_FLYING;
+        TileLevelSetPiece* obj = shooter.obj;
+        float angle = obj->m_rotation;
+        if (type == SHOOTER_TURRET || type == SHOOTER_LAUNCHER2)
+            angle += kHalfPi;
+        else if (type == SHOOTER_LAUNCHER)
+            angle += (float)turn * kHalfPi;
+        float dir[2] = { cosf(angle), sinf(angle) };   // 0x005d0500 / 0x005d06c0
+        if (type == SHOOTER_LAUNCHER) {
+            shot->m_dirty = 1;
+            shot->rotation = angle - kHalfPi;
+        }
+        float pos[2] = { obj->m_position[0] + dir[0] * 20.0f, obj->m_position[1] + dir[1] * 20.0f };
+        float speed = 360.0f;
+        if (type == SHOOTER_TURRET)
+            speed = 400.0f;
+        else if (type == SHOOTER_BUTTHOLE)
+            speed = (float)obj->m_shotSpeed + 400.0f;
+        else if (type == SHOOTER_LAUNCHER2)
+            speed = 200.0f;
+        shot->m_dirty = 1;
+        shot->m_position[0] = pos[0];
+        shot->m_position[1] = pos[1];
+        shot->m_velocity[0] = dir[0] * speed;
+        shot->m_velocity[1] = dir[1] * speed;
+        shot->m_drag = 0.0f;   // +0x78 (and +0x74)
+        shot->clipTime = 0.0f;
+        shot->type = type;
+        if (type != SHOOTER_LAUNCHER || turn >= 4)
+            return;
+    }
+}
+
+// The shooters' part of 0x00495760. Once a shooter's start delay has run
+// out its shots fly straight and break on the first tile they hit (or
+// die off the level), and it goes idle -> shoot (the shot leaves when the
+// clip ends) -> reload -> idle, waiting its interval (one second when 0)
+// between shots. TODO: the other types' shots (homing missiles, falling
+// butthole shots), turning to the player, the trail emitters and the
+// "buttholekiller" objects that stop shots (+0x2c64).
+void SMBPalette::UpdateShooters(float step)
+{
+    TileLevel* level = g_game->m_level;
+    if (!level)
+        return;
+    for (Shooter& shooter : m_shooters) {
+        shooter.delay -= step;
+        if (shooter.delay > 0.0f)
+            continue;
+        for (Shot& shot : shooter.shots) {
+            if (shot.state != SHOT_FLYING)
+                continue;
+            // TODO: +0x104, where the shot's light is drawn from.
+            if (!level->Contains(shot.m_position)) {   // 0x0050c9d0
+                shot.state = SHOT_DEAD;
+                continue;
+            }
+            if (shooter.type != SHOOTER_SHOOTER1 && shooter.type != SHOOTER_SHOOTER2 &&
+                shooter.type != SHOOTER_TURRET)
+                continue;
+            shot.Integrate(step);   // 0x005177b0
+            TileContacts contacts;
+            contacts.skipWallTiles = 1;
+            level->Collide(&shot, &contacts);   // 0x0050e230
+            if (contacts.ySide != 0 || contacts.xSide != 0) {
+                shot.state = SHOT_BREAKING;
+                shot.clipTime = 0.0f;
+            }
+        }
+
+        TileLevelSetPiece* obj = shooter.obj;
+        shooter.timer -= step;
+        if (shooter.state == SHOOTER_IDLE) {
+            if (shooter.timer > 0.0f)
+                continue;
+            int sawBefore = shooter.canSee;
+            if (shooter.type == SHOOTER_SHOOTER1 || shooter.type == SHOOTER_BUTTHOLE ||
+                shooter.type == SHOOTER_TURRET) {
+                sawBefore = 1;
+                shooter.canSee = 1;
+            } else {
+                // TODO: the line of sight to the player (0x0050eb00).
+                shooter.canSee = 0;
+            }
+            if (shooter.canSee == 1 && sawBefore == 1) {
+                shooter.state = SHOOTER_SHOOTING;
+                if (shooter.type == SHOOTER_SHOOTER1)
+                    obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (m_shooter1ShootClip & 0xff));
+                obj->m_time = 0.0f;
+                // The original sets the cannon's shoot length (+0x2f78)
+                // here; the timer is not read again before the reload
+                // sets it.
+                shooter.timer = 0.0f;
+            }
+        } else if (shooter.state == SHOOTER_SHOOTING) {
+            float length = shooter.type == SHOOTER_SHOOTER1 ? m_shooter1ShootTime : 0.0f;
+            if (length <= obj->m_time) {
+                shooter.state = SHOOTER_RELOADING;
+                obj->m_time = 0.0f;
+                if (shooter.type == SHOOTER_SHOOTER1) {
+                    obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (m_shooter1ReloadClip & 0xff));
+                    Fire(shooter, shooter.type);
+                }
+            }
+        } else if (shooter.state == SHOOTER_RELOADING) {
+            float length = shooter.type == SHOOTER_SHOOTER1 ? m_shooter1ReloadTime : 0.0f;
+            if (obj->m_time < length)
+                continue;
+            if (shooter.type == SHOOTER_SHOOTER1)
+                obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (m_shooter1Clip & 0xff));
+            shooter.timer = obj->m_interval == 0.0f ? 1.0f : obj->m_interval;
+            shooter.state = SHOOTER_IDLE;
+        }
+    }
+}
+
+// The shooters' part of 0x00494500, on every layer: each shot of the
+// shooters placed on `layer`, flying (turned as it flies) or breaking
+// (its break clip once, then it is dead).
+void SMBPalette::DrawShots(LevelRenderLayer* layer)
+{
+    for (Shooter& shooter : m_shooters) {
+        TileLevelSetPiece* obj = shooter.obj;
+        if ((LevelRenderLayer*)obj->m_layer != layer)
+            continue;
+        int flyClip = -1, breakClip = -1;
+        if (shooter.type == SHOOTER_SHOOTER1) {
+            flyClip = m_ammo1Clip;
+            breakClip = m_ammo1BreakClip;
+        } else {
+            continue;   // TODO: the other types' shots
+        }
+        for (Shot& shot : shooter.shots) {
+            if (shot.state == SHOT_DEAD)
+                continue;
+            FlashLibraryInstance* clip = m_obstacle;
+            clip->m_position[0] = shot.m_position[0];
+            clip->m_position[1] = shot.m_position[1];
+            clip->m_scale[0] = obj->m_scale[0];
+            clip->m_scale[1] = obj->m_scale[1];
+            if (shot.state == SHOT_FLYING) {
+                clip->m_skew[0] = clip->m_skew[1] = shot.rotation;
+                clip->m_entry = flyClip;
+            } else {
+                // A straight shot breaks upright.
+                float turn = (shot.type == SHOOTER_SHOOTER1 || shot.type == SHOOTER_SHOOTER2 ||
+                              shot.type == SHOOTER_TURRET) ? 0.0f : shot.rotation;
+                clip->m_skew[0] = clip->m_skew[1] = turn;
+                clip->m_entry = breakClip;
+            }
+            clip->m_time = shot.clipTime;
+            clip->m_speed = 1.0f;   // left as the last draw set it in the original
+            g_graphics->SetRenderState(RS_ZWRITEENABLE, 0);
+            g_graphics->SetRenderState(RS_ZFUNC, 7);
+            g_graphics->SetRenderState(RS_CULLMODE, 0);
+            // TODO: the trail emitter (+0xf4) and the light position
+            // (0x00502d70).
+            clip->Render();
+            shot.clipTime = clip->m_time;
+            if (shot.state == SHOT_BREAKING && !clip->IsPlaying())   // 0x005028e0
+                shot.state = SHOT_DEAD;
+        }
     }
 }
 
@@ -1033,7 +1218,12 @@ void SMBPalette::Update()
 // and is back. TODO: the editor's overlay of the special tiles (+0xda8).
 void SMBPalette::DrawLayerExtras(int layerIndex)
 {
-    if (layerIndex != 0 || g_game->m_state == GAMESTATE_EDITOR || !m_obstacle)
+    if (!m_obstacle)
+        return;
+    if (TileLevel* level = g_game->m_level)
+        DrawShots(level->Layer(layerIndex));   // 0x0050fb80
+    // TODO: 0x00490970 and the objects at +0x2e5c on this layer.
+    if (layerIndex != 0 || g_game->m_state == GAMESTATE_EDITOR)
         return;
     BeginTiles();
     for (SpecialTile& special : m_specialTiles) {
@@ -1226,6 +1416,21 @@ void SMBPalette::ResetLevel()
         special.timer = 0.5f;
         special.clipTime = 0.0f;
         // TODO: the sounds at its position (0x004fc590).
+    }
+    // The shooters idle and their shots gone. TODO: the other types'
+    // idle clips (and a turret's next angle).
+    for (Shooter& shooter : m_shooters) {
+        shooter.state = SHOOTER_IDLE;
+        TileLevelSetPiece* obj = shooter.obj;
+        if (shooter.type == SHOOTER_SHOOTER1)
+            obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (m_shooter1Clip & 0xff));
+        shooter.timer = obj->m_interval == 0.0f ? 1.0f : obj->m_interval;
+        shooter.delay = (float)obj->m_delay / 1000.0f;
+        for (Shot& shot : shooter.shots) {
+            // TODO: the shot's sounds (0x004fc590) and trail emitter.
+            shot.state = SHOT_DEAD;
+            shot.clipTime = 0.0f;
+        }
     }
     if (TileLevel* level = g_game->m_level)
         PrepareLevel(level, 0);   // 0x0048e000(0)

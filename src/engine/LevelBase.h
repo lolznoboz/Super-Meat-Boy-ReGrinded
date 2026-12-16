@@ -73,8 +73,10 @@ public:
     float      m_time = 0.0f;         // +0x30 clip time
     float      m_speed = 1.0f;        // +0x34 clip speed ("TL" files only)
     float      m_timeOffset = 0.0f;   // +0x38 added to the clip time
-    float      m_unk3c[2] = {};       // +0x3c
-    float      m_unk44[2] = {};       // +0x44
+    float      m_interval = 0.0f;     // +0x3c a shooter's seconds between shots (0: one)
+    float      m_unk40 = 0.0f;        // +0x40
+    int32_t    m_delay = 0;           // +0x44 a shooter's milliseconds before it starts
+    int32_t    m_shotSpeed = 0;       // +0x48 a butthole's speed added to its shots
     TileLevel* m_level = nullptr;     // +0x4c
 };
 
@@ -144,6 +146,8 @@ public:
     // 0x0050e440: one step: the tiles in front of the box's corners.
     int CollideStep(SceneObject2D* obj, const float* prevPos, TileContacts* contacts);
 
+    // 0x0050c9d0: whether `pos` is over one of the level's cells.
+    bool Contains(const float* pos) const;
     uint16_t Width() const  { return m_width; }
     uint16_t Height() const { return m_height; }
 
