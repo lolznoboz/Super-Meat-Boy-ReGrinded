@@ -110,8 +110,9 @@ void GSuperMeatBoy::LoadPlayer(int keepPosition)
     // TODO: 0x00511180.
     if (keepPosition != 1) {
         // TODO: character 7 sets DAT_0070a1b4; 0x004f1a70; with a level:
-        // 0x004d69b0, 0x0050da60, 0x00493270 (with a palette), 0x0046bea0.
+        // 0x004d69b0, 0x0050da60, 0x00493270 (with a palette).
         if (m_level) {
+            m_bloodyTiles.Setup();   // 0x0046bea0
             m_player->Reset();   // vtable +0x30
             if (g_replayRecorder)
                 g_replayRecorder->Clear();   // 0x004bb590
@@ -249,7 +250,7 @@ void GSuperMeatBoy::PickupDone()
 
 // 0x00469600: the replay of every attempt, played again each time the
 // winning ghost reaches Bandage Girl. TODO: the rest of the level reset
-// (0x0046bea0, 0x0050da60, 0x004d69b0); the pads; shift
+// (0x0050da60, 0x004d69b0); the pads; shift
 // saves the replay (0x0046a250 / 0x0046a2c0), left / right (0x004665a0 /
 // 0x00467040) and W the leaderboard (0x00468c10); rich presence
 // (0x00456f40); Super Meat World's own keys.
@@ -263,6 +264,7 @@ void GSuperMeatBoy::StartReplay(int force)
         m_player->Reset();   // vtable +0x30: the last attempt is closed
     if (SMBPalette* palette = SMBPalette_Current())
         palette->ResetLevel();   // 0x00493270
+    m_bloodyTiles.Setup();       // 0x0046bea0: no blood
     LevelCamera().Snap();        // 0x00462830: no longer zoomed in
     m_state = GAMESTATE_GAME;
     if (m_player)
@@ -467,10 +469,14 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
     // The HUD goes on top. TODO: after the pause layer (DAT_0070999c) when
     // it is up.
     RenderLayer_Add(g_hud);   // 0x004f3f50
-    // TODO: Meat Boy's object (+0x2c) goes in front of layer 0's first
-    // object (0x004f4370); the light and animal layers after layer 1.
-    // TODO: 0x0046cd90, the HUD's level (+0x21c), 0x00462830, 0x004d69b0,
-    // 0x004f1a70, 0x0046bea0.
+    // The blood goes under layer 0's objects.
+    {
+        RenderLayer* layer0 = level->Layer(0);   // 0x0050fb80
+        layer0->InsertObject(&m_bloodyTiles, layer0->m_first);   // 0x004f4370
+    }
+    // TODO: the light and animal layers after layer 1; 0x0046cd90, the
+    // HUD's level (+0x21c), 0x004d69b0, 0x004f1a70.
+    m_bloodyTiles.Setup();   // 0x0046bea0
     if (m_player) {
         m_player->Reset();    // vtable +0x30
         m_player->Appear();   // vtable +0x34: the timer waits for it

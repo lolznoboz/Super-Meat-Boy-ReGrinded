@@ -1090,4 +1090,12 @@ void ClipEvents_RemoveClip(const FlashLibraryInstance* clip)
     }
 }
 
+// 0x005013e0
+float ClipLength(const FlashLibraryEntry* entry)
+{
+    if (entry->m_type == FLASH_MOVIECLIP)
+        return ((const FlashMovieClip*)entry)->m_duration;
+    return 0.0f;
+}
+
 } // namespace SMB_1

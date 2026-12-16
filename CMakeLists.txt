@@ -57,6 +57,7 @@ add_executable(SuperMeatBoy WIN32
     src/game/SMBInstructions.cpp
     src/game/SMBPortal.cpp
     src/game/CutSceneManager.cpp
+    src/game/BloodyTiles.cpp
     src/game/SMBGameCamera.cpp
     src/game/SMBGameLevel.cpp
     src/game/SMBPalette.cpp

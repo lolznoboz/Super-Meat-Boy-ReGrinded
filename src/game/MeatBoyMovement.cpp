@@ -164,21 +164,22 @@ bool MeatBoyCharactor::CanWallJump() const
     return (m_flags & CHARF_ON_WALL) && (m_flags & CHARF_JUMP_FRESH) && (m_flags & CHARF_JUMP_HELD);
 }
 
-// 0x004e16a0. TODO: the jump effect (0x004e07b0(1, ...)) and its sound.
+// 0x004e16a0. TODO: its sound.
 void MeatBoyCharactor::Jump()
 {
     if (!CanJump())
         return;
     m_flags |= CHARF_AIRBORNE;
     SetAnim(ANIM_JUMP);
+    static const float kOne[2] = { 1.0f, 1.0f };
+    StartEffect(EFFECT_JUMP, kOne, kOne);
     m_flags |= CHARF_JUMPING;
     m_velocity[1] = m_props.values[2];
     m_jumpHeight = 0.0f;
     m_jumpStartY = m_position[1];
 }
 
-// 0x004e47c0: off the wall, up and away from it. TODO: the wall jump
-// effect (0x004e07b0(3, ...)).
+// 0x004e47c0: off the wall, up and away from it.
 void MeatBoyCharactor::WallJump()
 {
     if (!CanWallJump())
@@ -187,6 +188,12 @@ void MeatBoyCharactor::WallJump()
     m_velocity[0] += m_props.values[4] * m_away;
     SetAnim(ANIM_JUMP);
     m_flags ^= CHARF_FACING_LEFT;
+    {
+        // The puff faces away from the wall.
+        float side = (m_flags & CHARF_FACING_LEFT) ? -1.0f : 1.0f;
+        float dir[2] = { side, 1.0f };
+        StartEffect(EFFECT_WALL_JUMP, dir, dir);
+    }
     m_flags = (m_flags & ~CHARF_ON_WALL) | CHARF_JUMPING;
 }
 
@@ -196,24 +203,40 @@ void MeatBoyCharactor::ChooseAcceleration()
     m_accel = (m_flags & CHARF_RUN) ? m_props.values[0] : m_props.values[1];
 }
 
-// 0x004e2c40. TODO: the dust puffs (0x004e07b0(5 / 6, ...)) when the
-// timer runs out.
+// 0x004e2c40: faces the way the keys go, and leaves a puff behind every
+// so often.
 void MeatBoyCharactor::UpdateRunning()
 {
     m_dustTimer += StepSeconds();
-    float interval = (m_flags & CHARF_RUN) ? m_props.extra[1] : m_props.extra[2];
-    if (interval <= m_dustTimer)
+    uint32_t flags = m_flags;
+    float interval = (flags & CHARF_RUN) ? m_props.extra[1] : m_props.extra[2];
+    bool puff = interval <= m_dustTimer;
+    if (puff)
         m_dustTimer = 0.0f;
-    if (m_flags & CHARF_LEFT)
+    float side;
+    if (flags & CHARF_LEFT) {
         m_flags |= CHARF_FACING_LEFT;
-    else if (m_flags & CHARF_RIGHT)
+        side = 1.0f;
+    } else if (flags & CHARF_RIGHT) {
         m_flags &= ~CHARF_FACING_LEFT;
+        side = -1.0f;
+    } else {
+        return;
+    }
+    if (!puff)
+        return;
+    float dir[2] = { side, 1.0f };
+    StartEffect((flags & CHARF_RUN) ? EFFECT_RUN_DUST : EFFECT_WALK_DUST, dir, dir);
 }
 
-// 0x004e46f0. TODO: the wall landing effect (0x004e07b0(2, ...)).
+// 0x004e46f0
 void MeatBoyCharactor::GrabWall(int side)
 {
-    (void)side;
+    if (!(m_flags & CHARF_ON_WALL) && m_anim != ANIM_WALLSLIDE) {
+        // Just reached the wall: a splat against it.
+        float dir[2] = { side == 4 ? 1.0f : -1.0f, 1.0f };
+        StartEffect(EFFECT_WALL_LAND, dir, dir);
+    }
     if (m_anim != ANIM_WALLSLIDE) {
         m_flags |= CHARF_CLIP_CHANGED;
         std::vector<FlashLibraryInstance*>& variants = m_clips->states[ANIM_WALLSLIDE];
@@ -224,7 +247,7 @@ void MeatBoyCharactor::GrabWall(int side)
     m_anim = ANIM_WALLSLIDE;
 }
 
-// 0x004e0f60. TODO: the landing splat (0x004e07b0(0, ...)).
+// 0x004e0f60
 void MeatBoyCharactor::Land()
 {
     if (m_anim != ANIM_LAND) {
@@ -236,6 +259,8 @@ void MeatBoyCharactor::Land()
     m_anim = ANIM_LAND;
     if (FlashLibraryInstance* clip = CurrentClip())
         clip->Restart();
+    static const float kOne[2] = { 1.0f, 1.0f };
+    StartEffect(EFFECT_LAND, kOne, kOne);
     if ((m_flags & (CHARF_LEFT | CHARF_RIGHT)) == 0)
         m_velocity[0] = 0.0f;
     m_flags &= ~CHARF_JUMPING;
@@ -292,6 +317,8 @@ void MeatBoyCharactor::Reset()
     float half[2] = { m_props.values[10], m_props.values[10] };
     m_hazardBox.SetBox(m_position, 0.0f, half);
     m_contacts = TileContacts();
+    for (CharacterEffectSlot& slot : m_effects)
+        slot.clip = nullptr;
     g_hud->ResetTime();   // 0x00461560
     m_flags &= ~CHARF_NO_BLOOD;
     if (!m_isClone && (m_flags & CHARF_DEAD)) {
@@ -331,8 +358,8 @@ void MeatBoyCharactor::Die()
 }
 
 // 0x004e1830. TODO: the 0x20000000 flag's moves (only x is played back,
-// with the run speed at +0x868), the effects (bits 7-12, 0x004e07b0) and
-// the online chapter's ghost (game +0x240 == 10).
+// with the run speed at +0x868) and the online chapter's ghost (game
+// +0x240 == 10).
 void MeatBoyCharactor::PlayBack()
 {
     if (m_anim == ANIM_APPEAR || m_anim == ANIM_DEATH || m_isClone != 1 || !m_recorder)
@@ -367,6 +394,13 @@ void MeatBoyCharactor::PlayBack()
         m_prevPosition[0] = m_position[0];
         m_prevPosition[1] = m_position[1];
         m_clipVariant = frame->Variant();
+        // The effect started on this keyframe.
+        int effect = (int)((bits >> 7) & 0xf);
+        if (effect != 0) {
+            float dir[2] = { (bits & 0x800) ? -1.0f : 1.0f, 1.0f };
+            float scale[2] = { (bits & 0x1000) ? -1.0f : 1.0f, 1.0f };
+            StartEffect(effect - 1 < 0 ? 0 : effect - 1, dir, scale);   // 0x004e07b0
+        }
         // vtable +0x18 (empty here)
         return;
     }
@@ -680,8 +714,25 @@ bool MeatBoyCharactor::Move()
         LevelCamera().Shake(2.0f, 0.5f);   // 0x00462980
         m_flags |= CHARF_DEAD;
     }
-    // TODO: the blood left on the tiles touched (0x0048f000 / 0x0046b760);
-    // the special tiles pushing the character (0x00485820).
+    // TODO: the moving platforms (0x0048f000), which set CHARF_NO_BLOOD
+    // while they carry the character; the special tiles pushing it
+    // (0x00485820).
+    m_flags &= ~CHARF_NO_BLOOD;
+    // Blood on the tiles touched.
+    if ((m_flags & (CHARF_NO_BLOOD | 0x8000)) == 0) {
+        BloodyTiles& blood = g_game->m_bloodyTiles;
+        FlashLibraryInstance* splat = m_clips->effects[7];   // "splat" (+0x560)
+        const TileContacts& c = m_contacts;
+        int slope = SlopeField(m_flags);
+        if (c.floorTile2)
+            blood.Mark(c.floorTile2, c.ySide, c.floorPoint2, slope, splat);   // 0x0046b760
+        if (c.floorTile)
+            blood.Mark(c.floorTile, c.ySide, c.floorPoint, slope, splat);
+        if (c.wallTile)
+            blood.Mark(c.wallTile, c.xSide, c.wallPoint, slope, splat);
+        if (c.wallTile2)
+            blood.Mark(c.wallTile2, c.xSide, c.wallPoint2, slope, splat);
+    }
 
     float gravity = m_props.values[7];
     if (m_flags & CHARF_ON_WALL)
@@ -782,13 +833,17 @@ void MeatBoyCharactor::UpdateAirborne()
         (leftCorner == 3 || leftCorner == 1 || leftCorner == 5)) {
         onLeft = true;
         m_flags |= CHARF_FACING_LEFT;
-        // TODO: blood on the wall (0x0046b760), the crumbling blocks
-        // (0x00486160) and the special push tiles (0x00485820).
+        if ((m_flags & (CHARF_NO_BLOOD | 0x8000)) == 0)
+            g_game->m_bloodyTiles.Mark(left, 4, leftCentre, leftCorner, m_clips->effects[7]);   // 0x0046b760
+        // TODO: the crumbling blocks (0x00486160) and the special push
+        // tiles (0x00485820).
         GrabWall(4);
     }
     if (IsWallTile(right) && (rightWord & 0x200) && (*right & 0xff) != 0 && (rightWord & 0xc) != 0xc &&
         (rightCorner == 2 || rightCorner == 0 || rightCorner == 5)) {
         m_flags &= ~CHARF_FACING_LEFT;
+        if ((m_flags & (CHARF_NO_BLOOD | 0x8000)) == 0)
+            g_game->m_bloodyTiles.Mark(right, 8, rightCentre, rightCorner, m_clips->effects[7]);
         GrabWall(8);
     } else if (!onLeft) {
         m_flags &= ~CHARF_ON_WALL;
@@ -825,7 +880,7 @@ void MeatBoyCharactor::RenderGhosts()
 }
 
 // 0x004e1db0(this, NULL, 0). TODO: the replay ghost's alpha (+0xa40:
-// 0.35), the light (0x00502d70) and the effects (0x004e2390).
+// 0.35) and the light (0x00502d70).
 void MeatBoyCharactor::Draw()
 {
     FlashLibraryInstance* clip = CurrentClip();
@@ -883,8 +938,14 @@ void MeatBoyCharactor::Draw()
     m_clipTime = clip->m_time;
 
     // One-shot clips lead on to the next state when they end.
-    if (clip->IsPlaying())
-        return;
+    if (!clip->IsPlaying())
+        NextAnim(clip);
+    DrawEffects();   // 0x004e2390
+}
+
+// The rest of 0x004e1db0: the state after a one-shot clip.
+void MeatBoyCharactor::NextAnim(FlashLibraryInstance* clip)
+{
     int next;
     switch (m_anim) {
     case ANIM_TURN:
@@ -905,6 +966,81 @@ void MeatBoyCharactor::Draw()
     }
     clip->Restart();
     SetAnim(next);
+}
+
+// 0x004e07b0
+void MeatBoyCharactor::StartEffect(int type, const float* dir, const float* scale)
+{
+    if (m_flags & CHARF_NO_BLOOD)
+        return;
+    if (m_recordFrame && !m_isClone) {
+        // For the replay: the effect and which way it faced.
+        uint32_t& bits = m_recordFrame->bits;
+        bits ^= (((uint32_t)(type + 1) << 7) ^ bits) & 0x780;
+        if (dir[0] == -1.0f)
+            bits |= 0x800;
+        else
+            bits &= ~0x800u;
+        if (scale[0] == -1.0f)
+            bits |= 0x1000;
+        else
+            bits &= ~0x1000u;
+    }
+    CharacterEffectSlot* slot = nullptr;
+    for (CharacterEffectSlot& s : m_effects) {
+        if (!s.clip) {
+            slot = &s;
+            break;
+        }
+    }
+    if (!slot)
+        return;
+    slot->clip = m_clips->effects[type];
+    slot->type = type;
+    const float* table = m_props.vec4[type];   // +0x938
+    float offset[2] = { table[0] * dir[0], table[1] * dir[1] };
+    float size = table[2];
+    if (m_flags & CHARF_ON_SLOPE) {
+        // On a slope the offset turns with it (0x00451a40 / 0x004525a0).
+        float turn = (m_flags & 0x7ff0000) == 0 ? -0.7853982f : 0.7853982f;
+        float cs = cosf(turn), sn = sinf(turn);
+        float x = offset[0], y = offset[1];
+        offset[0] = x * cs - y * sn;
+        offset[1] = x * sn + y * cs;
+    }
+    // (Off a slope the original also clears the clip's lean, +0xbc, which
+    // Draw works out each frame here.)
+    slot->position[0] = m_position[0] + offset[0];
+    slot->position[1] = m_position[1] + offset[1];
+    slot->position[2] = 0.0f;
+    slot->scale[0] = scale[0] * size;
+    slot->scale[1] = scale[1] * size;
+    if (m_flags & CHARF_ON_SLOPE)
+        slot->rotation = (m_flags & 0x7ff0000) == 0 ? -0.7853982f : 0.7853982f;
+    else
+        slot->rotation = 0.0f;
+    slot->time = 0.0f;
+}
+
+// 0x004e2390. TODO: the light (0x00502d70) for each.
+void MeatBoyCharactor::DrawEffects()
+{
+    for (CharacterEffectSlot& slot : m_effects) {
+        FlashLibraryInstance* clip = slot.clip;
+        if (!clip)
+            continue;
+        clip->m_time = slot.time;
+        clip->m_position[0] = slot.position[0];
+        clip->m_position[1] = slot.position[1];
+        clip->m_skew[0] = slot.rotation;
+        clip->m_skew[1] = slot.rotation;
+        clip->m_scale[0] = slot.scale[0];
+        clip->m_scale[1] = slot.scale[1];
+        clip->Render();
+        slot.time = clip->m_time;
+        if (!clip->IsPlaying())   // 0x005028e0
+            slot.clip = nullptr;
+    }
 }
 
 } // namespace SMB_1

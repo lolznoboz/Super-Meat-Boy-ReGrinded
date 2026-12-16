@@ -26,14 +26,6 @@ void SMBPalette::AddObstacleType(int clip, int next, int base, uint32_t flags)
     m_obstacleTypes.push_back(type);
 }
 
-// 0x005013e0: a clip's length in seconds (0 for anything else).
-static float ClipLength(const FlashLibraryEntry* entry)
-{
-    if (entry->m_type == FLASH_MOVIECLIP)
-        return ((const FlashMovieClip*)entry)->m_duration;
-    return 0.0f;
-}
-
 // The obstacle part of 0x0047dc00. TODO: the clips the entities use
 // (platform, breakblock1break, lockbreak, missileblock, the on/off blocks,
 // shooters, turrets, launchers, portals' effects, lasers, conveyors,

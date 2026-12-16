@@ -119,6 +119,30 @@ struct CharacterClips
     FlashLibraryInstance* effects[NUM_EFFECTS] = {};            // +0x544
 };
 
+// The effects a character leaves behind (the index of its clip in
+// CharacterClips::effects and of its offset in CharacterProps::vec4).
+enum CharacterEffect
+{
+    EFFECT_LAND = 0,        // "land splat"
+    EFFECT_JUMP = 1,        // "Jumping blood1"
+    EFFECT_WALL_LAND = 2,   // "wall land"
+    EFFECT_WALL_JUMP = 3,   // "wall blood poof"
+    EFFECT_WALK_DUST = 5,   // "blood gush 3"
+    EFFECT_RUN_DUST = 6,    // "bloodgush1"
+};
+
+// One effect playing (0x28 bytes, 40 of them at +0xdc).
+struct CharacterEffectSlot
+{
+    int                   type = 0;            // +0x00
+    FlashLibraryInstance* clip = nullptr;      // +0x04 NULL: a free slot
+    float                 time = 0.0f;         // +0x08
+    float                 position[3] = {};    // +0x0c
+    float                 unused = 0.0f;       // +0x18
+    float                 scale[2] = {};       // +0x1c
+    float                 rotation = 0.0f;     // +0x24
+};
+
 class MeatBoyCharactor : public SceneObject2D
 {
 public:
@@ -218,10 +242,19 @@ protected:
     void RenderGhosts();
     // 0x004e1db0(this, NULL, 0): draws the character.
     void Draw();
+    // 0x004e07b0: starts effect `type` at the character, its offset's x
+    // and y times `dir`, its size times `scale`; in the replay too.
+    void StartEffect(int type, const float* dir, const float* scale);
+    // 0x004e2390: draws the effects playing; each ends with its clip.
+    void DrawEffects();
+    // The end of 0x004e1db0: a one-shot clip has ended.
+    void NextAnim(FlashLibraryInstance* clip);
     // The clip being played (0x004d8c90 on the state's variants).
     FlashLibraryInstance* CurrentClip() const;
 
     CharacterClips*   m_clips = nullptr;          // +0x0d8
+    enum { MAX_EFFECTS = 40 };
+    CharacterEffectSlot m_effects[MAX_EFFECTS];   // +0x0dc
     float             m_hitHalfSize[2] = {};      // the box at +0x44 (values[9])
     Bounds2D          m_hazardBox;                // +0x71c (values[10])
     int               m_deaths = 0;               // +0x7c4 this level's deaths

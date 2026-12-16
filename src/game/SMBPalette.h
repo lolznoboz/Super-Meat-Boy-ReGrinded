@@ -190,6 +190,11 @@ public:
     // 0x0048b9c0: the transition picked (one at random if none was).
     const Transition* CurrentTransition();
 
+    // 0x0048cee0: whether a tile index is one of the special tiles.
+    bool IsSpecialTile(int id) const;
+    // The switch tile's number (+0x2eb4).
+    int SwitchTile() const { return m_switchTile; }
+
 private:
     // 0x00488410: the vertex streams, tile sheet, backgrounds, parallax
     // strips and set pieces (again after a device reset in the original).
@@ -288,8 +293,6 @@ private:
     // The shooters' part of 0x0048e550: whether a flying shot touches `box`.
     bool ShotHits(const Bounds2D& box);
 
-    // 0x0048cee0: whether a tile index is one of the special tiles.
-    bool IsSpecialTile(int id) const;
     // 0x00489d20: the special tile at `tile`, or NULL.
     SpecialTile* FindSpecialTile(const LevelTile* tile);
     // 0x0048ded0: takes the tile out of the level; its neighbours' faces

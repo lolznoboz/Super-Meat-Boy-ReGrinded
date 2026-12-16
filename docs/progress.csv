@@ -552,3 +552,11 @@ FUN_00462980,SMBGameCamera::Shake,src/game/SMBGameCamera.h,done
 FUN_004693f0,ScreenFade::Start,src/game/SuperMeatBoy.cpp,done
 FUN_00468a80,ScreenFade::Draw,src/game/SuperMeatBoy.cpp,done
 FUN_00468590,GameLayer::Render,src/game/SuperMeatBoy.cpp,partial
+FUN_0046b6b0,BloodyTiles::BloodyTiles,src/game/BloodyTiles.h,done
+FUN_0046b6f0,BloodyTiles::~BloodyTiles,src/game/BloodyTiles.cpp,done
+FUN_0046bbf0,BloodyTiles::Render,src/game/BloodyTiles.cpp,done
+FUN_0046bea0,BloodyTiles::Setup,src/game/BloodyTiles.cpp,done
+FUN_0046b760,BloodyTiles::Mark,src/game/BloodyTiles.cpp,done
+FUN_0046bb00,BloodyTiles::SetSide,src/game/BloodyTiles.cpp,done
+FUN_004e07b0,MeatBoyCharactor::StartEffect,src/game/MeatBoyMovement.cpp,done
+FUN_004e2390,MeatBoyCharactor::DrawEffects,src/game/MeatBoyMovement.cpp,partial

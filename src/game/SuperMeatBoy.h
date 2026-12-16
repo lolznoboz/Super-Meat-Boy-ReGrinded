@@ -3,6 +3,7 @@
 // line. The GameInterface base sits at +0x10.
 #pragma once
 
+#include "BloodyTiles.h"
 #include "SMBChapter.h"
 #include "engine/GameInterface.h"
 
@@ -95,6 +96,7 @@ public:
     int m_prevState = 0;            // +0x1c
     TileLevel* m_level = nullptr;   // +0x24 (the camera is +0x20, see SMBGameCamera)
     MeatBoyCharactor* m_player = nullptr;   // +0x28
+    BloodyTiles m_bloodyTiles;      // +0x2c
     RenderLayer* m_gameLayer = nullptr;   // +0x4c (the interface's +0x3c)
     SMBChapter m_chapter;           // +0x50 (its constructor creates the save data)
     int m_startingLevel = 0;        // +0x34c 1 while the menu starts a level (0x004c53e0)

@@ -341,4 +341,7 @@ void ClipEvents_Clear();
 // 0x00503040: drops the events waiting on `clip`.
 void ClipEvents_RemoveClip(const FlashLibraryInstance* clip);
 
+// 0x005013e0: a clip's length in seconds (0 for anything else).
+float ClipLength(const FlashLibraryEntry* entry);
+
 } // namespace SMB_1
