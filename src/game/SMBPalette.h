@@ -94,6 +94,8 @@ public:
     void BuildObstacles(TileLevel* level);
     // 0x00489d10
     void AddChecks(uint32_t mask) { m_checkMask |= mask; }
+    // 0x00489cf0
+    void ClearChecks(uint32_t mask) { m_checkMask &= ~mask; }
     // 0x0048e550: whether `mover`'s hazard box `box` is touching
     // something deadly. Reaching Bandage Girl ends the level from here.
     bool CheckHazards(SceneObject2D* mover, const Bounds2D& box);

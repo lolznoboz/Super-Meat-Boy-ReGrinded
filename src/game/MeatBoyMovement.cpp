@@ -5,6 +5,7 @@
 // The level's y axis points up: gravity (props value 7) is negative, a
 // floor is hit moving down (side 2) and a ceiling moving up (side 1).
 #include "MeatBoyCharactor.h"
+#include "MeatChunks.h"
 #include "MeatHUD.h"
 #include "ReplayRecorder.h"
 #include "SMBGameCamera.h"
@@ -351,10 +352,13 @@ void MeatBoyCharactor::Reset()
     m_cameraTarget[1] = m_position[1];
 }
 
-// 0x004e0e60. TODO: the save's death count (0x00477ec0: +0x38ac, and
-// +0x3960 = 0), when the level is played normally and not online.
+// 0x004e0e60 (DefaultMeatBoy 0x004dbf50 then bursts into meat chunks).
+// TODO: the save's death count (0x00477ec0: +0x38ac, and +0x3960 = 0),
+// when the level is played normally and not online.
 void MeatBoyCharactor::Die()
 {
+    if (m_chunks && !m_isClone)
+        m_chunks->Spawn(m_position);   // 0x004d92f0
 }
 
 // 0x004e1830. TODO: the 0x20000000 flag's moves (only x is played back,
@@ -447,8 +451,17 @@ void MeatBoyCharactor::StartGhosts()
     }
 }
 
-// 0x004e3000, after 0x004e1830 (PlayBack)
+// The update (vtable +0x1c): DefaultMeatBoy's (0x004dc010) also moves its
+// meat chunks.
 void MeatBoyCharactor::Update()
+{
+    UpdateMovement();
+    if (m_chunks && !m_isClone)
+        m_chunks->Update(this);   // 0x004d9420
+}
+
+// 0x004e3000, after 0x004e1830 (PlayBack)
+void MeatBoyCharactor::UpdateMovement()
 {
     PlayBack();
     m_flags &= ~CHARF_CLIP_CHANGED;
@@ -866,6 +879,9 @@ void MeatBoyCharactor::Render()
     RenderGhosts();   // vtable +0x24
     if (!m_recorder || m_recorder->Recording())
         Draw();   // 0x004e1db0(this, NULL, 0)
+    // DefaultMeatBoy (0x004dbfb0): its meat chunks.
+    if (m_chunks && !m_isClone)
+        m_chunks->Render();   // 0x004d90a0
 }
 
 // 0x004e22f0. The original turns the character library's flag 1 on for

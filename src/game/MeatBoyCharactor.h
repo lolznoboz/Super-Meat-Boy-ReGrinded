@@ -26,6 +26,7 @@ class FlashLibrary;
 class FlashLibraryInstance;
 class ReplayRecorder;
 struct ReplayFrame;
+class MeatChunks;
 
 // Character types (the switch in 0x004ea1b0). Types with no case of
 // their own are DefaultMeatBoy.
@@ -164,8 +165,10 @@ public:
     // DefaultMeatBoy 0x004dc040, plays a ghost back first): one step of
     // movement, recorded for the replay.
     virtual void Update();
-    // vtable +0x20, 0x004e2260 (DefaultMeatBoy 0x004dbfb0 adds the shadow
-    // 0x004d90a0): the replay's ghosts (vtable +0x24, 0x004e22f0), then the
+    // 0x004e1830 then 0x004e3000.
+    void UpdateMovement();
+    // vtable +0x20, 0x004e2260 (DefaultMeatBoy 0x004dbfb0 adds its meat
+    // chunks, 0x004d90a0): the replay's ghosts (vtable +0x24, 0x004e22f0), then the
     // character (0x004e1db0) unless the replay is playing.
     virtual void Render();
     // vtable +0x34, 0x004e0ec0: plays the appear clip.
@@ -218,6 +221,8 @@ public:
 
     int  Type() const       { return m_type; }
     bool IsClone() const    { return m_isClone != 0; }
+    // 0x004e0f50: the "splat" clip the blood on the tiles uses.
+    FlashLibraryInstance* SplatClip() const { return m_clips->effects[7]; }
     int  Anim() const       { return m_anim; }
     int  Deaths() const     { return m_deaths; }
     uint32_t m_flags = 0x50081;   // +0x7b4 bit 28: second player's slot
@@ -275,6 +280,7 @@ protected:
     std::string       m_propsPath;                // +0x9f8
     ReplayRecorder*   m_recorder = nullptr;       // +0x9dc DAT_0070a230, shared with the clones
     int               m_isClone = 0;              // +0x9e0
+    MeatChunks*       m_chunks = nullptr;         // +0xa48 DefaultMeatBoy only (clones share it, unused)
     int               m_type = 0;                 // +0x9f4
     int               m_cloneIndex = 0;           // +0xa44 also the attempt a ghost plays
     ReplayFrame*      m_recordFrame = nullptr;    // +0x7b8 the keyframe this step fills (the last one played by a ghost)

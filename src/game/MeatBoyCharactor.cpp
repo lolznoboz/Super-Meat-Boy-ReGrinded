@@ -1,6 +1,7 @@
 // SuperMeatBoy\Src\MeatBoyCharactor.cpp, SMBCharacters.cpp and the
 // per-character constructors (DefaultMeatBoy.cpp, ...).
 #include "MeatBoyCharactor.h"
+#include "MeatChunks.h"
 #include "ReplayRecorder.h"
 #include "../engine/Animation.h"
 #include "../engine/Engine.h"
@@ -121,6 +122,9 @@ MeatBoyCharactor::MeatBoyCharactor(const std::string& libraryPath, int type)
         m_recorder->Clear();   // 0x004bb590
     LoadProps(libraryPath);
     SetUpBoxes();
+    // DefaultMeatBoy's constructor (0x004db560) adds the meat chunks.
+    if (m_type == CHAR_MEATBOY)
+        m_chunks = new MeatChunks;   // 0x004d8ee0
     // TODO: the hazard box (props value 10, 0x00517c80 -> +0x71c). The
     // original also binds the keys here (0x004e28e0), so the character
     // loaded last owns them until LoadCharacterSlot binds the player's;
@@ -149,6 +153,7 @@ MeatBoyCharactor::~MeatBoyCharactor()
 {
     // TODO: 0x004e0740. Clones share the clips of their source.
     if (!m_isClone) {
+        delete m_chunks;
         for (MeatBoyCharactor* clone : m_clones)
             delete clone;
     }

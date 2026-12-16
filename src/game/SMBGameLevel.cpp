@@ -221,6 +221,12 @@ void GSuperMeatBoy::LevelComplete(int warp)
     }
     if (warp == 1)
         return;
+    if (!g_replayRecorder->Recording()) {
+        // The replay's winning ghost took Bandage Girl: no level end, the
+        // replay starts again when her pickup clip ends (PickupDone).
+        g_recordPending = 0;   // DAT_006f66fc
+        return;
+    }
     g_hud->ShowLevelComplete();   // 0x00461b40
     LevelCamera().ZoomIn();       // 0x00462760
     if (m_player)

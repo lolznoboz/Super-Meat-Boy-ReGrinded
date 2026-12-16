@@ -99,6 +99,7 @@ public:
     BloodyTiles m_bloodyTiles;      // +0x2c
     RenderLayer* m_gameLayer = nullptr;   // +0x4c (the interface's +0x3c)
     SMBChapter m_chapter;           // +0x50 (its constructor creates the save data)
+    int m_playMode = 0;             // +0x240 0 / 1 alone; 2 and up the online and race modes (10 the online chapter); TODO: never set
     int m_startingLevel = 0;        // +0x34c 1 while the menu starts a level (0x004c53e0)
     int m_character = 0;            // +0x364
     int m_characterChanged = 0;     // +0x368 1: the character must be loaded again
