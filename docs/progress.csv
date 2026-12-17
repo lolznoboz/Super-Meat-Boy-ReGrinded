@@ -154,3 +154,8 @@ FUN_004da550,AlienHominid::DrawBullets,src/game/SMBCharacters.cpp,done
 FUN_004dcbd0,DrFetus::Update,src/game/SMBCharacters.cpp,partial
 FUN_004dc430,DrFetus::CanDie,src/game/SMBCharacters.cpp,done
 FUN_004dc090,SprintMeatBoy::Update,src/game/SMBCharacters.cpp,done
+FUN_004e6c40,MrMinecraft::Update,src/game/SMBCharacters.cpp,partial
+FUN_004e6800,MrMinecraft::Hack,src/game/SMBCharacters.cpp,partial
+FUN_004e6a50,MrMinecraft::Restore,src/game/SMBCharacters.cpp,partial
+FUN_004e6900,MrMinecraft::Render,src/game/SMBCharacters.cpp,done
+FUN_004e6c20,MrMinecraft::OnSpecialKey,src/game/SMBCharacters.cpp,done

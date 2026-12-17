@@ -5,6 +5,9 @@
 #pragma once
 
 #include "MeatBoyCharactor.h"
+#include "../engine/LevelBase.h"
+#include <utility>
+#include <vector>
 
 namespace SMB_1 {
 
@@ -391,6 +394,35 @@ public:
     using MeatBoyCharactor::MeatBoyCharactor;
     MeatBoyCharactor* MakeClone(int cloneIndex) const override;
     void Update() override;   // 0x004dc090
+};
+
+// Mr. Minecraft (vtable 0x00686de4, from 0x004e6100): the special key
+// adds or takes away the block next to him (above or below with up or
+// down held, else ahead of him when walking or on the ground). The level
+// gets its blocks back when he starts over.
+class MrMinecraft : public MeatBoyCharactor
+{
+public:
+    using MeatBoyCharactor::MeatBoyCharactor;
+    MeatBoyCharactor* MakeClone(int cloneIndex) const override;
+
+    void Update() override;                            // 0x004e6c40
+    void Render() override;                            // 0x004e6900
+    void Reset() override;                             // 0x004e6a40
+    void OnSpecialKey(const KeyState* key) override;   // 0x004e6c20
+
+private:
+    // 0x004e6800: an empty cell gets a block (tile 1 to 10 at random), a
+    // block goes.
+    void Hack(const float* point);
+    // 0x004e6a50: puts every changed tile back.
+    void Restore();
+    FlashLibraryInstance* HackClip() const { return m_extraClips.empty() ? nullptr : m_extraClips[0]; }
+
+    std::vector<std::pair<LevelTile*, LevelTile>> m_changed;   // +0xa60.. (tile, as it was)
+    int   m_hackPending = 0;    // +0xa7c
+    int   m_hacking = 0;        // +0xa80
+    float m_hackTime = 0.0f;    // +0xa84
 };
 
 } // namespace SMB_1

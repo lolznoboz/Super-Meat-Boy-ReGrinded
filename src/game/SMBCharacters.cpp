@@ -3,11 +3,14 @@
 #include "MeatChunks.h"
 #include "ReplayRecorder.h"
 #include "SuperMeatBoy.h"
+#include "SMBPalette.h"
+#include "Lighting2D.h"
 #include "../engine/LevelBase.h"
 #include "../engine/Animation.h"
 #include "../engine/Engine.h"
 #include "../engine/Keyboard.h"
 #include <math.h>
+#include <stdlib.h>
 
 namespace SMB_1 {
 
@@ -48,6 +51,7 @@ MeatBoyCharactor* NewCharacterOfType(int type, const std::string& libraryPath)
     case CHAR_ALIENHOMINID:    return new AlienHominid(libraryPath, type);     // 0x004da150
     case CHAR_DRFETUS:         return new DrFetus(libraryPath, type);          // 0x004dc210
     case CHAR_SPRINTMEATBOY:   return new SprintMeatBoy(libraryPath, type);    // 0x004db9a0
+    case CHAR_MRMINECRAFT:     return new MrMinecraft(libraryPath, type);      // 0x004e6100
     default:                   return new MeatBoyCharactor(libraryPath, type);
     }
 }
@@ -1239,6 +1243,119 @@ void SprintMeatBoy::Update()
     UpdateMovement();   // 0x004e3000
     if (m_chunks && !m_isClone)
         m_chunks->Update(this);   // 0x004d9420
+}
+
+// ---------------------------------------------------------------------------
+// MrMinecraft
+
+MeatBoyCharactor* MrMinecraft::MakeClone(int cloneIndex) const
+{
+    return new MrMinecraft(*this, cloneIndex);
+}
+
+void MrMinecraft::Hack(const float* point)
+{
+    TileLevel* level = g_game ? g_game->m_level : nullptr;
+    if (!level)
+        return;
+    int column, row;
+    level->TileAt(point, &column, &row);   // 0x0050c3e0
+    LevelTile* tile = level->TileAtCell(column, row);
+    if (!tile)
+        return;
+    m_changed.emplace_back(tile, *tile);   // 0x004e64c0
+    if ((*tile & 0xff) == 0) {
+        // 0x00452f00(1, 10)
+        int id = (int)((float)rand() * 3.0517578e-05f * 10.0f + 1.0f);
+        *tile = (*tile & ~0xffu) | (uint32_t)id;
+    } else {
+        *tile &= ~0xffu;
+    }
+    if (SMBPalette* palette = SMBPalette_Current())
+        palette->PrepareLevel(level, 0);   // 0x0048e000(0)
+    // TODO: 0x0050b460 (the tile vertex buffers, not cached yet here).
+    if (g_game->m_lighting)
+        g_game->m_lighting->MarkDirty();   // 0x0046f080
+}
+
+void MrMinecraft::Restore()
+{
+    TileLevel* level = g_game ? g_game->m_level : nullptr;
+    if (level && !m_changed.empty()) {
+        bool changed = false;
+        for (auto& c : m_changed) {
+            if (c.first) {
+                *c.first = c.second;
+                changed = true;
+            }
+        }
+        if (changed) {
+            // 0x0050b460 (TODO), 0x0046f080
+            if (SMBPalette* palette = SMBPalette_Current())
+                palette->PrepareLevel(level, 0);
+            if (g_game->m_lighting)
+                g_game->m_lighting->MarkDirty();
+        }
+    }
+    m_changed.clear();
+    // TODO: +0xa68 / +0xa74 (a list set to 0xffff), unknown.
+}
+
+void MrMinecraft::Update()
+{
+    PlayBack();   // 0x004e1830
+    if (m_hackPending == 1) {
+        const float reach = kTileSize * 1.1f;
+        float point[2] = { m_position[0], m_position[1] };
+        bool vertical = false;
+        // Up or down held (the keyboard's own up and down keys).
+        if (g_keyboard) {
+            if (g_keyboard->State(127) == KEYSTATE_HELD) {
+                point[1] += reach;
+                vertical = true;
+            } else if (g_keyboard->State(31) == KEYSTATE_HELD) {
+                point[1] -= reach;
+                vertical = true;
+            }
+            if (vertical)
+                m_hackPending = 0;
+        }
+        // TODO: the first pad's d-pad (0x00505010 +0xb8 / +0xd0).
+        if (((m_flags & (CHARF_LEFT | CHARF_RIGHT)) || !(m_flags & CHARF_AIRBORNE)) && !vertical) {
+            point[0] += (m_flags & CHARF_FACING_LEFT) ? -reach : reach;
+            m_hackPending = 0;
+        }
+        Hack(point);
+        m_hackPending = 0;
+        m_hacking = 1;
+    }
+    UpdateMovement();   // 0x004e3000
+}
+
+void MrMinecraft::Render()
+{
+    FlashLibraryInstance* clip = HackClip();
+    if (m_hacking != 1 || !clip)
+        return MeatBoyCharactor::Render();
+    clip->m_time = m_hackTime;
+    Draw(clip);
+    m_hackTime = clip->m_time;
+    if (!clip->IsPlaying()) {   // 0x005028e0
+        m_hacking = 0;
+        m_hackTime = 0.0f;
+    }
+}
+
+void MrMinecraft::Reset()
+{
+    Restore();
+    MeatBoyCharactor::Reset();
+}
+
+void MrMinecraft::OnSpecialKey(const KeyState* key)
+{
+    if (key->state == KEYSTATE_PRESSED)
+        m_hackPending = 1;
 }
 
 } // namespace SMB_1
