@@ -48,6 +48,12 @@ public:
     void SetCallback(int key, KeyCallback fn, void* arg);
     // 0x004f6a50: called whenever any key goes down.
     void SetAnyKeyCallback(void (*fn)(int, int)) { m_anyKeyCallback = fn; }
+    // 0x004f6aa0: takes every key callback off, keeping them in *out (a
+    // new block) or, with NULL, in m_saved.
+    void SaveCallbacks(void** out);
+    // 0x004f6bf0: puts back the callbacks SaveCallbacks kept in *in (and
+    // frees the block), or with NULL (or an empty *in) those in m_saved.
+    void RestoreCallbacks(void** in);
 
     int      m_lastKey = 0;       // +0x00 engine code of the key that went down
     uint8_t  m_lastChar = 0;      // +0x04 its character (0x0052dd50)

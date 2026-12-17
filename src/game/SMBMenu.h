@@ -36,6 +36,9 @@ enum MenuState
     MENU_TITLE_OUT = 0xd,       // leaving the title ("titleout")
     MENU_MAIN = 0xf,            // the main menu ("mainmenu1" and the version)
     MENU_TITLE_BACK = 0x10,     // back to "press start" ("titleback")
+    MENU_PAUSE = 0x11,          // the pause menu ("idle1" and an overlay)
+    MENU_PAUSE_IN = 0x12,       // "pausein"
+    MENU_PAUSE_OUT = 0x13,      // "pauseout", then the menu goes
 };
 
 // One character on the character select (0x2c bytes at +0x834, count
@@ -58,9 +61,9 @@ struct CharacterMenuEntry
     int Face() const { return unlocked == 1 ? offClip : lockedClip; }
 };
 
-// One main menu item (0x14 bytes, built by 0x004ca6f0). The item is an
-// element of the "mainmenu1" clip; selecting it swaps the element to the
-// highlighted clip.
+// One menu item (0x14 bytes, built by 0x004ca6f0): an element of the
+// menu's clip ("mainmenu1", or "idle1" for the pause menu); selecting it
+// swaps the element to the highlighted clip.
 struct MainMenuItem
 {
     int            clip = -1;           // +0x00 "t_starttext" etc.
@@ -81,6 +84,31 @@ enum MainMenuChoice
     MAINMENU_UNLOCK = 5,   // the demo's "unlock full game"; skipped otherwise
     MAINMENU_EXIT = 6,
     MAINMENU_COUNT = 7,
+};
+
+// The pause menu's items (+0x5c4 indexes them).
+enum PauseMenuChoice
+{
+    PAUSE_RESUME = 0,
+    PAUSE_CHARACTER = 1,      // "switch character"
+    PAUSE_MAP = 2,            // "exit to map"
+    PAUSE_UNLOCK = 3,         // the demo's "unlock full game"; skipped otherwise
+    PAUSE_LEADERBOARDS = 4,
+    PAUSE_HELP = 5,           // "help & options"
+    PAUSE_EXIT = 6,           // "exit game": back to the title
+    PAUSE_COUNT = 7,
+};
+
+// "Help & options" (+0x5c8 indexes them): the same items as the first
+// five of the main or pause menu, with these texts.
+enum HelpMenuChoice
+{
+    HELP_HOW_TO_PLAY = 0,
+    HELP_CONTROLS = 1,
+    HELP_SETTINGS = 2,
+    HELP_CREDITS = 3,
+    HELP_BACK = 4,
+    HELP_COUNT = 5,
 };
 
 // A pad on a chapter's level select (0x30 bytes, array at +0x898).
@@ -282,8 +310,54 @@ public:
 
 private:
     LevelMenuItem* ItemForLevel(int level);
-    void BuildMainMenuItem(int index, FlashLibrary* library, class FlashMovieClip* clip,
-                           MainMenuItem* items);
+    void BuildMenuItem(int index, FlashLibrary* library, class FlashMovieClip* clip,
+                       MainMenuItem* items, const char* const (*names)[3]);
+
+public:
+    // ---- The pause menu (SMBMenuPause.cpp) ----
+    // 0x004cbdd0: the pause menu over the level (`keepState` 1: back from
+    // "help & options": only the keys).
+    void OpenPause(int keepState);
+    // 0x004c1e20
+    void ClosePause();
+    // 0x004ca8a0: the items' texts; without the demo's "unlock" the items
+    // under it move up into its place.
+    void RefreshPauseText();
+    // 0x004c0ac0 / 0x004c20e0 / 0x004c0d20: the pause menu's keys.
+    void PauseSelect();
+    void PauseDown();
+    void PauseUp();
+    // The "help & options" part of 0x004c0ac0.
+    void ShowPauseHelp();
+    // 0x004ca780: the pause items become "help & options".
+    void RefreshPauseHelpText();
+    // 0x004c2090 / 0x004c0cd0
+    void PauseHelpDown();
+    void PauseHelpUp();
+    // 0x004c1d80: from "help & options" back to the pause menu.
+    void BackToPause();
+    // 0x004cc650: "help & options" on the title.
+    void ShowTitleHelp();
+    // 0x004cae30: the main menu items become "help & options".
+    void RefreshTitleHelpText();
+    // 0x004c97f0 (inline) / 0x004c0c80
+    void TitleHelpDown();
+    void TitleHelpUp();
+    // 0x004c1ed0: from "help & options" back to the main menu.
+    void BackToMainMenu();
+    // 0x004c0a50: an item of "help & options".
+    void HelpSelect();
+    // 0x004c0930: its "back".
+    void HelpBack();
+    // 0x004cbbb0: the leaderboards, or (without Steam) the notice that
+    // they cannot be reached.
+    void ShowLeaderboards();
+    // 0x004cbaa0: "do you wish to leave the game?"
+    void ConfirmExit();
+    // 0x004cd5a0: covers the screen, then back to the title.
+    void LeaveForTitle();
+    // 0x004cd230: the main menu, coming back to "press start".
+    void ShowTitleBack();
 
 public:
 
@@ -391,8 +465,14 @@ public:
     FlashLibraryInstance* m_titleOut = nullptr;             // +0x5bc
     int                   m_mainSelection = 0;              // +0x5c0
     MainMenuItem          m_mainItems[MAINMENU_COUNT];      // +0x5cc
-    MainMenuItem          m_pauseCopyItems[5];              // +0x6e4 the first five, copied (TODO: what uses them)
+    int                   m_pauseSelection = 0;             // +0x5c4
+    int                   m_helpSelection = 0;              // +0x5c8
+    MainMenuItem          m_pauseItems[PAUSE_COUNT];        // +0x658 in "idle1"
+    MainMenuItem          m_titleHelpItems[HELP_COUNT];     // +0x6e4 the main menu's first five
+    MainMenuItem          m_pauseHelpItems[HELP_COUNT];     // +0x748 the pause menu's first five
+    MainMenuItem          m_onlinePauseItems[4];            // +0x7ac the pause menu's first four
     FlashElement*         m_mainMenuButtonB = nullptr;      // +0x7fc "buttonb" in mainmenu1
+    int                   m_mainMenuButtonBClip = -1;       // +0x804 its clip
     uint16_t              m_unk1038 = 0;                    // +0x1038
     class AudioCue*       m_worldMusic = nullptr;           // +0x874 audio/smbworldloop.wav
     SoundInstance         m_worldMusicInstance;             // +0x878

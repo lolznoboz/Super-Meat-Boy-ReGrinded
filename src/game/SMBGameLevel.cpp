@@ -16,6 +16,8 @@
 #include "engine/Keyboard.h"
 #include "engine/LevelBase.h"
 #include "engine/Log.h"
+#include "engine/Audio.h"
+#include "engine/PopupMessage.h"
 #include "engine/Win32/File.h"
 
 #include <string>
@@ -172,7 +174,7 @@ static void UnbindLevelEndKeys()
 }
 
 // 0x00469ee0: back to the chapter map. TODO: the pads.
-static void OnLevelQuitKey(KeyState* key, void*)
+void OnLevelQuitKey(KeyState* key, void*)
 {
     if (key && (key->state != KEYSTATE_PRESSED || g_game->m_devMode != 0))
         return;
@@ -337,7 +339,7 @@ void GSuperMeatBoy::NextLevel()
 {
     UnbindLevelEndKeys();
     if (g_keyboard)
-        g_keyboard->SetCallback(0x23, nullptr, nullptr);   // TODO: 0x0046a0d0 (the pause menu)
+        g_keyboard->SetCallback(0x23, OnPauseKey, nullptr);   // not in the race mode
     g_recordPending = 1;
     if (!m_chapter.HasNextLevel() && m_chapter.m_side < 2) {
         // The chapter's last level (or a dark one still locked).
@@ -375,8 +377,8 @@ void GSuperMeatBoy::ShowGame()
 {
     Log_Printf(g_engineLog, "Showing Game");
     Log::Indent(g_engineLog);
-    // TODO: DAT_0070a1c8 = 1; the online chapter (0x004c25b0) loads its
-    // own level.
+    g_gameShown = 1;   // DAT_0070a1c8
+    // TODO: the online chapter (0x004c25b0) loads its own level.
     RenderLayer_Add(m_gameLayer);
     if (!m_level) {
         if (!m_bossLevel)
@@ -391,9 +393,14 @@ void GSuperMeatBoy::ShowGame()
         LoadPlayer(0);
     if (m_player)
         m_player->BindKeys();   // 0x004e28e0 (TODO: race mode, DAT_0070aca8)
-    // TODO: the game's keys and pad bindings
-    // (0x13, 0x61, 0x23; pad 7 -> 0x0046a0d0), 0x00475d30 and 0x004fb240;
-    // the race mode's sounds (DAT_0070aca8).
+    // The game's keys: backspace back to the map, "p" and escape pause.
+    // (The race mode has none of them.) TODO: pad 7 (start) pauses too
+    // (0x00504c80); 0x00475d30 and 0x004fb240; the race mode's sounds.
+    if (g_keyboard) {
+        g_keyboard->SetCallback(0x13, OnLevelQuitKey, nullptr);
+        g_keyboard->SetCallback(0x61, OnPauseKey, nullptr);
+        g_keyboard->SetCallback(0x23, OnPauseKey, nullptr);
+    }
     g_hud->ShowLevelName();   // 0x00461bb0
     if (!m_bossLevel && m_level)
         m_level->m_renderMode = 1;   // cached buffers (this version uses 0, see the render setup)
@@ -501,6 +508,83 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
     g_replayRecorder->ClearAttempt();    // 0x004bb610
     // TODO: the palette's +0xdb0 = 0 (0x00494030).
     g_recordPending = 1;
+}
+
+// ---------------------------------------------------------------------------
+// The pause menu
+
+int g_gameShown = 0;                // DAT_0070a1c8
+static void* g_gameKeys = nullptr;  // DAT_0070a220 the game's keys while paused
+static int g_pausedState = 0;       // DAT_0070a224 the game's state under the pause
+
+// 0x0046a0d0. TODO: the race mode's countdown (DAT_0070aca8,
+// DAT_0070acf0).
+void OnPauseKey(KeyState* key, void*)
+{
+    if (!g_cutSceneManager)
+        return;
+    if (g_cutSceneManager->IsActive() && !PopupMessage_IsOpen())   // 0x00463d60
+        return;
+    int state = key ? key->state : KEYSTATE_PRESSED;
+    if (g_gameShown != 1 || state != KEYSTATE_PRESSED)
+        return;
+    if (g_game->m_state == GAMESTATE_PAUSED) {
+        g_game->ClosePauseMenu();
+        return;
+    }
+    if (g_game->m_state != GAMESTATE_GAME)
+        return;
+    // Let go of jump on the character being played (the replay's
+    // winning ghost while the replay runs).
+    MeatBoyCharactor* player = g_game->m_player;
+    if (player && !g_replayRecorder->Recording())
+        player = player->Clone(g_replayRecorder->LastAttempt());
+    if (player) {
+        KeyState release;
+        release.state = KEYSTATE_RELEASED;
+        player->OnJumpKey(&release);   // vtable +0x3c
+    }
+    g_game->OpenPauseMenu();
+}
+
+// 0x0046a010 (outside the race mode, whose pads and keys are left as they
+// are)
+void GSuperMeatBoy::OpenPauseMenu()
+{
+    // TODO: the pads (0x00505010 / 0x00504d00).
+    if (g_keyboard)
+        g_keyboard->SaveCallbacks(&g_gameKeys);   // 0x004f6aa0
+    g_menu->OpenPause(0);   // 0x004cbdd0
+    g_pausedState = m_state;
+    m_state = GAMESTATE_PAUSED;
+    Flash_SetPaused(1);   // 0x00502ae0
+    Audio_SetMusicVolume(g_musicVolume / 3);   // 0x004fc910
+}
+
+// 0x00466f20
+void GSuperMeatBoy::ClosePauseMenu()
+{
+    g_menu->ClosePause();   // 0x004c1e20
+    // TODO: the pads (0x00505010 / 0x00504e10).
+    if (g_keyboard)
+        g_keyboard->RestoreCallbacks(&g_gameKeys);   // 0x004f6bf0
+    m_state = g_pausedState;
+    Flash_SetPaused(0);
+    Audio_SetMusicVolume(g_musicVolume);
+}
+
+// 0x0046a460 with no key. TODO: the race mode.
+void GSuperMeatBoy::QuitToTitle()
+{
+    if (m_state == GAMESTATE_CHAPTERMAP || m_levelStarting != 0)
+        return;
+    if (g_keyboard) {
+        static const int kKeys[6] = { 0x76, 0x6f, 0x43, 0x1b, 10, 0x71 };
+        for (int k : kKeys)
+            g_keyboard->SetCallback(k, nullptr, nullptr);
+    }
+    // TODO: the pads (0x00504c80 with buttons 0, 3 and 1).
+    g_menu->LeaveForTitle();   // 0x004cd5a0
 }
 
 } // namespace SMB_1

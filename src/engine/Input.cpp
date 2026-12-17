@@ -1,5 +1,6 @@
 // Src\Input.cpp / Src\DIDevices.cpp / Src\Keyboard.cpp (keyboard part)
 #define DIRECTINPUT_VERSION 0x0800
+#include <stdlib.h>
 #include "Input.h"
 #include "Keyboard.h"
 #include "Engine.h"
@@ -56,6 +57,32 @@ void Keyboard::SetCallback(int key, KeyCallback fn, void* arg)
         FatalError("key < KEY_MAX_KEYS");   // an assert in the original
     m_callbacks[key].fn = fn;
     m_callbacks[key].arg = arg;
+}
+
+// 0x004f6aa0
+void Keyboard::SaveCallbacks(void** out)
+{
+    if (out == nullptr) {
+        memcpy(m_saved, m_callbacks, sizeof(m_callbacks));
+    } else {
+        void* block = malloc(sizeof(m_callbacks));
+        memcpy(block, m_callbacks, sizeof(m_callbacks));
+        *out = block;
+    }
+    memset(m_callbacks, 0, sizeof(m_callbacks));
+}
+
+// 0x004f6bf0
+void Keyboard::RestoreCallbacks(void** in)
+{
+    if (in != nullptr && *in != nullptr) {
+        memcpy(m_callbacks, *in, sizeof(m_callbacks));
+        free(*in);
+        *in = nullptr;
+        return;
+    }
+    memcpy(m_callbacks, m_saved, sizeof(m_callbacks));
+    memset(m_saved, 0, sizeof(m_saved));
 }
 
 // 0x00506aa0

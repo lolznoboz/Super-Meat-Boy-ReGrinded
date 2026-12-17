@@ -1,0 +1,537 @@
+// SuperMeatBoy\Src\SMBMenu.cpp: the pause menu, "help & options" (on the
+// title and in the pause menu), and the menus' message boxes.
+#include "SMBMenu.h"
+#include "CutSceneManager.h"
+#include "SuperMeatBoy.h"
+#include "engine/Animation.h"
+#include "engine/GameLocalizedText.h"
+#include "engine/Keyboard.h"
+#include "engine/Log.h"
+#include "engine/PopupMessage.h"
+#include "engine/RenderLayer.h"
+
+#include <string.h>
+
+namespace SMB_1 {
+
+// The rows of locdb.txt the menus show.
+enum
+{
+    TEXT_OK = 4, TEXT_CANCEL = 5, TEXT_BACK = 10,
+    TEXT_LEADERBOARDS = 0x1d, TEXT_HELP_OPTIONS = 0x21, TEXT_HOW_TO_PLAY = 0x22,
+    TEXT_CREDITS = 0x23, TEXT_SETTINGS = 0x26, TEXT_EXIT_TO_MAP = 0x28,
+    TEXT_LEADERBOARDS_TEXT = 0x3b, TEXT_LEADERBOARDS_TITLE = 0x3c,
+    TEXT_UNLOCK = 0x48, TEXT_EXIT_GAME = 0x5c,
+    TEXT_RESUME = 0xb4, TEXT_CONTROLS = 0xb6, TEXT_SELECT = 0xb7,
+    TEXT_CONFIRM_EXIT = 0xb8, TEXT_CONFIRM_EXIT_TEXT = 0xb9,
+    TEXT_RETURN_TO_MAP = 0xba, TEXT_RETURN_TO_MAP_TEXT = 0xbb,
+    TEXT_RETURN_TO_TITLE = 0xbc, TEXT_RETURN_TO_TITLE_TEXT = 0xbd,
+    TEXT_SWITCH_CHARACTER = 0xde,
+};
+
+static void PutText(FlashTextField* field, int row)
+{
+    if (field)
+        field->SetText(LocalizedText_Get(row));
+}
+
+static void PutText(FlashLibrary* library, const char* name, int row)
+{
+    PutText(library->FindTextField(name), row);   // 0x00501a60
+}
+
+static void ClearText(FlashTextField* field)
+{
+    if (field)
+        field->SetText(L"");   // DAT_00681a58
+}
+
+static void CopyColour(FlashElement* to, const FlashElement* from)
+{
+    memcpy(to->m_colorOffset, from->m_colorOffset, sizeof(to->m_colorOffset));
+}
+
+// ---------------------------------------------------------------------------
+// Keys
+
+// 0x004c95e0 / 0x004c9770 / 0x004c96d0: the pause menu.
+static void OnPauseSelectKey(KeyState* key, void*)
+{
+    if (key && key->state == KEYSTATE_PRESSED)
+        g_menu->PauseSelect();
+}
+static void OnPauseDownKey(KeyState* key, void*)
+{
+    if (key && key->state == KEYSTATE_PRESSED)
+        g_menu->PauseDown();
+}
+static void OnPauseUpKey(KeyState* key, void*)
+{
+    if (key && key->state == KEYSTATE_PRESSED)
+        g_menu->PauseUp();
+}
+
+// 0x004c9670 / 0x004c9750 / 0x004c96b0: "help & options" in the pause
+// menu (the select key is the title's too).
+static void OnHelpSelectKey(KeyState* key, void*)
+{
+    if (key && key->state == KEYSTATE_PRESSED)
+        g_menu->HelpSelect();
+}
+static void OnPauseHelpDownKey(KeyState* key, void*)
+{
+    if (key && key->state == KEYSTATE_PRESSED)
+        g_menu->PauseHelpDown();
+}
+static void OnPauseHelpUpKey(KeyState* key, void*)
+{
+    if (key && key->state == KEYSTATE_PRESSED)
+        g_menu->PauseHelpUp();
+}
+
+// 0x004c95b0: back out of "help & options".
+static void OnHelpBackKey(KeyState* key, void*)
+{
+    if (!key || key->state != KEYSTATE_PRESSED)
+        return;
+    if (g_menu->m_state == MENU_PAUSE)
+        g_menu->BackToPause();
+    else
+        g_menu->BackToMainMenu();
+}
+
+// 0x004c97f0 / 0x004c9710: "help & options" on the title.
+static void OnTitleHelpDownKey(KeyState* key, void*)
+{
+    if (key && key->state == KEYSTATE_PRESSED)
+        g_menu->TitleHelpDown();
+}
+static void OnTitleHelpUpKey(KeyState* key, void*)
+{
+    if (key && key->state == KEYSTATE_PRESSED)
+        g_menu->TitleHelpUp();
+}
+
+// ---------------------------------------------------------------------------
+// The pause menu
+
+// 0x004cbdd0
+void GSMBMenu::OpenPause(int keepState)
+{
+    m_state = MENU_PAUSE;
+    m_pauseIn->Restart();
+    m_pauseOut->Restart();
+    m_pauseOverlay->Restart();
+    m_pauseIdle->Restart();
+    if (keepState == 0) {
+        // Drawn over the level, under the cutscenes.
+        RenderLayer_InsertBefore(this, g_cutSceneManager);   // 0x004f41e0
+        m_pauseSelection = PAUSE_RESUME;
+        for (MainMenuItem& item : m_pauseItems) {
+            if (item.element)
+                item.element->m_entry = item.clip;
+        }
+        if (m_unk1038 == 0) {
+            RefreshPauseText();
+            m_pauseItems[0].element->m_entry = m_pauseItems[0].clipSelected;
+        } else {
+            // TODO: the online pause menu (0x004caba0, the items at +0x7ac).
+        }
+    }
+    if (m_unk1038 == 0) {
+        // TODO: the race mode (DAT_0070aca8) and the pads (0x00504c80 /
+        // 0x00504cc0: A select, the d-pad, start).
+        if (g_keyboard) {
+            g_keyboard->SetCallback(0x76, OnPauseSelectKey, nullptr);   // space
+            g_keyboard->SetCallback(0x6c, OnPauseSelectKey, nullptr);   // return
+            g_keyboard->SetCallback(0x1f, OnPauseDownKey, nullptr);     // down
+            g_keyboard->SetCallback(0x7f, OnPauseUpKey, nullptr);       // up
+            g_keyboard->SetCallback(0x61, OnPauseKey, nullptr);         // p
+            g_keyboard->SetCallback(0x23, OnPauseKey, nullptr);         // esc
+        }
+    } else {
+        // TODO: the online pause menu's keys (0x004c9600, 0x004c9790,
+        // 0x004c96f0).
+    }
+    g_cutSceneManager->Release();   // 0x00463c40
+}
+
+// 0x004c1e20
+void GSMBMenu::ClosePause()
+{
+    m_state = MENU_NONE;
+    RenderLayer_Remove(this);   // 0x004f4550
+}
+
+// 0x004ca8a0 (outside the race mode, DAT_0070aca8, whose items are greyed
+// when they cannot be used)
+void GSMBMenu::RefreshPauseText()
+{
+    PutText(m_pauseItems[PAUSE_RESUME].text, TEXT_RESUME);
+    PutText(m_pauseItems[PAUSE_MAP].text, TEXT_EXIT_TO_MAP);
+    CopyColour(m_pauseItems[PAUSE_MAP].element, m_pauseItems[PAUSE_RESUME].element);
+    PutText(m_pauseItems[PAUSE_LEADERBOARDS].text, TEXT_LEADERBOARDS);
+    PutText(m_pauseItems[PAUSE_HELP].text, TEXT_HELP_OPTIONS);
+    CopyColour(m_pauseItems[PAUSE_HELP].element, m_pauseItems[PAUSE_RESUME].element);
+    PutText(m_pauseItems[PAUSE_EXIT].text, TEXT_EXIT_GAME);
+    PutText(m_pauseItems[PAUSE_CHARACTER].text, TEXT_SWITCH_CHARACTER);
+    CopyColour(m_pauseItems[PAUSE_CHARACTER].element, m_pauseItems[PAUSE_RESUME].element);
+    if (g_isDemo == 0) {
+        // No "unlock": the items under it move up one place.
+        ClearText(m_pauseItems[PAUSE_UNLOCK].text);
+        for (int i = PAUSE_UNLOCK; i < PAUSE_COUNT; ++i)
+            m_pauseItems[i].element->m_position[1] = m_pauseItems[i - 1].y;
+    } else {
+        PutText(m_pauseItems[PAUSE_UNLOCK].text, TEXT_UNLOCK);
+        for (MainMenuItem& item : m_pauseItems)
+            item.element->m_position[1] = item.y;
+    }
+    PutText(m_pauseLibrary, "cancel", TEXT_BACK);
+    PutText(m_pauseLibrary, "select", TEXT_SELECT);
+}
+
+// 0x004c9240: yes to "return to the map?"
+static void OnReturnToMapYes(void*)
+{
+    g_cutSceneManager->Release();   // 0x004d4720 and 0x00463c40
+    g_game->ClosePauseMenu();       // 0x00466f20
+    g_menu->UnbindMenuKeys();       // 0x004c69b0
+    OnLevelQuitKey(nullptr, nullptr);   // 0x00469ee0
+    PopupMessage_Close();           // 0x00454e50
+}
+
+// 0x004c92b0: yes to "return to the title?" (DAT_0070acf8 = 2 is for the
+// online mode).
+static void OnReturnToTitleYes(void*)
+{
+    // TODO: the race mode's rich presence and lobby (0x00456f70,
+    // 0x004771b0).
+    g_cutSceneManager->Release();   // 0x004d4720 and 0x00463c40
+    g_game->ClosePauseMenu();       // 0x00466f20
+    g_game->QuitToTitle();          // 0x0046a460(0)
+    PopupMessage_Close();           // 0x00454e50
+    // TODO: the pads (0x00504db0).
+}
+
+// 0x004c8a00: no to "return to the title?"
+static void OnReturnToTitleNo(void*)
+{
+    PopupMessage_Close();
+}
+
+// A yes / no box (flags 0x1e).
+static void AskYesNo(int title, int text, PopupCallback yes, PopupCallback no)
+{
+    PopupMessageDesc desc;   // 0x00454930
+    desc.flags = POPUP_HOLD_GAME | 0x04 | POPUP_BUTTON_A | POPUP_BUTTON_B;
+    desc.title = LocalizedText_Get(title);
+    desc.text = LocalizedText_Get(text);
+    desc.okText = LocalizedText_Get(TEXT_OK);
+    desc.cancelText = LocalizedText_Get(TEXT_CANCEL);
+    desc.onAccept = yes;
+    desc.onCancel = no;
+    PopupMessage_Show(desc);   // 0x00454a20
+}
+
+// 0x004c0ac0
+void GSMBMenu::PauseSelect()
+{
+    switch (m_pauseSelection) {
+    case PAUSE_RESUME:
+        g_game->ClosePauseMenu();   // 0x00466f20
+        break;
+    case PAUSE_CHARACTER:
+        // TODO: the character popup (+0xf48, its vtable +0xc).
+        Log_Printf(g_engineLog, "TODO: switch character");
+        break;
+    case PAUSE_MAP:
+        // TODO: the race mode skips the level instead (0x00479480,
+        // 0x00477f40, 0x00466250).
+        AskYesNo(TEXT_RETURN_TO_MAP, TEXT_RETURN_TO_MAP_TEXT, OnReturnToMapYes,
+                 PopupMessage_Close);
+        break;
+    case PAUSE_UNLOCK:
+        // TODO: the demo's unlock (0x00505030, 0x004539f0).
+        break;
+    case PAUSE_LEADERBOARDS:
+        ShowLeaderboards();   // inlined in the original
+        break;
+    case PAUSE_HELP:
+        ShowPauseHelp();
+        break;
+    case PAUSE_EXIT:
+        // DAT_0070acf8 = 1 (the online mode); the race mode also sets the
+        // rich presence (0x00456f70).
+        AskYesNo(TEXT_RETURN_TO_TITLE, TEXT_RETURN_TO_TITLE_TEXT, OnReturnToTitleYes,
+                 OnReturnToTitleNo);
+        break;
+    default:
+        break;
+    }
+}
+
+// 0x004c20e0 / 0x004c0d20 (outside the race mode, which also skips the
+// items it cannot use): the next item down or up, past the demo's
+// "unlock" when there is none.
+void GSMBMenu::PauseDown()
+{
+    int previous = m_pauseSelection;
+    do {
+        ++m_pauseSelection;
+    } while (m_pauseSelection == PAUSE_UNLOCK && g_isDemo == 0);
+    if (m_pauseSelection == PAUSE_COUNT)
+        m_pauseSelection = 0;
+    m_pauseItems[previous].element->m_entry = m_pauseItems[previous].clip;
+    m_pauseItems[m_pauseSelection].element->m_entry = m_pauseItems[m_pauseSelection].clipSelected;
+}
+
+void GSMBMenu::PauseUp()
+{
+    int previous = m_pauseSelection;
+    do {
+        --m_pauseSelection;
+    } while (m_pauseSelection == PAUSE_UNLOCK && g_isDemo == 0);
+    if (m_pauseSelection == -1)
+        m_pauseSelection = PAUSE_COUNT - 1;
+    m_pauseItems[previous].element->m_entry = m_pauseItems[previous].clip;
+    m_pauseItems[m_pauseSelection].element->m_entry = m_pauseItems[m_pauseSelection].clipSelected;
+}
+
+// ---------------------------------------------------------------------------
+// Help & options
+
+// 0x004c0ac0, item 5
+void GSMBMenu::ShowPauseHelp()
+{
+    UnbindMenuKeys();   // 0x004c69b0 ("p" stays: it still closes the menu)
+    if (g_keyboard) {
+        g_keyboard->SetCallback(0x76, OnHelpSelectKey, nullptr);
+        g_keyboard->SetCallback(0x6c, OnHelpSelectKey, nullptr);
+        g_keyboard->SetCallback(0x1f, OnPauseHelpDownKey, nullptr);
+        g_keyboard->SetCallback(0x7f, OnPauseHelpUpKey, nullptr);
+        g_keyboard->SetCallback(0x23, OnHelpBackKey, nullptr);
+    }
+    // TODO: the pads (0x00504c80 / 0x00504cc0).
+    RefreshPauseHelpText();   // 0x004ca780
+    m_helpSelection = HELP_HOW_TO_PLAY;
+    m_pauseHelpItems[0].element->m_entry = m_pauseHelpItems[0].clipSelected;
+    m_pauseItems[m_pauseSelection].element->m_entry = m_pauseItems[m_pauseSelection].clip;
+}
+
+// 0x004ca780
+void GSMBMenu::RefreshPauseHelpText()
+{
+    for (MainMenuItem& item : m_pauseItems) {
+        ClearText(item.text);
+        item.element->m_position[1] = item.y;
+    }
+    PutText(m_pauseHelpItems[HELP_HOW_TO_PLAY].text, TEXT_HOW_TO_PLAY);
+    PutText(m_pauseHelpItems[HELP_CONTROLS].text, TEXT_CONTROLS);
+    PutText(m_pauseHelpItems[HELP_CREDITS].text, TEXT_CREDITS);
+    PutText(m_pauseHelpItems[HELP_SETTINGS].text, TEXT_SETTINGS);
+    PutText(m_pauseHelpItems[HELP_BACK].text, TEXT_BACK);
+    PutText(m_pauseLibrary, "cancel", TEXT_BACK);
+    PutText(m_pauseLibrary, "select", TEXT_SELECT);
+}
+
+// 0x004c2090
+void GSMBMenu::PauseHelpDown()
+{
+    int previous = m_helpSelection;
+    m_helpSelection = previous + 1 == HELP_COUNT ? 0 : previous + 1;
+    m_pauseHelpItems[previous].element->m_entry = m_pauseHelpItems[previous].clip;
+    m_pauseHelpItems[m_helpSelection].element->m_entry = m_pauseHelpItems[m_helpSelection].clipSelected;
+}
+
+// 0x004c0cd0
+void GSMBMenu::PauseHelpUp()
+{
+    int previous = m_helpSelection;
+    m_helpSelection = previous - 1 == -1 ? HELP_COUNT - 1 : previous - 1;
+    m_pauseHelpItems[previous].element->m_entry = m_pauseHelpItems[previous].clip;
+    m_pauseHelpItems[m_helpSelection].element->m_entry = m_pauseHelpItems[m_helpSelection].clipSelected;
+}
+
+// 0x004c1d80
+void GSMBMenu::BackToPause()
+{
+    UnbindMenuKeys();   // 0x004c69b0
+    OpenPause(1);
+    if (m_unk1038 == 0) {
+        RefreshPauseText();
+        m_pauseHelpItems[m_helpSelection].element->m_entry = m_pauseHelpItems[m_helpSelection].clip;
+        m_pauseItems[m_pauseSelection].element->m_entry = m_pauseItems[m_pauseSelection].clipSelected;
+    } else {
+        // TODO: the online pause menu (0x004caba0, the items at +0x7ac).
+        m_pauseHelpItems[m_helpSelection].element->m_entry = m_pauseHelpItems[m_helpSelection].clip;
+    }
+}
+
+// 0x004cc650
+void GSMBMenu::ShowTitleHelp()
+{
+    UnbindMenuKeys();   // 0x004c69b0
+    if (g_keyboard) {
+        g_keyboard->SetCallback(0x76, OnHelpSelectKey, nullptr);
+        g_keyboard->SetCallback(0x6c, OnHelpSelectKey, nullptr);
+        g_keyboard->SetCallback(0x1f, OnTitleHelpDownKey, nullptr);
+        g_keyboard->SetCallback(0x7f, OnTitleHelpUpKey, nullptr);
+        g_keyboard->SetCallback(0x23, OnHelpBackKey, nullptr);
+    }
+    // TODO: the pads (0x00504c80 / 0x00504cc0).
+    RefreshTitleHelpText();   // 0x004cae30
+    m_helpSelection = HELP_HOW_TO_PLAY;
+    m_titleHelpItems[0].element->m_entry = m_titleHelpItems[0].clipSelected;
+    m_mainItems[m_mainSelection].element->m_entry = m_mainItems[m_mainSelection].clip;
+}
+
+// 0x004cae30
+void GSMBMenu::RefreshTitleHelpText()
+{
+    for (MainMenuItem& item : m_mainItems) {
+        ClearText(item.text);
+        item.element->m_position[1] = item.y;
+    }
+    PutText(m_titleHelpItems[HELP_HOW_TO_PLAY].text, TEXT_HOW_TO_PLAY);
+    PutText(m_titleHelpItems[HELP_CONTROLS].text, TEXT_CONTROLS);
+    PutText(m_titleHelpItems[HELP_CREDITS].text, TEXT_CREDITS);
+    PutText(m_titleHelpItems[HELP_SETTINGS].text, TEXT_SETTINGS);
+    PutText(m_titleHelpItems[HELP_BACK].text, TEXT_BACK);
+    PutText(m_titleLibrary, "cancel", TEXT_BACK);
+    PutText(m_titleLibrary, "select", TEXT_SELECT);
+    m_mainMenuButtonB->m_entry = m_mainMenuButtonBClip;   // "back" shows
+}
+
+// 0x004c97f0
+void GSMBMenu::TitleHelpDown()
+{
+    int previous = m_helpSelection;
+    m_helpSelection = previous + 1 == HELP_COUNT ? 0 : previous + 1;
+    m_titleHelpItems[previous].element->m_entry = m_titleHelpItems[previous].clip;
+    m_titleHelpItems[m_helpSelection].element->m_entry = m_titleHelpItems[m_helpSelection].clipSelected;
+}
+
+// 0x004c0c80
+void GSMBMenu::TitleHelpUp()
+{
+    int previous = m_helpSelection;
+    m_helpSelection = previous - 1 == -1 ? HELP_COUNT - 1 : previous - 1;
+    m_titleHelpItems[previous].element->m_entry = m_titleHelpItems[previous].clip;
+    m_titleHelpItems[m_helpSelection].element->m_entry = m_titleHelpItems[m_helpSelection].clipSelected;
+}
+
+// 0x004c1ed0
+void GSMBMenu::BackToMainMenu()
+{
+    UnbindMenuKeys();   // 0x004c69b0
+    ShowMainMenu(1);
+    RefreshMainMenuText();   // 0x004caf60
+    m_titleHelpItems[m_helpSelection].element->m_entry = m_titleHelpItems[m_helpSelection].clip;
+    m_mainItems[m_mainSelection].element->m_entry = m_mainItems[m_mainSelection].clipSelected;
+}
+
+// 0x004c0a50
+void GSMBMenu::HelpSelect()
+{
+    switch (m_helpSelection) {
+    case HELP_HOW_TO_PLAY:
+        // TODO: the "how to play" popup (+0xb58, its vtable +0xc).
+        Log_Printf(g_engineLog, "TODO: how to play");
+        break;
+    case HELP_CONTROLS:
+        // TODO: the controls popup (+0xef4).
+        Log_Printf(g_engineLog, "TODO: controls");
+        break;
+    case HELP_CREDITS:
+        // TODO: the credits popup (+0xb0c).
+        Log_Printf(g_engineLog, "TODO: credits");
+        break;
+    case HELP_SETTINGS:
+        // TODO: the settings popup (0x004cc240: +0xba4); not in the race
+        // mode.
+        Log_Printf(g_engineLog, "TODO: settings");
+        break;
+    case HELP_BACK:
+        HelpBack();   // 0x004c0930
+        break;
+    default:
+        break;
+    }
+}
+
+// 0x004c0930
+void GSMBMenu::HelpBack()
+{
+    if (m_state == MENU_PAUSE)
+        BackToPause();
+    else
+        BackToMainMenu();
+}
+
+// ---------------------------------------------------------------------------
+// The menus' message boxes
+
+// 0x004cbbb0. Without Steam (0x004539e0, 0x004539d0) the leaderboards
+// cannot be reached, so this is the notice that says so.
+void GSMBMenu::ShowLeaderboards()
+{
+    bool levelPicked = m_selectedLevel != 99 && m_selectedLevel != 0x62 && m_selectedItem &&
+                       (m_selectedItem->flags & (LEVELITEM_WARP | LEVELITEM_BOSS)) == 0;
+    if (!levelPicked && m_state != MENU_MAIN && m_state != MENU_PAUSE)
+        return;
+    // TODO: with Steam signed in, the leaderboards popup (+0x8e8).
+    PopupMessageDesc desc;
+    desc.flags = POPUP_HOLD_GAME | 0x04 | POPUP_BUTTON_A;
+    desc.okText = LocalizedText_Get(TEXT_OK);
+    desc.title = LocalizedText_Get(TEXT_LEADERBOARDS_TITLE);
+    desc.text = LocalizedText_Get(TEXT_LEADERBOARDS_TEXT);
+    desc.onAccept = PopupMessage_Close;
+    PopupMessage_Show(desc);
+}
+
+// 0x004c8e70: yes to "leave the game?"
+static void OnExitYes(void*)
+{
+    g_game->RequestQuit();   // the game's +0x10 vtable +0x14
+}
+
+// 0x004cbaa0
+void GSMBMenu::ConfirmExit()
+{
+    AskYesNo(TEXT_CONFIRM_EXIT, TEXT_CONFIRM_EXIT_TEXT, OnExitYes, PopupMessage_Close);
+}
+
+// 0x004c8b90: the screen is covered: the title comes back.
+static void OnLeftForTitle(void*, int, int)
+{
+    g_menuInputLock = 0;   // DAT_0070ad00
+    g_menu->ShowTitleBack();
+}
+
+// 0x004cd5a0
+void GSMBMenu::LeaveForTitle()
+{
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    desc.clip = m_worldTrans1;
+    desc.onFinished = OnLeftForTitle;
+    desc.showLayers = 1;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);   // 0x00463f40
+    UnbindMenuKeys();   // 0x004c69b0
+}
+
+// 0x004cd230
+void GSMBMenu::ShowTitleBack()
+{
+    g_game->ChangeState(GAMESTATE_MAINMENU);   // 0x0046a5d0
+    m_state = MENU_TITLE_BACK;
+    // TODO: DAT_0070acb4 = 0 and the race mode off (DAT_0070aca8 = 0).
+    m_titleBack->Restart();
+    if (g_titleMusic && !g_titleMusicInstance.IsPlaying())   // 0x004fb900
+        g_titleMusic->Play(1, g_musicVolume, 0, &g_titleMusicInstance);   // 0x004fbd00
+}
+
+} // namespace SMB_1

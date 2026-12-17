@@ -406,9 +406,16 @@ void GSuperMeatBoy::HideGame()
     RenderLayer_Remove(g_hud);
     if (m_level)
         m_level->RemoveLayers();   // 0x0050d4a0
-    // TODO: the character's 0x004e1be0, the game's key and
-    // pad bindings (0x13, 0x61, 0x23; pad 7), 0x004771b0, the sound
-    // position and 0x00458390 (rich presence).
+    if (m_player)
+        m_player->UnbindKeys();   // 0x004e1be0
+    if (g_keyboard) {
+        g_keyboard->SetCallback(0x13, nullptr, nullptr);
+        g_keyboard->SetCallback(0x61, nullptr, nullptr);
+        g_keyboard->SetCallback(0x23, nullptr, nullptr);
+    }
+    // TODO: pad 7, 0x004771b0, the sound position and 0x00458390 (rich
+    // presence).
+    g_gameShown = 0;   // DAT_0070a1c8
     Log::Unindent(g_engineLog);
     Log_Printf(g_engineLog, "Finished Hiding Game");
 }
@@ -530,6 +537,10 @@ void GSuperMeatBoy::Update()
             g_menu->Update();   // 0x004cdd00
         g_hud->Update();        // 0x00461cd0
         break;
+    case GAMESTATE_PAUSED:
+        // Only the pause menu runs (and the camera is left as it is).
+        g_menu->Update();   // 0x004cdd00
+        return;
     default:
         // TODO: the editor (1) and the other states.
         break;

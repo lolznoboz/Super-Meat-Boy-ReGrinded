@@ -117,6 +117,28 @@ static void LeaderBoard_Load()
 
 // ---------------------------------------------------------------------------
 
+// 0x006848d0: the main menu's items (highlighted clip, clip, text field).
+static const char* const kTitleItemNames[MAINMENU_COUNT][3] = {
+    { "t_starttext2", "t_starttext", "starttext" },
+    { "t_leadertext2", "t_leadertext", "leadertext" },
+    { "t_stats2", "t_stats", "stats" },
+    { "t_replays2", "t_replays", "replays" },
+    { "t_helptext2", "t_helptext", "helptext" },
+    { "t_unlock2", "t_unlock", "unlock" },
+    { "t_returntext2", "t_returntext", "returntext" },
+};
+
+// 0x00684928: the pause menu's.
+static const char* const kPauseItemNames[PAUSE_COUNT][3] = {
+    { "t_starttext2", "t_starttext", "starttext" },
+    { "t_charselect2", "t_charselect", "char" },
+    { "t_maptext2", "t_maptext", "maptext" },
+    { "t_unlock2", "t_unlock", "unlock" },
+    { "t_leadertext2", "t_leadertext", "leadertext" },
+    { "t_achevetext2", "t_achevetext", "achevetext" },
+    { "t_helptext2", "t_helptext", "helptext" },
+};
+
 // 0x004be680
 GSMBMenu::GSMBMenu()
 {
@@ -158,7 +180,15 @@ GSMBMenu::GSMBMenu()
     if (FlashTextField* text = m_pauseLibrary->FindTextField("pausetext"))
         text->SetText(LocalizedText_Get(0x15));
     m_pauseLibrary->m_ignorePause = 1;
-    // TODO: 0x004ca6f0 x7 builds the pause menu's items.
+    FlashMovieClip* pauseClip = (FlashMovieClip*)m_pauseLibrary->Entry(m_pauseIdle->m_entry);   // 0x005016b0
+    static const int kPauseBuildOrder[PAUSE_COUNT] = { 0, 2, 1, 5, 4, 6, 3 };
+    for (int i : kPauseBuildOrder)
+        BuildMenuItem(i, m_pauseLibrary, pauseClip, m_pauseItems, kPauseItemNames);
+    m_pauseItems[0].element->m_entry = m_pauseItems[0].clipSelected;
+    // The online pause menu uses the first four.
+    for (int i = 0; i < 4; ++i)
+        m_onlinePauseItems[i] = m_pauseItems[i];
+    m_onlinePauseItems[0].element->m_entry = m_pauseItems[0].clipSelected;
 
     m_titleLibrary = LoadLibrary("/Menus/titlescreen.am");
     m_mainMenu = m_titleLibrary->FindMovieClip("mainmenu1");
@@ -184,14 +214,17 @@ GSMBMenu::GSMBMenu()
     FlashMovieClip* mainClip = (FlashMovieClip*)m_titleLibrary->Entry(m_mainMenu->m_entry);   // 0x005016b0
     static const int kBuildOrder[MAINMENU_COUNT] = { 0, 1, 4, 6, 2, 3, 5 };
     for (int i : kBuildOrder)
-        BuildMainMenuItem(i, m_titleLibrary, mainClip, m_mainItems);
+        BuildMenuItem(i, m_titleLibrary, mainClip, m_mainItems, kTitleItemNames);
     m_mainItems[0].element->m_entry = m_mainItems[0].clipSelected;
-    for (int i = 0; i < 5; ++i)
-        m_pauseCopyItems[i] = m_mainItems[i];
-    m_pauseCopyItems[0].element->m_entry = m_pauseCopyItems[0].clipSelected;
-    // TODO: two more item arrays (+0x748 and +0x770) are copied from other
-    // menus here.
+    // "Help & options" uses the first five items of each menu.
+    for (int i = 0; i < HELP_COUNT; ++i)
+        m_titleHelpItems[i] = m_mainItems[i];
+    m_titleHelpItems[0].element->m_entry = m_titleHelpItems[0].clipSelected;
+    for (int i = 0; i < HELP_COUNT; ++i)
+        m_pauseHelpItems[i] = m_pauseItems[i];
+    m_titleHelpItems[0].element->m_entry = m_titleHelpItems[0].clipSelected;
     m_mainMenuButtonB = mainClip->FindElement(m_titleLibrary->FindClipIndex("buttonb"));
+    m_mainMenuButtonBClip = m_mainMenuButtonB->m_entry;
     AudioCueDesc world;
     world.flags = AUDIOCUE_MUSIC | AUDIOCUE_LOOP;
     world.path = "audio/smbworldloop.wav";
@@ -203,25 +236,17 @@ GSMBMenu::GSMBMenu()
     g_menu = this;
 }
 
-// 0x004ca6f0: item `index` of the main menu, from the names at 0x006848d0.
-void GSMBMenu::BuildMainMenuItem(int index, FlashLibrary* library, FlashMovieClip* clip,
-                                 MainMenuItem* items)
+// 0x004ca6f0: item `index` of a menu: its highlighted clip, its clip,
+// the element of `clip` showing it, the element's y and its text field.
+void GSMBMenu::BuildMenuItem(int index, FlashLibrary* library, FlashMovieClip* clip,
+                             MainMenuItem* items, const char* const (*names)[3])
 {
-    static const char* const kNames[MAINMENU_COUNT][3] = {
-        { "t_starttext2", "t_starttext", "starttext" },
-        { "t_leadertext2", "t_leadertext", "leadertext" },
-        { "t_stats2", "t_stats", "stats" },
-        { "t_replays2", "t_replays", "replays" },
-        { "t_helptext2", "t_helptext", "helptext" },
-        { "t_unlock2", "t_unlock", "unlock" },
-        { "t_returntext2", "t_returntext", "returntext" },
-    };
     MainMenuItem& item = items[index];
-    item.clip = library->FindClipIndex(kNames[index][1]);
-    item.clipSelected = library->FindClipIndex(kNames[index][0]);
+    item.clip = library->FindClipIndex(names[index][1]);
+    item.clipSelected = library->FindClipIndex(names[index][0]);
     item.element = clip->FindElement(item.clip);
     item.y = item.element->m_position[1];
-    item.text = library->FindTextField(kNames[index][2]);
+    item.text = library->FindTextField(names[index][2]);
 }
 
 // The menu screens all draw on the 853 x 480 camera.
@@ -342,6 +367,28 @@ void GSMBMenu::Render()
         if (m_levelMenu && m_levelMenuAlt)
             RenderLevelMenu();
         break;
+    case MENU_PAUSE:
+    case MENU_PAUSE_IN:
+    case MENU_PAUSE_OUT:
+        SetMenuCamera();
+        g_graphics->EditMatrix(0).SetIdentity();
+        SetButtonIcons(m_pauseIdle->m_library, m_pauseIdle);
+        if (m_state == MENU_PAUSE) {
+            // The original sets DAT_0070acb0 around this draw, which flips
+            // two of the file's symbols (0x24 and 0x39); see DrawElement.
+            m_pauseIdle->Render();
+            m_pauseOverlay->Render();
+            if (!m_pauseOverlay->IsPlaying()) {
+                // Another of the five overlays, at random.
+                m_pauseOverlay->m_entry = m_overlayClips[RandomInt(0, 4)];
+                m_pauseOverlay->Restart();
+            }
+        } else if (m_state == MENU_PAUSE_IN) {
+            m_pauseIn->Render();
+        } else {
+            m_pauseOut->Render();
+        }
+        break;
     default:
         // TODO: the other menu screens.
         break;
@@ -384,6 +431,19 @@ void GSMBMenu::Update()
     case MENU_TITLE_OUT:
         if (!m_titleOut->IsPlaying())
             StartGame();
+        break;
+    case MENU_PAUSE_IN:
+        if (!m_pauseIn->IsPlaying()) {
+            m_pauseIn->Restart();
+            m_state = MENU_PAUSE;
+        }
+        break;
+    case MENU_PAUSE_OUT:
+        if (!m_pauseOut->IsPlaying()) {
+            m_pauseOut->Restart();
+            m_state = MENU_NONE;
+            RenderLayer_Remove(this);
+        }
         break;
     default:
         break;
@@ -541,8 +601,7 @@ void GSMBMenu::MainMenuSelect()
         m_state = MENU_TITLE_OUT;   // "titleout", then the game (TODO)
         break;
     case MAINMENU_LEADERBOARDS:
-        // TODO: 0x004cbbb0 opens the leaderboards.
-        Log_Printf(g_engineLog, "TODO: leaderboards");
+        ShowLeaderboards();   // 0x004cbbb0
         break;
     case MAINMENU_STATS:
         // TODO: 0x004cc630 opens the stats.
@@ -553,8 +612,7 @@ void GSMBMenu::MainMenuSelect()
         Log_Printf(g_engineLog, "TODO: replays");
         break;
     case MAINMENU_HELP:
-        // TODO: 0x004cc650 opens how to play.
-        Log_Printf(g_engineLog, "TODO: help");
+        ShowTitleHelp();   // 0x004cc650
         break;
     case MAINMENU_UNLOCK:
         // 0x004539f0: the demo's unlock (clears the demo flag and
@@ -562,10 +620,7 @@ void GSMBMenu::MainMenuSelect()
         g_isDemo = 0;
         break;
     case MAINMENU_EXIT:
-        // The original asks first (0x004cbaa0: a message box with rows
-        // 0xb8 / 0xb9 and the yes / no rows 4 / 5) and quits on yes
-        // (0x004c8e70). The message box is TODO, so this quits at once.
-        g_game->RequestQuit();
+        ConfirmExit();   // 0x004cbaa0
         break;
     default:
         break;

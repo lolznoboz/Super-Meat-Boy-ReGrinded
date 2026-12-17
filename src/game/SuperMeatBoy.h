@@ -7,6 +7,8 @@
 #include "SMBChapter.h"
 #include "engine/GameInterface.h"
 
+struct KeyState;
+
 namespace SMB_1 {
 
 class MeatBoyCharactor;
@@ -23,6 +25,7 @@ enum GameState
     GAMESTATE_TITLE = 0xd,    // "press start"
     GAMESTATE_CHAPTERMAP = 9, // a chapter's level select
     GAMESTATE_WORLDMAP = 10,  // the chapter select
+    GAMESTATE_PAUSED = 0xf,   // the pause menu over a level
 };
 
 class GSuperMeatBoy : public GameInterface
@@ -87,6 +90,15 @@ public:
     // then shows the chapter map.
     void ReturnToChapterMap();
 
+    // 0x0046a010: the pause menu over the level: the game's keys are put
+    // aside, the clips hold and the music is quieter.
+    void OpenPauseMenu();
+    // 0x00466f20: back to the level.
+    void ClosePauseMenu();
+    // 0x0046a460 (as a key callback, called with no key): leaves the level
+    // for the title.
+    void QuitToTitle();
+
     // 0x00469e90 / 0x00466ed0
     void ShowIntroPlayer();
     void HideIntroPlayer();
@@ -113,6 +125,13 @@ public:
 void SetGameLayersVisible(bool visible);
 
 extern GSuperMeatBoy* g_game;   // DAT_0070a1a0
+extern int g_gameShown;         // DAT_0070a1c8 1 between ShowGame and HideGame
+
+// 0x0046a0d0: "p" and escape in a level: opens or closes the pause menu.
+void OnPauseKey(::KeyState* key, void*);
+// 0x00469ee0: back to the chapter map (backspace in a level; the level
+// end's keys).
+void OnLevelQuitKey(::KeyState* key, void*);
 
 // DAT_0070a24c: a full-screen colour over everything (drawn by the last
 // layer). Fading out, it holds the colour `hold` seconds, then clears in

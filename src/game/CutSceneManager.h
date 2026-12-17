@@ -38,6 +38,8 @@ public:
     int Update();
     // 0x00463c70: ends the cutscene now (onFinished(arg, 1, 1)).
     void Stop();
+    // 0x00463c40: no cutscene playing, and the game's layers shown.
+    void Release();
     // 0x00463d60: a cutscene is playing (or the engine is loading).
     bool IsActive() const { return m_cutScenePlaying == 1; }
 

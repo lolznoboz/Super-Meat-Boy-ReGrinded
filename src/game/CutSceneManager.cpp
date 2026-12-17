@@ -100,6 +100,13 @@ void GSMBCutSceneManager::Stop()
         m_desc.onFinished(m_desc.arg, 1, 1);
 }
 
+// 0x00463c40
+void GSMBCutSceneManager::Release()
+{
+    m_cutScenePlaying = 0;
+    SetGameLayersVisible(true);   // 0x00467ff0
+}
+
 // 0x00464070
 void GSMBCutSceneManager::Render()
 {

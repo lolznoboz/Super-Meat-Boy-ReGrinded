@@ -12,6 +12,8 @@
 #include "engine/Graphics.h"
 #include "engine/Input.h"
 #include "engine/Log.h"
+#include "engine/Matrix.h"
+#include "engine/PopupMessage.h"
 #include "engine/Keyboard.h"
 #include "engine/Window.h"
 
@@ -122,6 +124,114 @@ static void OnSaveNoticeFinished(void*, int, int)
     g_cutSceneManager->Play(desc);
 }
 
+// ---------------------------------------------------------------------------
+// The message box (popup.am)
+
+// 0x00460a20 / 0x00460a00: the box's "ok" (space, enter) and "cancel"
+// (escape) keys.
+static void OnPopupAcceptKey(KeyState* key, void*)
+{
+    if (key->state == KEYSTATE_PRESSED)
+        PopupMessage_Accept();   // 0x00454de0
+}
+static void OnPopupCancelKey(KeyState* key, void*)
+{
+    if (key->state == KEYSTATE_PRESSED)
+        PopupMessage_Cancel();   // 0x00454e00
+}
+
+// 0x00460a40: the box goes up: the game's clips hold, and its keys are
+// the only ones bound.
+static void OnPopupShown(const PopupMessageDesc& desc)
+{
+    Flash_SetPaused(1);   // 0x00502ae0
+    // TODO: the pads' A and B buttons (0x00504d00 / 0x00504c80).
+    if (g_keyboard) {
+        g_keyboard->SaveCallbacks(nullptr);   // 0x004f6aa0
+        g_keyboard->SetCallback(0x76, OnPopupAcceptKey, (void*)desc.onAccept);   // space
+        g_keyboard->SetCallback(0x6c, OnPopupAcceptKey, (void*)desc.onAccept);   // enter
+        g_keyboard->SetCallback(0x23, OnPopupCancelKey, (void*)desc.onCancel);   // escape
+    }
+    if (desc.onShown)
+        desc.onShown(nullptr);
+    g_popupIdle->Restart();
+    g_popupIn->Restart();
+    g_popupOut->Restart();
+}
+
+static void RenderPopup(void* arg, int state);
+static void StepPopup(void*) {}   // 0x004618b0 (an empty function)
+
+// 0x00460b30: the box is gone. The game's clips play on unless the game is
+// paused, and the keys it took come back when `restoreKeys` is 1.
+static void OnPopupHidden(int restoreKeys)
+{
+    if (g_game->m_state != GAMESTATE_PAUSED)
+        Flash_SetPaused(0);
+    if (restoreKeys == 1) {
+        if (g_keyboard)
+            g_keyboard->RestoreCallbacks(nullptr);   // 0x004f6bf0
+        // TODO: the pads (0x00504e10).
+    }
+    PopupMessage_SetHooks(RenderPopup, StepPopup);
+}
+
+// 0x00460bb0
+static void OnPopupDismissed()
+{
+    Flash_SetPaused(0);
+    PopupMessage_SetHooks(RenderPopup, StepPopup);
+}
+
+// 0x00461630: draws the box on the 853 x 480 camera: "popupin" until it
+// ends (then the box is open), "popupidle", or "popupout" until it ends
+// (then it is closed).
+static void RenderPopup(void*, int state)
+{
+    // The original first releases the race mode's text entry lock
+    // (DAT_0070acb4) for the draw.
+    g_graphics->SetRenderState(RS_ZWRITEENABLE, 0);
+    g_graphics->SetRenderState(RS_ZFUNC, 7);
+    g_graphics->SetRenderState(RS_ALPHABLENDENABLE, 1);
+    g_graphics->SetRenderState(RS_SRCBLEND, 4);
+    g_graphics->SetRenderState(RS_DESTBLEND, 5);
+    g_graphics->SetRenderState(RS_ALPHAFUNC, 7);
+    g_graphics->SetRenderState(RS_ALPHATESTENABLE, 0);
+    Matrix44 projection;
+    projection.SetOrtho(240.0f, -240.0f, -426.5f, 426.5f, -1.0f, 1.0f);   // 0x00452780
+    g_graphics->SetMatrix(3, &projection);
+    g_graphics->SetMatrixMode(0);
+    g_graphics->EditMatrix(2).SetIdentity();
+    g_graphics->EditMatrix(0).SetIdentity();
+
+    if (FlashTextField* field = g_popupLibrary->FindTextField("title"))
+        field->SetText(L"%ls", PopupMessage_Title());
+    if (FlashTextField* field = g_popupLibrary->FindTextField("info"))
+        field->SetText(L"%ls", PopupMessage_Text());
+    if (FlashTextField* field = g_popupLibrary->FindTextField("ok"))
+        field->SetText(L"%ls", PopupMessage_OkText());
+    if (FlashTextField* field = g_popupLibrary->FindTextField("cancel"))
+        field->SetText(L"%ls", PopupMessage_CancelText());
+    uint32_t flags = PopupMessage_Flags();
+    g_popupButtonB->m_entry = (flags & POPUP_BUTTON_B) ? g_buttonBClip : -1;
+    g_popupButtonA->m_entry = (flags & POPUP_BUTTON_A) ? g_buttonAClip : -1;
+
+    // TODO: 0x004fb230 / 0x004fb240 and the sound position (0x00502d70)
+    // around the draw.
+    SetButtonIcons(g_popupLibrary, g_popupPage);   // 0x004ccd40
+    if (state == POPUP_OPEN) {
+        g_popupIdle->Render();
+    } else if (state == POPUP_OPENING) {
+        g_popupIn->Render();
+        if (!g_popupIn->IsPlaying())
+            PopupMessage_SetState(POPUP_OPEN);
+    } else if (state == POPUP_CLOSING) {
+        g_popupOut->Render();
+        if (!g_popupOut->IsPlaying())
+            PopupMessage_SetState(POPUP_CLOSED);
+    }
+}
+
 // 0x0045f8c0
 GMeatHUD::GMeatHUD()
 {
@@ -172,7 +282,10 @@ GMeatHUD::GMeatHUD()
     g_buttonBClip = g_popupLibrary->FindClipIndex("buttonb");
     g_popupButtonB = pageClip->FindElement(g_buttonBClip);
     delete page;
-    // TODO: 0x00454d20 registers the popup callbacks 0x00461630 / 0x004618b0.
+    PopupMessage_SetHooks(RenderPopup, StepPopup);   // 0x00454d20
+    // The original's message box module calls these HUD functions
+    // directly.
+    PopupMessage_SetHudHooks(OnPopupShown, OnPopupHidden, OnPopupDismissed);
 
     g_timerLibrary = LoadLibrary("/HUD/timerhud.am");
     g_timerHud = g_timerLibrary->FindMovieClip("timerhud1");

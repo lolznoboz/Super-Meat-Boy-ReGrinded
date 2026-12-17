@@ -94,6 +94,19 @@ static void AspectScale(float out[2], uint8_t flip, const float scale[2])
     }
 }
 
+int g_flashPaused = 0;   // DAT_0070c038
+
+// The pause check at the start of 0x00503240 and 0x00503d10: a playing
+// instance is held while the game is paused, unless its library ignores
+// the pause, and plays on once it is not.
+static void HoldForPause(FlashLibraryInstance& inst)
+{
+    if (inst.m_library->m_ignorePause == 0 && g_flashPaused == 1 && inst.m_playState != 0)
+        inst.m_playState = 2;
+    if (inst.m_playState == 2 && g_flashPaused == 0)
+        inst.m_playState = 1;
+}
+
 // 0x00503240
 void FlashLibraryInstance::Render()
 {
@@ -103,8 +116,8 @@ void FlashLibraryInstance::Render()
     if (m_library->LoaderGroup() != -1)
         Loader_WaitGroup(m_library->LoaderGroup(), 1);
     // The original points DAT_0070c040 at m_position here, for the sounds
-    // the timeline triggers, and moves m_playState between 1 and 2 while
-    // the game is paused (DAT_0070c038). Sounds and pausing come later.
+    // the timeline triggers. Sounds come later.
+    HoldForPause(*this);
     g_graphics->SetRenderState(RS_CULLMODE, 0);
 
     double step = 0.0;
@@ -153,6 +166,7 @@ void FlashLibraryInstance::DrawElement(float time, float tween, const float* col
     // resolution code.
     if (m_entry == -1 || m_visible == 0)
         return;
+    HoldForPause(*this);
     if (m_playState == 1)
         time = time - m_startTime;
     else

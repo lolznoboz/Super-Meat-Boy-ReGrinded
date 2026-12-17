@@ -247,6 +247,13 @@ public:
     int           m_playState = 1;      // +0x94 1 playing, 2 held by the pause, 0 stopped
 };
 
+// DAT_0070c038: 1 while the game is paused. A playing instance of a
+// library without m_ignorePause holds its time (m_playState 2) until it is
+// cleared.
+extern int g_flashPaused;
+// 0x00502ae0
+inline void Flash_SetPaused(int paused) { g_flashPaused = paused; }
+
 class FlashLibrary
 {
 public:

@@ -51,6 +51,7 @@ add_executable(SuperMeatBoy WIN32
     src/game/ReplayRecorder.cpp
     src/game/SMBMenu.cpp
     src/game/SMBMenuLevelSelect.cpp
+    src/game/SMBMenuPause.cpp
     src/game/SMBChapter.cpp
     src/game/SMBChapterData.cpp
     src/game/SMBEditor.cpp
@@ -73,6 +74,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Keyboard.cpp
     src/engine/LevelBase.cpp
     src/engine/Input.cpp
+    src/engine/PopupMessage.cpp
     src/engine/UILabel.cpp
     src/engine/Loader.cpp
     src/engine/PropertiesFile.cpp

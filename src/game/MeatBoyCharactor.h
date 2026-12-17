@@ -221,6 +221,8 @@ public:
 
     int  Type() const       { return m_type; }
     bool IsClone() const    { return m_isClone != 0; }
+    // The replay ghost of attempt `i` (+0x7c0).
+    MeatBoyCharactor* Clone(int i) const { return m_clones[i]; }
     // 0x004e0f50: the "splat" clip the blood on the tiles uses.
     FlashLibraryInstance* SplatClip() const { return m_clips->effects[7]; }
     int  Anim() const       { return m_anim; }

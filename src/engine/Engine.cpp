@@ -14,6 +14,7 @@
 #include "GameInterface.h"
 #include "GameLocalizedText.h"
 #include "Log.h"
+#include "PopupMessage.h"
 #include "Registry.h"
 #include "Window.h"
 
@@ -492,8 +493,8 @@ DWORD WINAPI Engine::LoadingThreadMain(void* param)
     return 0;
 }
 
-// 0x004f96e0. Only the timing and input are rebuilt; the sound, UI and
-// other updates that follow it in the original are TODO.
+// 0x004f96e0. The timing, input, the message box and the game's update are
+// rebuilt; the pads, sound and UI updates are TODO.
 void Engine::Update()
 {
     // SteamAPI_RunCallbacks, 0x00510e70 (loader), 0x004539b0 (input) ...
@@ -502,11 +503,13 @@ void Engine::Update()
         return;
     Input_Update();   // 0x00507000
     SMB_1::ClipEvents_Run();   // 0x005040f0
-    // TODO: pad reconnects (0x005069f0), 0x004fca80, sound
-    // (0x0051b510), 0x00454d70, then the game's update (vtable slot 1)
-    // and the UI (0x00505420).
-    if (m_game)
+    // TODO: the pads while a message box is up (0x005069f0), 0x004fca80
+    // and the sound (0x0051b510).
+    SMB_1::PopupMessage_Update();   // 0x00454d70
+    if (m_game && SMB_1::PopupMessage_UpdatesGame())
         m_game->Update();
+    // TODO: the UI (0x00505420).
+    SMB_1::PopupMessage_ShowPending();   // 0x00454e20
 }
 
 // 0x004f90c0
@@ -519,9 +522,12 @@ void Engine::Render()
     static const Color black = { 0.0f, 0.0f, 0.0f, 1.0f };
     g_graphics->Clear(black, 7);
     if (m_ticked) {
-        SMB_1::RenderLayer_RenderAll();
-        // TODO: the Steam overlay hook (0x00454da0) and the letterbox
-        // bars (0x00512d10).
+        if (SMB_1::PopupMessage_DrawsLayers())
+            SMB_1::RenderLayer_RenderAll();
+        // The original skips the box while DAT_0070acb4 is set (the race
+        // mode's text entry).
+        SMB_1::PopupMessage_Render();   // 0x00454da0
+        // TODO: the letterbox bars (0x00512d10).
     }
     g_graphics->EndFrame();
 }
