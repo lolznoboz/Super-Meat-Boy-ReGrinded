@@ -367,12 +367,13 @@ void SMBPalette::DrawObject(TileLevelSetPiece* obj, int)
         DrawBackground(obj);
     else if (id & 0x100)
         DrawParallax(obj);
-    else if (BandageCollected(id & 0xff))
-        return;   // collected on an earlier play: not drawn
-    else if (id & 0x1000)
+    else if (id & 0x1000) {
+        if (BandageCollected(id & 0xff))
+            return;   // collected on an earlier play: not drawn
         DrawClip(obj);
-    else
+    } else {
         DrawSetPiece(obj);
+    }
 }
 
 // Part of 0x00490b70 and 0x0048e550: the level's bandage once the save has
