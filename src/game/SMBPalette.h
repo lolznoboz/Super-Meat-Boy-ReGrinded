@@ -111,6 +111,8 @@ public:
     // 0x0048cd40: whether `tile` stops light (any tile but the special
     // ones that have broken or are out).
     bool BlocksLight(const LevelTile* tile);
+    // Whether `clip` is the level's bandage and the save already has it.
+    bool BandageCollected(int clip) const;
 
     // A special tile (0x28 bytes; the list at +0x2be4, count +0x2bfc,
     // data +0x2c0c): one of the tile sheet's last cells, which breaks.

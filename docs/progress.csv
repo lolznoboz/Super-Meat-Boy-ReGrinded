@@ -106,3 +106,4 @@ FUN_0046f0e0,Lighting2D::Reset,src/game/Lighting2D.cpp,done
 FUN_0046f1a0,Lighting2D::Count,src/game/Lighting2D.cpp,done
 FUN_00468610,LightLayer::Render,src/game/SuperMeatBoy.cpp,done
 FUN_0048cd40,SMBPalette::BlocksLight,src/game/SMBPalette.cpp,partial
+FUN_00490b70,SMBPalette::BandageCollected (draw and touch skip),src/game/SMBPalette.cpp,partial

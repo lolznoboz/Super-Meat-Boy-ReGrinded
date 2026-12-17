@@ -178,7 +178,9 @@ bool SMBPalette::CheckHazards(SceneObject2D* mover, const Bounds2D& box)
         TileLevelSetPiece* obj = m_obstacles[i];
         int clip = obj->m_id & 0xff;
         // TODO: the entity clips skipped here (+0x2ffc, DAT_0070a3b4
-        // +0x34 .. +0x44) and the bandage already collected.
+        // +0x34 .. +0x44).
+        if (BandageCollected(clip))
+            continue;
         float flip[2] = { 1.0f, 1.0f };
         unsigned bits = (obj->m_id >> 10) & 3;
         if (bits == 1)

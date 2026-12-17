@@ -1,6 +1,7 @@
 // SuperMeatBoy\Src\SMBPalette.cpp (the parts that draw a level)
 #include "SMBPalette.h"
 #include "Lighting2D.h"
+#include "SMBChapterData.h"
 #include "MeatHUD.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
@@ -366,10 +367,23 @@ void SMBPalette::DrawObject(TileLevelSetPiece* obj, int)
         DrawBackground(obj);
     else if (id & 0x100)
         DrawParallax(obj);
+    else if (BandageCollected(id & 0xff))
+        return;   // collected on an earlier play: not drawn
     else if (id & 0x1000)
         DrawClip(obj);
     else
         DrawSetPiece(obj);
+}
+
+// Part of 0x00490b70 and 0x0048e550: the level's bandage once the save has
+// it is neither drawn nor touched (outside dev mode; TODO: and outside the
+// online chapter, 0x004c25b0).
+bool SMBPalette::BandageCollected(int clip) const
+{
+    if (clip != m_bandaidClip || g_game->m_devMode != 0)
+        return false;
+    const LevelRecord* record = g_chapterData->Record(-1, 0xb);   // 0x00479040
+    return record && (record->flags & LEVEL_BANDAGE) != 0;
 }
 
 // 0x00490b70, id & 0x200: a background, on its own fullscreen camera.
