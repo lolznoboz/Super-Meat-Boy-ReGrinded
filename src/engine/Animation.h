@@ -222,6 +222,8 @@ public:
     void Restart();
     // 0x00501da0: jumps to frame `frame` (at the library's frame rate).
     void SetFrame(int frame);
+    // 0x00501d30: plays on from frame `frame`.
+    void PlayFrom(int frame);
 
     int           m_entry = -1;         // +0x10 entry (clip or symbol) index
     int           m_visible = 1;        // +0x14

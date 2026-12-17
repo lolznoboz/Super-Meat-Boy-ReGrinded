@@ -265,6 +265,48 @@ XAudioCue::~XAudioCue()
     }
 }
 
+// 0x004faeb0: one cue less holds `sound`; with none left its voices
+// stop and it is freed (0x005306a0).
+static void ReleaseSound(XAudioCue* sound)
+{
+    SoundTable& t = Sounds();
+    EnterCriticalSection(&t.lock);
+    for (size_t i = 0; i < t.sounds.size(); ++i) {
+        LoadedSound& s = t.sounds[i];
+        if (s.sound != sound)
+            continue;
+        if (--s.refCount < 1) {
+            EnterCriticalSection(&VoiceLock());
+            for (VoiceSlot& slot : g_voices) {
+                if (slot.sound != sound || !slot.voice)
+                    continue;
+                slot.voice->Stop(0, 0);
+                slot.voice->DestroyVoice();
+                slot.voice = nullptr;
+                if (slot.instance) {
+                    slot.instance->playing = 0;
+                    slot.instance->voice = nullptr;
+                }
+                slot.instance = nullptr;
+            }
+            LeaveCriticalSection(&VoiceLock());
+            delete sound;
+            t.sounds.erase(t.sounds.begin() + i);
+        }
+        break;
+    }
+    LeaveCriticalSection(&t.lock);
+}
+
+// 0x004fa200
+AudioCue::~AudioCue()
+{
+    // TODO: m_loaderGroup != -1 waits for the loader (0x00510ff0).
+    if (m_sound)
+        ReleaseSound(m_sound);
+    m_sound = nullptr;
+}
+
 // 0x004fac80
 static SoundInstance* NewInstance()
 {

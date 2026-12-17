@@ -8,6 +8,7 @@
 #pragma once
 
 #include "engine/Audio.h"
+#include "engine/PropertiesFile.h"
 
 #include <stdint.h>
 #include <string>
@@ -138,6 +139,13 @@ public:
     std::string m_bossOutro;              // +0x2dc
     int m_overrideChar = -1;              // +0x308 "overridechar" - 1
 
+    // 0x004768a0: after the soundtrack changed, the chapter's music cues
+    // are made again.
+    void ReloadMusic();
+    // The music cues of a chapter block (part of 0x004710c0).
+    void CreateMusicCues(int chapter, const PropertiesValue* music, const PropertiesValue* altMusic,
+                         const PropertiesValue* warpMusic, const PropertiesValue* menuNormal,
+                         const PropertiesValue* menuRetro, const PropertiesValue* bossMusic);
     // 0x004703e0: whether the character may be switched in the level
     // being played; *forced is the character the level wants.
     bool CanSwitchCharacter(int* forced) const;

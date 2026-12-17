@@ -5,6 +5,8 @@
 #pragma once
 
 #include "SMBPopupMenu.h"
+#include "SMBSettingsMenu.h"
+#include "SMBReplayManager.h"
 #include "engine/Audio.h"
 #include "engine/RenderLayer.h"
 #include <stdint.h>
@@ -355,6 +357,15 @@ public:
     void ShowLeaderboards();
     // 0x004cc630: the statistics popup.
     void ShowStatistics();
+    // 0x004cc1e0: the replays popup (`mode` as SMBReplayManager::SetMode).
+    void ShowReplays(int mode);
+    // 0x004c53c0: a replay was loaded: the menu goes and its level plays.
+    void StartReplay();
+    // 0x004cc240: the settings popup.
+    void ShowSettings();
+    // 0x004c67c0: after the soundtrack changed, the title and world map
+    // loops are made again (and the title's plays).
+    void ReloadTitleMusic();
     // The popup over the menu (+0x1000): set by the help & options items
     // and the main menu, and let go of once it has closed.
     void OpenPopup(SMBPopupMenu* popup);
@@ -481,11 +492,13 @@ public:
     int                   m_mainMenuButtonBClip = -1;       // +0x804 its clip
     SMBCreditMenu         m_credits;                        // +0xb0c
     SMBHowToPlayMenu      m_howToPlay;                      // +0xb58
+    SMBSettingsMenu       m_settings;                       // +0xba4
+    SMBReplayManager      m_replays;                        // +0xca4
     SMBStatisticsMenu     m_statistics;                     // +0xd48
     SMBControlsMenu       m_controls;                       // +0xef4
     SMBCharSwitch         m_charSwitch;                     // +0xf48
     SMBPopupMenu*         m_popup = nullptr;                // +0x1000 the popup shown
-    uint16_t              m_unk1038 = 0;                    // +0x1038
+    uint16_t              m_unk1038 = 0;                    // +0x1038 1: a replay from the replays popup plays
     class AudioCue*       m_worldMusic = nullptr;           // +0x874 audio/smbworldloop.wav
     SoundInstance         m_worldMusicInstance;             // +0x878
 };

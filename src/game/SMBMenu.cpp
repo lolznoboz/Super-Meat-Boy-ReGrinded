@@ -221,11 +221,13 @@ GSMBMenu::GSMBMenu()
     title.path = "audio/smbtitleloop.wav";
     g_titleMusic = AudioCue::Create(title);
     // 0x004bed6b: the popups take their clips (vtable +0x08). TODO: the
-    // leaderboard, settings, replays, online chapter, upsell and "move on"
+    // leaderboard, replays, online chapter, upsell and "move on"
     // popups.
     m_credits.Init();
     m_howToPlay.Init();
     m_statistics.Init();
+    m_settings.Init();
+    m_replays.Init();
     m_controls.Init();
     m_charSwitch.Init();
     g_menu = this;
@@ -610,8 +612,8 @@ void GSMBMenu::MainMenuSelect()
         ShowStatistics();   // 0x004cc630
         break;
     case MAINMENU_REPLAYS:
-        // TODO: 0x004cc1e0(0) opens the replays (0x004cc8f0 in the demo).
-        Log_Printf(g_engineLog, "TODO: replays");
+        // TODO: the demo shows a notice instead (0x004cc8f0).
+        ShowReplays(0);   // 0x004cc1e0
         break;
     case MAINMENU_HELP:
         ShowTitleHelp();   // 0x004cc650

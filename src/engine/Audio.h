@@ -48,6 +48,9 @@ public:
     // 0x004fab20: logs "Creating Audio Cue from %s" ... "Finished Creating
     // Cue %s". Loads the sound unless a cue with this path exists.
     static AudioCue* Create(const AudioCueDesc& desc);
+    // 0x004fa200: lets go of the shared sound (0x004faeb0), which goes
+    // once no cue holds it.
+    ~AudioCue();
 
     // 0x004fbd00: plays the cue at `volume` (0..100). `mode` 2 does not
     // play music cues. Music cues are remembered so that SetMusicVolume

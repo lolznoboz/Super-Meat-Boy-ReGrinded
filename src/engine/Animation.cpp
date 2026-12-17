@@ -948,6 +948,17 @@ void FlashLibraryInstance::SetFrame(int frame)
     m_lastStep = (g_engine ? g_engine->TimeStep() : 0.0) * m_speed;
 }
 
+// 0x00501d30
+void FlashLibraryInstance::PlayFrom(int frame)
+{
+    float fps = m_library->Fps();
+    m_playState = 1;
+    if (frame < 0)
+        frame = 0;
+    m_time = (1.0f / fps) * (float)frame;
+    m_lastStep = (g_engine ? g_engine->TimeStep() : 0.0) * m_speed;
+}
+
 // 0x00500260
 bool FlashLibrary::LoadSound(const char* name)
 {

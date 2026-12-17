@@ -10,6 +10,7 @@
 #include "engine/Log.h"
 #include "engine/PropertiesFile.h"
 
+#include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -142,13 +143,7 @@ void SMBChapter::Load(int chapter)
         m_introPath = PlatformPath((std::string("/Intro/") + (intro ? intro->value : "")).c_str());
         m_bossIntro = PlatformPath((std::string("/Intro/") + (bossIntro ? bossIntro->value : "")).c_str());
         m_bossOutro = PlatformPath((std::string("/Intro/") + (bossOutro ? bossOutro->value : "")).c_str());
-        m_music[chapter] = CreateMusic(music);
-        m_warpMusic = CreateMusic(warpMusic);
-        m_menuNormalMusic = CreateMusic(menuNormal);
-        if (chapter != 9)
-            m_menuRetroMusic = CreateMusic(menuRetro);
-        m_bossMusic = CreateMusic(bossMusic);
-        m_altMusic[chapter] = CreateMusic(altMusic);
+        CreateMusicCues(chapter, music, altMusic, warpMusic, menuNormal, menuRetro, bossMusic);
         if (warpTrans)
             m_warpTrans = PlatformPath((std::string("/LevelPalettes/") + warpTrans->value).c_str());
     }
@@ -431,6 +426,63 @@ void SMBChapter::StopMusic()
         return;
     m_menuNormal.Stop();
     m_menuRetro.Stop();
+}
+
+// The cues from the chapter block's "music", "altmusic", "warpmusic",
+// "menunormalmusic", "menuretromusic" (not in Super Meat World) and
+// "bossmusic" (part of 0x004710c0 and 0x004768a0).
+void SMBChapter::CreateMusicCues(int chapter, const PropertiesValue* music, const PropertiesValue* altMusic,
+                                 const PropertiesValue* warpMusic, const PropertiesValue* menuNormal,
+                                 const PropertiesValue* menuRetro, const PropertiesValue* bossMusic)
+{
+    m_music[chapter] = CreateMusic(music);   // 0x00474ba0
+    m_warpMusic = CreateMusic(warpMusic);
+    m_menuNormalMusic = CreateMusic(menuNormal);
+    if (chapter != 9)
+        m_menuRetroMusic = CreateMusic(menuRetro);
+    m_bossMusic = CreateMusic(bossMusic);
+    m_altMusic[chapter] = CreateMusic(altMusic);
+}
+
+// 0x004768a0: the soundtrack changed: the music stops and the chapter's
+// cues are made again.
+void SMBChapter::ReloadMusic()
+{
+    // TODO: the level, warp and boss music instances (+0x7c, +0x9c,
+    // +0xbc) once the level music (0x00475d30) is rebuilt.
+    m_menuRetro.Stop();    // 0x004fca30
+    m_menuNormal.Stop();
+    Sleep(10);
+    for (int i = 0; i < 10; ++i) {
+        delete m_music[i];   // 0x004fa200
+        m_music[i] = nullptr;
+        delete m_altMusic[i];
+        m_altMusic[i] = nullptr;
+    }
+    delete m_warpMusic;
+    m_warpMusic = nullptr;
+    delete m_menuNormalMusic;
+    m_menuNormalMusic = nullptr;
+    delete m_menuRetroMusic;
+    m_menuRetroMusic = nullptr;
+    delete m_bossMusic;
+    m_bossMusic = nullptr;
+    const char* path = m_chapter >= 1 && m_chapter <= 9 ? kChapterFiles[m_chapter] : nullptr;   // DAT_006f6980
+    if (path) {
+        PropertiesFile file;   // 0x00511620
+        file.Load(path, 0);
+        const PropertiesBlock* header = nullptr;
+        file.FindBlock(&header, "chapter");
+        if (header) {
+            CreateMusicCues(m_chapter, PropertiesFile::FindValue(header, "music"),
+                            PropertiesFile::FindValue(header, "altmusic"),
+                            PropertiesFile::FindValue(header, "warpmusic"),
+                            PropertiesFile::FindValue(header, "menunormalmusic"),
+                            PropertiesFile::FindValue(header, "menuretromusic"),
+                            PropertiesFile::FindValue(header, "bossmusic"));
+        }
+    }
+    // TODO: 0x00475d30 plays the level's music again.
 }
 
 // 0x004703e0: only on the light and dark worlds of a chapter, and not

@@ -119,6 +119,9 @@ public:
     // 0x00479960: the chapter's glitch level is open (flag 0x20).
     bool IsGlitchOpen() const { return (m_chapters[m_currentChapter].flags >> 5 & 1) != 0; }
 
+    // 0x00478760: deletes savegame.dat (if there is one) and starts a new
+    // game.
+    void DeleteSave();
     // 0x0047b250: writes savegame.dat (not in the demo), from a copy of
     // the progress taken now; `async` 1 writes it on a thread of its own.
     void Save(int async);

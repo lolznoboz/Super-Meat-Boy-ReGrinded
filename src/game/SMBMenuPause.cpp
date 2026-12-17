@@ -10,6 +10,7 @@
 #include "engine/PopupMessage.h"
 #include "engine/RenderLayer.h"
 
+#include <windows.h>
 #include <string.h>
 
 namespace SMB_1 {
@@ -443,9 +444,8 @@ void GSMBMenu::HelpSelect()
         OpenPopup(&m_credits);
         break;
     case HELP_SETTINGS:
-        // TODO: the settings popup (0x004cc240: +0xba4); not in the race
-        // mode.
-        Log_Printf(g_engineLog, "TODO: settings");
+        if (g_menuStartsLevel == 0)   // not in the race mode
+            ShowSettings();           // 0x004cc240
         break;
     case HELP_BACK:
         HelpBack();   // 0x004c0930
@@ -467,6 +467,54 @@ void GSMBMenu::OpenPopup(SMBPopupMenu* popup)
 void GSMBMenu::ShowStatistics()
 {
     OpenPopup(&m_statistics);
+}
+
+// 0x004cc1e0
+void GSMBMenu::ShowReplays(int mode)
+{
+    g_chapter->SetSide(0);   // 0x00476f50
+    m_replays.SetMode(mode);
+    OpenPopup(&m_replays);
+    if (g_game->m_state == GAMESTATE_GAME) {
+        RenderLayer_Add(this);   // 0x004f3f50
+        m_state = MENU_NONE;
+    }
+}
+
+// 0x004c53c0
+void GSMBMenu::StartReplay()
+{
+    m_unk1038 = 1;
+    UnbindMenuKeys();   // 0x004c69b0
+    CoverForLevel();    // 0x004ccfc0
+}
+
+// 0x004cc240
+void GSMBMenu::ShowSettings()
+{
+    OpenPopup(&m_settings);
+}
+
+// 0x004c67c0
+void GSMBMenu::ReloadTitleMusic()
+{
+    g_titleMusicInstance.Stop();   // 0x004fca30
+    m_worldMusicInstance.Stop();
+    Sleep(10);
+    delete g_titleMusic;           // 0x004fa200
+    g_titleMusic = nullptr;
+    delete m_worldMusic;
+    m_worldMusic = nullptr;
+    AudioCueDesc title;
+    title.flags = AUDIOCUE_MUSIC | AUDIOCUE_LOOP;
+    title.path = "audio/smbtitleloop.wav";
+    g_titleMusic = AudioCue::Create(title);   // 0x004fab20
+    if (!g_titleMusicInstance.IsPlaying())    // 0x004fb900
+        g_titleMusic->Play(1, g_musicVolume, 0, &g_titleMusicInstance);   // 0x004fbd00
+    AudioCueDesc world;
+    world.flags = AUDIOCUE_MUSIC | AUDIOCUE_LOOP;
+    world.path = "audio/smbworldloop.wav";
+    m_worldMusic = AudioCue::Create(world);
 }
 
 // 0x004c0930

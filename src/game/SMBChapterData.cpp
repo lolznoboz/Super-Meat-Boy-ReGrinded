@@ -109,6 +109,15 @@ int SMBChapterData::TotalPercent(int bonus) const
     return bonus == 1 ? percent + extra : percent;
 }
 
+// 0x00478760
+void SMBChapterData::DeleteSave()
+{
+    if (!File::Exists("UserData/savegame.dat", 0))   // 0x004544e0
+        return;
+    DeleteFileA("UserData/savegame.dat");
+    ReadSave();   // 0x0047a080
+}
+
 // 0x004793a0
 int SMBChapterData::LightPercent() const
 {
