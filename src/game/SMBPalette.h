@@ -108,6 +108,9 @@ public:
     // Girl and the special tiles back), after a death and for the replay.
     // TODO: the obstacles' types, the bandages and the entities.
     void ResetLevel();
+    // 0x0048cd40: whether `tile` stops light (any tile but the special
+    // ones that have broken or are out).
+    bool BlocksLight(const LevelTile* tile);
 
     // A special tile (0x28 bytes; the list at +0x2be4, count +0x2bfc,
     // data +0x2c0c): one of the tile sheet's last cells, which breaks.
@@ -273,6 +276,7 @@ private:
     int            m_missileTile = -1;           // +0x2ee4 numtiles - 4: breaks when a missile hits it
     int            m_missileBlockClip = -1;      // +0x2ee8 "missileblock"
     std::vector<SpecialTile> m_specialTiles;     // +0x2be4
+    int            m_tilesChanged = 0;           // +0x58 a special tile went or came back
 
     // The shooters (0x0047dc00 finds their clips).
     int            m_shooter1Clip = -1;          // +0x2f04 "shooter1"

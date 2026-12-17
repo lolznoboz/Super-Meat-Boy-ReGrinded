@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\SMBPalette.cpp (the parts that draw a level)
 #include "SMBPalette.h"
+#include "Lighting2D.h"
 #include "MeatHUD.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
@@ -990,12 +991,30 @@ SMBPalette::SpecialTile* SMBPalette::FindSpecialTile(const LevelTile* tile)
     return nullptr;
 }
 
+// 0x0048cd40. The original tells the special tiles by a group number
+// PrepareTile writes into the tile (+0x2eb0); this version by their tile
+// number, or by being in the list once taken out. (The replay's ghost
+// copies, +0xda8, are TODO.)
+bool SMBPalette::BlocksLight(const LevelTile* tile)
+{
+    int id = *tile & 0xff;
+    if (id == 0)
+        return false;
+    if (!IsSpecialTile(id))
+        return true;
+    SpecialTile* special = FindSpecialTile(tile);
+    if (!special)
+        return false;
+    return special->state == SPECIALTILE_WHOLE || special->state == SPECIALTILE_TOUCHED;
+}
+
 // 0x0048ded0
 void SMBPalette::RemoveTile(SpecialTile& special)
 {
     uint16_t* w = (uint16_t*)special.tile;
     w[1] &= 0x3f;
     w[0] &= 0xff00;
+    m_tilesChanged = 1;
     TileLevel* level = g_game->m_level;
     if (!level)
         return;
@@ -1010,7 +1029,8 @@ void SMBPalette::RemoveTile(SpecialTile& special)
 // 0x00495760: the special tiles' part. A touched crumbling block breaks
 // after half a second, a missile's block at once. TODO: the locks (the
 // key's timers at +0x2374, with a camera shake) and the on/off blocks
-// (+0x23a8); the cached tile buffers (+0x58, 0x0046f080).
+// (+0x23a8). Once a tile has gone or come back (+0x58) the lights'
+// shadows are rebuilt (0x0046f080).
 void SMBPalette::Update()
 {
     float step = g_engine ? (float)g_engine->TimeStep() : 0.0f;   // 0x004f9950
@@ -1024,7 +1044,11 @@ void SMBPalette::Update()
             continue;
         special.state = SPECIALTILE_BREAKING;
         RemoveTile(special);
-    
+    }
+    if (m_tilesChanged == 1) {
+        if (g_game->m_lighting)
+            g_game->m_lighting->MarkDirty();
+        m_tilesChanged = 0;
     }
     UpdateShooters(step);
 }
@@ -1274,6 +1298,7 @@ void SMBPalette::DrawLayerExtras(int layerIndex)
             uint16_t* w = (uint16_t*)special.tile;
             w[0] = (uint16_t)((w[0] & 0xff00) | (m_onOffTile & 0xff));
             w[1] = (uint16_t)((special.faces << 6) | (w[1] & 0x3f));
+            m_tilesChanged = 1;
         }
     }
     EndTiles();
@@ -1436,6 +1461,8 @@ void SMBPalette::ResetLevel()
         PrepareLevel(level, 0);   // 0x0048e000(0)
     for (SpecialTile& special : m_specialTiles)
         special.faces = ((const uint16_t*)special.tile)[1] >> 6;
+    if (g_game->m_lighting)
+        g_game->m_lighting->MarkDirty();   // 0x0046f080
 }
 
 // 0x0048b760

@@ -11,6 +11,7 @@ struct KeyState;
 
 namespace SMB_1 {
 
+class Lighting2D;
 class MeatBoyCharactor;
 class RenderLayer;
 class TileLevel;
@@ -66,6 +67,8 @@ public:
     // 0x00469070: drops the current level and makes `level` current,
     // putting its layers around the game layer.
     void SetLevel(TileLevel* level);
+    // The light layer goes just after tile layer 1 (part of 0x00469070).
+    void InsertLightLayer();
     // 0x00467db0: replaces the player with the character m_character and,
     // unless `keepPosition` (1), puts it at the level start.
     void LoadPlayer(int keepPosition);
@@ -113,6 +116,7 @@ public:
     SMBChapter m_chapter;           // +0x50 (its constructor creates the save data)
     int m_playMode = 0;             // +0x240 0 / 1 alone; 2 and up the online and race modes (10 the online chapter); TODO: never set
     int m_startingLevel = 0;        // +0x34c 1 while the menu starts a level (0x004c53e0)
+    Lighting2D* m_lighting = nullptr;   // +0x360 the level's lights (0x0046c110)
     int m_character = 0;            // +0x364
     int m_characterChanged = 0;     // +0x368 1: the character must be loaded again
     int m_levelStarting = 0;        // +0x36c

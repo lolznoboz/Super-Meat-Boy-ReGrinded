@@ -12,6 +12,7 @@
 
 #include <windows.h>
 #include <stdint.h>
+#include <string.h>
 
 class FilePackage;
 
@@ -55,6 +56,24 @@ public:
     // 0x00454460: writes to a handle file.
     void     Write(const void* src, uint32_t size);
     template <class T> bool ReadValue(T& v) { return Read(&v, sizeof(T)) == sizeof(T); }
+    // Little-endian values put together byte by byte, so the reading does
+    // not depend on the machine's byte order.
+    bool ReadU32LE(uint32_t& v)
+    {
+        uint8_t b[4];
+        if (Read(b, 4) != 4)
+            return false;
+        v = (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+        return true;
+    }
+    bool ReadF32LE(float& v)
+    {
+        uint32_t bits;
+        if (!ReadU32LE(bits))
+            return false;
+        memcpy(&v, &bits, 4);
+        return true;
+    }
 
     uint32_t Size() const     { return m_size; }
     uint32_t Position() const { return m_pos; }

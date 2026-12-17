@@ -88,3 +88,21 @@ FUN_00628980,D3DGraphics::ResetDevice (present size),src/engine/D3DGraphics.cpp,
 FUN_00628160,D3DGraphics::ResetDevice (reset and window),src/engine/D3DGraphics.cpp,done
 FUN_004d3950,OnApplyVideoKey,src/game/SMBSettingsMenu.cpp,done
 FUN_00468540,GSuperMeatBoy::RenderGameObject,src/game/SuperMeatBoy.cpp,done
+FUN_0046c110,Lighting2D::Lighting2D,src/game/Lighting2D.cpp,done
+FUN_0046c280,Lighting2D::~Lighting2D,src/game/Lighting2D.cpp,done
+FUN_0046c380,Lighting2D::AddLight,src/game/Lighting2D.cpp,done
+FUN_0046c4c0,Lighting2D::CreateResources,src/game/Lighting2D.cpp,done
+FUN_0046cae0,Lighting2D::RemoveLight,src/game/Lighting2D.cpp,done
+FUN_0046cb00,Lighting2D::ClearLights,src/game/Lighting2D.cpp,done
+FUN_0046cbd0,Lighting2D::ReleaseResources,src/game/Lighting2D.cpp,done
+FUN_0046cc40,EdgeShadow,src/game/Lighting2D.cpp,done
+FUN_0046cd90,Lighting2D::SetLevel,src/game/Lighting2D.cpp,done
+FUN_0046cdf0,Lighting2D::Render,src/game/Lighting2D.cpp,done
+FUN_0046d210,Lighting2D::BuildShadows,src/game/Lighting2D.cpp,done
+FUN_0046efa0,Lighting2D::UpdateMovingShadows,src/game/Lighting2D.cpp,done
+FUN_0046f040,Lighting2D::Light,src/game/Lighting2D.cpp,done
+FUN_0046f080,Lighting2D::MarkDirty,src/game/Lighting2D.cpp,done
+FUN_0046f0e0,Lighting2D::Reset,src/game/Lighting2D.cpp,done
+FUN_0046f1a0,Lighting2D::Count,src/game/Lighting2D.cpp,done
+FUN_00468610,LightLayer::Render,src/game/SuperMeatBoy.cpp,done
+FUN_0048cd40,SMBPalette::BlocksLight,src/game/SMBPalette.cpp,partial

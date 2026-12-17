@@ -10,6 +10,7 @@
 #include "SMBMenu.h"
 #include "SMBPalette.h"
 #include "SMBChapterData.h"
+#include "Lighting2D.h"
 #include "engine/Animation.h"
 #include "engine/Camera.h"
 #include "engine/Engine.h"
@@ -32,19 +33,27 @@ static void ReadLevelTrailer(File& file, TileLevel* level, int version)
         return;
     uint8_t numLights = 0;
     file.Read(&numLights, 1);
-    // TODO: 0x0046f0e0 clears the lights.
+    Lighting2D* lighting = g_game->m_lighting;
+    if (lighting)
+        lighting->Reset();   // 0x0046f0e0
     SMBGameCamera& camera = LevelCamera();
     camera.ResetPoints(level->m_start);   // 0x00462a20
     for (int i = 0; i < numLights; ++i) {
-        // TODO: the lights (0x0046c380): position, colour (default
-        // DAT_006f6b38), radius, intensity and (from version 3) one more.
-        float position[3], colour[4], radius, unk, unk2;
-        file.Read(position, sizeof(position));
-        file.Read(colour, sizeof(colour));
-        file.Read(&radius, 4);
+        // Position (x, y, z), colour, radius, (from version 3) rotation
+        // and type; the colour defaults to white (DAT_006f6b38).
+        Light2D light;
+        for (int k = 0; k < 3; ++k)
+            file.ReadF32LE(light.position[k]);
+        for (int k = 0; k < 4; ++k)
+            file.ReadF32LE(light.colour[k]);
+        file.ReadF32LE(light.radius);
         if (version != 2)
-            file.Read(&unk, 4);
-        file.Read(&unk2, 4);
+            file.ReadF32LE(light.rotation);
+        uint32_t type = 0;
+        file.ReadU32LE(type);
+        light.type = (int)type;
+        if (lighting)
+            lighting->AddLight(light);   // 0x0046c380
     }
     if (version >= 4) {
         uint8_t numPoints = 0;
@@ -385,8 +394,9 @@ void GSuperMeatBoy::ShowGame()
             LoadNextLevel();
     } else {
         // A level is already loaded: its layers go back around the game
-        // layer. TODO: the light, boss, animal and last layers.
+        // layer. TODO: the boss, animal and last layers.
         m_level->InsertLayers(m_gameLayer);   // 0x0050b3c0
+        InsertLightLayer();
         // TODO: 0x00468360
     }
     if (m_characterChanged == 1)
@@ -471,9 +481,11 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
         palette->PrepareLevel(level);     // 0x0048e000(1)
     }
     g_levelPickups = 0;
-    // TODO: 0x0050b460, 0x0050b450, 0x0046f080, 0x00489e10 (the entities
-    // from the objects, partly), outside dev mode 0x00493270; the light,
-    // boss, animal and last layers.
+    if (m_lighting)
+        m_lighting->MarkDirty();   // 0x0046f080
+    // TODO: 0x0050b460, 0x0050b450, 0x00489e10 (the entities from the
+    // objects, partly), outside dev mode 0x00493270; the boss, animal and
+    // last layers.
     if (m_characterChanged == 1)
         LoadPlayer(0);   // 0x00467db0
     g_hud->ResetTime();   // 0x00461560
@@ -487,8 +499,11 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
         RenderLayer* layer0 = level->Layer(0);   // 0x0050fb80
         layer0->InsertObject(&m_bloodyTiles, layer0->m_first);   // 0x004f4370
     }
-    // TODO: the light and animal layers after layer 1; 0x0046cd90, the
-    // HUD's level (+0x21c), 0x004d69b0, 0x004f1a70.
+    InsertLightLayer();
+    if (m_lighting)
+        m_lighting->SetLevel(level);   // 0x0046cd90
+    // TODO: the animal layer after layer 1; the lighting's +0x21c (the
+    // camera, unused here), 0x004d69b0, 0x004f1a70.
     m_bloodyTiles.Setup();   // 0x0046bea0
     if (m_player) {
         m_player->Reset();    // vtable +0x30

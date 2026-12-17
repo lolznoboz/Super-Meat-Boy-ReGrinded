@@ -4,6 +4,7 @@
 #include "MeatBoyCharactor.h"
 #include "MeatHUD.h"
 #include "SMBEditor.h"
+#include "Lighting2D.h"
 #include "SMBInstructions.h"
 #include "SMBMenu.h"
 #include "SMBPortal.h"
@@ -223,6 +224,37 @@ public:
     void Render() override;
 };
 
+// 0x00468610: the light target added over everything drawn so far.
+class LightLayer : public RenderLayer
+{
+public:
+    void Render() override
+    {
+        if (g_game->m_state == 2 || g_lightsOn == 0 || !g_game->m_lighting)
+            return;
+        Graphics* g = g_graphics;
+        int slot = g->SetTexture(0xff, g_game->m_lighting->Target());   // 0x004f2e50
+        g->DisableFog();
+        g->ClearPixelStages();
+        g->ClearTexGens();
+        g->SetPixelStage(SourceTexture(slot), 1, SRC_NONE, 0, OP_NONE, OUT_CHANNEL1);
+        g->SetSamplerState(slot, SS_MINFILTER, 2);   // linear
+        g->SetSamplerState(slot, SS_MAGFILTER, 2);
+        g->SetRenderState(RS_ZFUNC, 7);
+        g->SetRenderState(RS_ZWRITEENABLE, 0);
+        g->SetMatrixMode(0);
+        g->EditMatrix(3).SetOrtho(1.0f, -1.0f, -1.0f, 1.0f, -1.0f, 1.0f);   // 0x00452780
+        g->SetRenderState(RS_SRCBLEND, 1);    // one
+        g->SetRenderState(RS_DESTBLEND, 1);   // one
+        g->EditMatrix(0).SetIdentity();
+        g->SetRenderState(RS_CULLMODE, 0);
+        g->Draw(g_fullscreenQuad, nullptr);
+        g->SetTexture(slot, nullptr);
+        g->SetRenderState(RS_SRCBLEND, 4);
+        g->SetRenderState(RS_DESTBLEND, 5);
+    }
+};
+
 static RenderLayer* g_renderSetupLayer = nullptr;   // DAT_0070a1ec
 static RenderLayer* g_lightLayer = nullptr;         // DAT_0070a1f0 LightLayer (0x00468610)
 static RenderLayer* g_bossLayer = nullptr;          // DAT_0070a1f4 BossLayer (0x004684d0)
@@ -247,8 +279,9 @@ void RenderSetupLayer::Render()
     g_graphics->SetRenderState(RS_ALPHABLENDENABLE, 1);
     int state = g_game->m_state;
     if ((state == GAMESTATE_GAME || state == 8) && g_game->m_level) {
-        // TODO: the debug draw toggle (DAT_006f66f8 with the editor's
-        // +0x244; off at low detail) and 0x0046cdf0.
+        // TODO: the editor's light toggle (+0x244 flips g_lightsOn).
+        if (g_detailLevel == DETAIL_LOW || g_detailLevel == DETAIL_ULTRALOW)
+            g_lightsOn = 0;
         // The original draws tile layers 2, 0 and 1 from their cached
         // buffers here (render mode 1) with depth writes and an alpha test,
         // to fill the depth buffer, then clears the colour again; this
@@ -258,6 +291,8 @@ void RenderSetupLayer::Render()
         LevelCamera().m_following = 1;
         GameCamera().Apply(1);   // 0x00504750
         LevelCamera().Update();  // 0x00462a90
+        if (g_lightsOn == 1 && g_game->m_lighting)
+            g_game->m_lighting->Render();   // 0x0046cdf0
     }
     // TODO: the editor (state 1) draws its grid (0x0046cdf0).
     g_graphics->SetRenderState(RS_ZWRITEENABLE, 0);
@@ -322,12 +357,12 @@ void GSuperMeatBoy::Init()
         LoadCharacterSlot(type, 1, 1);
     }
 
-    // TODO: 0x0046c110 (0x220 bytes, +0x350) and its device callbacks;
-    // in dev mode the first player's character.
+    m_lighting = new Lighting2D;   // 0x0046c110
+    // TODO: in dev mode the first player's character.
 
     m_gameLayer = new CharacterLayer;   // the game itself (0x004f4010 adds it as a layer)
     g_renderSetupLayer = new RenderSetupLayer;
-    g_lightLayer = new GameLayer;
+    g_lightLayer = new LightLayer;
     g_bossLayer = new GameLayer;
     g_animalLayer = new GameLayer;
     g_resolutionLayer = new GameLayer;
@@ -405,6 +440,14 @@ void SetGameLayersVisible(bool visible)
         g_game->ShowGameLayers();
     else
         g_game->HideGameLayers();
+}
+
+// Part of 0x00469070 (and of showing a level again): the lights go over
+// tile layer 1, under layer 6 (the level's front).
+void GSuperMeatBoy::InsertLightLayer()
+{
+    if (m_level)
+        RenderLayer_InsertAfter(g_lightLayer, m_level->Layer(1));   // 0x004f4100 / 0x0050fb80
 }
 
 // 0x00466d40
