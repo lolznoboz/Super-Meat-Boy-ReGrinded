@@ -6,6 +6,7 @@
 
 #include "MeatBoyCharactor.h"
 #include "../engine/LevelBase.h"
+#include "../engine/SceneObject2D.h"
 #include <utility>
 #include <vector>
 
@@ -371,11 +372,9 @@ private:
 };
 
 // Dr. Fetus (vtable 0x006866d4, from 0x004dc210): nothing kills him, and
-// he walks as fast as he runs. TODO: his homing missiles (the special
-// key, 0x004dc3a0; ten of 0xe0 bytes at +0xa60, each with a scene object
-// moved by 0x005177b0 towards the player and broken by the first tile,
-// 0x004dcc20; drawn by 0x004dc750) and their keyframe bit (0x004dc5b0 /
-// 0x004dc560).
+// he walks as fast as he runs. The special key fires a missile ahead of
+// him (ten at most). A missile flies straight, or homes in on the player
+// when it is a replay ghost's, and explodes on the first tile it reaches.
 class DrFetus : public MeatBoyCharactor
 {
 public:
@@ -383,7 +382,40 @@ public:
     MeatBoyCharactor* MakeClone(int cloneIndex) const override;
 
     void Update() override;                // 0x004dcbd0
+    void Render() override;                // 0x004dc5d0
+    void DrawAsGhost(const MeatBoyCharactor& owner) override;   // in 0x004dc630
+    void Reset() override;                 // 0x004dc7f0
+    void OnSpecialKey(const KeyState* key) override;   // 0x004dcb90
     bool CanDie() override { return false; }   // 0x004dc430
+    void RecordFrame() override;           // 0x004dc5b0
+    void PlayFrame() override;             // 0x004dc560
+
+private:
+    // 0x004dc3a0: a missile at his position in the first free slot, moving
+    // at 500 the way he faces.
+    void Fire();
+    // 0x004dcc20: steers and moves the missiles.
+    void UpdateMissiles();
+    // 0x004dc750: draws the missiles and explosions.
+    void DrawMissiles();
+    FlashLibraryInstance* ShootClip() const     { return m_extraClips.size() > 0 ? m_extraClips[0] : nullptr; }
+    FlashLibraryInstance* MissileClip() const   { return m_extraClips.size() > 1 ? m_extraClips[1] : nullptr; }
+    FlashLibraryInstance* ExplosionClip() const { return m_extraClips.size() > 2 ? m_extraClips[2] : nullptr; }
+
+    enum { MISSILE_FLYING = 0, MISSILE_EXPLODING = 1, MISSILE_FREE = 2 };
+    // 0xe0 bytes each (0x004dc0f0); the scene object is at +0x08.
+    struct Missile
+    {
+        int   state = MISSILE_FREE;   // +0x00
+        float time = 0.0f;            // +0x04 clip time
+        SceneObject2D body;           // +0x08 (position +0x8c, velocity +0xa4)
+        float angle = 0.0f;           // +0xc4 radians
+    };
+
+    int     m_shooting = 0;       // +0xa54 (nothing sets it on PC)
+    float   m_shootTime = 0.0f;   // +0xa58
+    int     m_fired = 0;          // +0xa5c the keyframe bit
+    Missile m_missiles[10];       // +0xa60
 };
 
 // SprintMeatBoy (vtable 0x0068616c, from 0x004db9a0): Meat Boy who

@@ -159,3 +159,12 @@ FUN_004e6800,MrMinecraft::Hack,src/game/SMBCharacters.cpp,partial
 FUN_004e6a50,MrMinecraft::Restore,src/game/SMBCharacters.cpp,partial
 FUN_004e6900,MrMinecraft::Render,src/game/SMBCharacters.cpp,done
 FUN_004e6c20,MrMinecraft::OnSpecialKey,src/game/SMBCharacters.cpp,done
+FUN_004dc3a0,DrFetus::Fire,src/game/SMBCharacters.cpp,done
+FUN_004dcc20,DrFetus::UpdateMissiles,src/game/SMBCharacters.cpp,done
+FUN_004dc750,DrFetus::DrawMissiles,src/game/SMBCharacters.cpp,done
+FUN_004dc5d0,DrFetus::Render,src/game/SMBCharacters.cpp,done
+FUN_004dc630,DrFetus::DrawAsGhost,src/game/SMBCharacters.cpp,done
+FUN_004dc7f0,DrFetus::Reset,src/game/SMBCharacters.cpp,done
+FUN_004dcb90,DrFetus::OnSpecialKey,src/game/SMBCharacters.cpp,done
+FUN_004dc5b0,DrFetus::RecordFrame,src/game/SMBCharacters.cpp,done
+FUN_004dc560,DrFetus::PlayFrame,src/game/SMBCharacters.cpp,done

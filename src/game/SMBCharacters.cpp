@@ -1215,13 +1215,165 @@ MeatBoyCharactor* DrFetus::MakeClone(int cloneIndex) const
     return new DrFetus(*this, cloneIndex);
 }
 
+void DrFetus::Fire()
+{
+    for (Missile& missile : m_missiles) {
+        if (missile.state != MISSILE_FREE)
+            continue;
+        missile.body.m_dirty = 1;
+        missile.body.m_position[0] = m_position[0];
+        missile.body.m_position[1] = m_position[1];
+        missile.body.m_velocity[0] = (m_flags & CHARF_FACING_LEFT) ? -500.0f : 500.0f;
+        missile.body.m_velocity[1] = 0.0f;
+        missile.state = MISSILE_FLYING;
+        return;
+    }
+}
+
+static void NormalizeInPlace(float* v)
+{
+    float length = sqrtf(v[0] * v[0] + v[1] * v[1]);   // 0x00455260
+    if (length > 0.0f) {                                // 0x00455550
+        v[0] /= length;
+        v[1] /= length;
+    }
+}
+
+void DrFetus::UpdateMissiles()
+{
+    TileLevel* level = g_game ? g_game->m_level : nullptr;
+    MeatBoyCharactor* target = g_game ? g_game->m_player : nullptr;   // 0x0046b3a0(1)
+    for (Missile& missile : m_missiles) {
+        if (missile.state != MISSILE_FLYING)
+            continue;
+        SceneObject2D& body = missile.body;
+        float heading[2] = { body.m_velocity[0], body.m_velocity[1] };
+        if (target && target != this) {
+            // A ghost's missile turns towards the player, harder the
+            // further it points away.
+            float toTarget[2] = { target->m_position[0] - body.m_position[0],
+                                  target->m_position[1] - body.m_position[1] };
+            NormalizeInPlace(toTarget);
+            NormalizeInPlace(heading);
+            float dot = toTarget[0] * heading[0] + toTarget[1] * heading[1];
+            float pull = 750.0f * (fabsf(dot - 1.0f) + 1.0f);
+            body.m_acceleration[0] = toTarget[0] * pull;
+            body.m_acceleration[1] = toTarget[1] * pull;
+        } else {
+            NormalizeInPlace(heading);
+        }
+        body.m_dirty = 1;
+        missile.angle = (float)atan2((double)heading[1], (double)heading[0]) - 1.5707964f;
+        body.Integrate(StepSeconds());   // 0x005177b0
+        if (level) {
+            int column, row;
+            level->TileAt(body.m_position, &column, &row);   // 0x0050c3e0
+            const LevelTile* tile = level->TileAtCell(column, row);
+            if (tile && (*tile & 0xff) != 0) {
+                missile.state = MISSILE_EXPLODING;
+                missile.time = 0.0f;
+            }
+        }
+    }
+}
+
+void DrFetus::DrawMissiles()
+{
+    for (Missile& missile : m_missiles) {
+        if (missile.state == MISSILE_FREE)
+            continue;
+        FlashLibraryInstance* clip = missile.state == MISSILE_FLYING ? MissileClip() : ExplosionClip();
+        if (!clip)
+            continue;
+        clip->m_position[0] = missile.body.m_position[0];
+        clip->m_position[1] = missile.body.m_position[1];
+        clip->m_time = missile.time;
+        clip->m_skew[0] = missile.angle;
+        clip->m_skew[1] = missile.angle;
+        clip->Render();
+        if (missile.state == MISSILE_EXPLODING && !clip->IsPlaying())   // 0x005028e0
+            missile.state = MISSILE_FREE;
+        missile.time = clip->m_time;
+    }
+}
+
 void DrFetus::Update()
 {
     PlayBack();   // 0x004e1830
     m_props.values[1] = m_props.values[0];
-    // TODO: the shoot clip's time (+0xa58) and its end (+0xa54).
+    FlashLibraryInstance* shoot = ShootClip();
+    if (shoot) {
+        shoot->m_time = m_shootTime;
+        if (m_shooting == 1 && !shoot->IsPlaying())
+            m_shooting = 0;
+    }
     UpdateMovement();   // 0x004e3000
-    // TODO: the missiles (0x004dcc20).
+    UpdateMissiles();
+}
+
+void DrFetus::Render()
+{
+    FlashLibraryInstance* shoot = ShootClip();
+    if (m_shooting == 1 && shoot) {
+        RenderGhosts();   // vtable +0x24
+        shoot->m_time = m_shootTime;
+        Draw(shoot);
+        m_shootTime = shoot->m_time;
+    } else {
+        MeatBoyCharactor::Render();
+    }
+    DrawMissiles();
+}
+
+void DrFetus::DrawAsGhost(const MeatBoyCharactor&)
+{
+    Draw();
+    DrawMissiles();
+}
+
+void DrFetus::Reset()
+{
+    m_shooting = 0;
+    MeatBoyCharactor::Reset();   // 0x004e2420
+    for (Missile& missile : m_missiles)   // 0x004dc8a0
+        missile.state = MISSILE_FREE;
+    // The clones' missiles go too.
+    if (!m_isClone)
+        for (int i = 0; i < NUM_CLONES; ++i)
+            if (DrFetus* clone = static_cast<DrFetus*>(m_clones[i]))
+                for (Missile& missile : clone->m_missiles)
+                    missile.state = MISSILE_FREE;
+}
+
+void DrFetus::OnSpecialKey(const KeyState* key)
+{
+    if (key->state == KEYSTATE_PRESSED) {
+        if (FlashLibraryInstance* shoot = ShootClip())
+            shoot->m_time = m_shootTime;
+        Fire();
+        m_fired = 1;
+    } else {
+        m_fired = 0;
+    }
+}
+
+void DrFetus::RecordFrame()
+{
+    if (m_recordFrame)
+        m_recordFrame->bits = (m_recordFrame->bits & ~kFrameBit) | ((uint32_t)m_fired << 30 & kFrameBit);
+}
+
+void DrFetus::PlayFrame()
+{
+    int was = m_fired;
+    m_fired = (m_recordFrame->bits >> 30) & 1;
+    if (m_fired && !was) {
+        Fire();
+        m_shootTime = 0.0f;
+        if (FlashLibraryInstance* shoot = ShootClip())
+            shoot->m_time = 0.0f;
+        m_fired = 0;
+    }
 }
 
 // ---------------------------------------------------------------------------
