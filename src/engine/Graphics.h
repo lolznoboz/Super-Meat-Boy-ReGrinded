@@ -43,6 +43,9 @@ public:
     void SetPixelStage(int channel1, int channel1TexCoord, int channel2, int channel2TexCoord,
                        int operation, int output, int index = -1);
     void ClearTexGens();                                          // 0x004f2b10
+    // 0x004f2a60: while g_deviceLost is set, the device is reset to
+    // g_videoMode (with 0x004f27d0 before and 0x004f2730 after).
+    void ResetDevice(const struct VideoMode& mode);
     // 0x004f2190. index -1 appends a generator.
     void SetTexGen(int unk0, int enabled, int transform, int index = -1);
     void DisableFog();                                            // 0x004f2320

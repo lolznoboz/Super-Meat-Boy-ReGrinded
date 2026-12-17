@@ -539,7 +539,10 @@ void Engine::Frame()
         return;
     WaitForFrame();
     if (g_deviceLost) {
-        // TODO: device reset (0x004f2a60 with the current resolution).
+        // Without a device that can be reset (no D3D9Ex), the frames stop
+        // as in the original while the device stays lost.
+        if (g_d3dGraphics && g_d3dGraphics->CanReset())
+            g_graphics->ResetDevice(g_videoMode);   // 0x004f2a60
         g_graphics->ClearTexGens();
         g_graphics->ClearPixelStages();
         return;

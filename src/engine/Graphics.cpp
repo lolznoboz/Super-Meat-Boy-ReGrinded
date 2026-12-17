@@ -31,6 +31,34 @@ void GPUState::Reset()
 static_assert(sizeof(GPUState) == 0x33c, "GPUState layout");
 #endif
 
+// 0x004f2a60. The original's 0x004f27d0 also waits for the worker
+// thread and runs the device-lost callbacks (0x004f3700, 0x00508e70),
+// and 0x004f2730 the device-reset ones (0x004f3a30); with the D3D9Ex
+// device the resources survive the reset (see D3DGraphics.h). It also
+// tells an engine object (DAT_0070bf28 +100, slot 4) of the reset with
+// (1, 1) / (0, 1): TODO.
+void Graphics::ResetDevice(const VideoMode& mode)
+{
+    if (g_deviceLost == 1 || g_deviceLost == 4) {
+        // 0x004f27d0: every cached state is forgotten.
+        m_current.Reset();
+        m_desiredStorage.Reset();
+        m_desired = &m_desiredStorage;
+    }
+    if (g_d3dGraphics->ResetDevice((uint16_t)mode.width, (uint16_t)mode.height, (uint32_t)mode.fullscreen)) {
+        // 0x004f2730
+        g_deviceLost = 3;
+        D3DGraphics::LoadShaderLibraries();   // the reset callback 0x00628050
+        m_current.Reset();
+        g_deviceLost = 0;
+    } else {
+        g_deviceLost = 2;
+    }
+    m_desired = &m_desiredStorage;
+    m_desired->dirty |= DIRTY_RENDERSTATES;
+    m_desired->renderStates[RS_CULLMODE] = 1;
+}
+
 // 0x004f1ee0
 Graphics::Graphics()
 {

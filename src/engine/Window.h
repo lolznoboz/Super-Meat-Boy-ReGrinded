@@ -29,6 +29,15 @@ public:
     uint16_t Width() const      { return m_desc.width; }
     uint16_t Height() const     { return m_desc.height; }
     bool     Fullscreen() const { return m_desc.fullscreen == 1; }
+    int      ScreenWidth() const  { return m_screenWidth; }
+    int      ScreenHeight() const { return m_screenHeight; }
+    // Part of 0x00628980: the size and full screen setting after a reset.
+    void SetMode(uint16_t width, uint16_t height, uint32_t fullscreen)
+    {
+        m_desc.width = width;
+        m_desc.height = height;
+        m_desc.fullscreen = fullscreen;
+    }
 
     static LRESULT CALLBACK DefaultProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 

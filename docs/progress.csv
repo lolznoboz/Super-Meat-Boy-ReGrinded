@@ -83,3 +83,7 @@ FUN_00478760,SMBChapterData::DeleteSave,src/game/SMBChapterData.cpp,done
 FUN_004fa200,AudioCue::~AudioCue,src/engine/Audio.cpp,partial
 FUN_004faeb0,ReleaseSound,src/engine/Audio.cpp,done
 FUN_00501d30,FlashLibraryInstance::PlayFrom,src/engine/Animation.cpp,done
+FUN_004f2a60,Graphics::ResetDevice,src/engine/Graphics.cpp,partial
+FUN_00628980,D3DGraphics::ResetDevice (present size),src/engine/D3DGraphics.cpp,done
+FUN_00628160,D3DGraphics::ResetDevice (reset and window),src/engine/D3DGraphics.cpp,done
+FUN_004d3950,OnApplyVideoKey,src/game/SMBSettingsMenu.cpp,done

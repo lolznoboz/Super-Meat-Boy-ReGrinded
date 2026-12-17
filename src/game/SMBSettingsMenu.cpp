@@ -6,6 +6,7 @@
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Audio.h"
+#include "engine/D3DGraphics.h"
 #include "engine/GameLocalizedText.h"
 #include "engine/Keyboard.h"
 #include "engine/Log.h"
@@ -317,15 +318,20 @@ static void OnFullscreenKey(KeyState* key, void*)
         g_fullscreenChoice = g_fullscreenChoice == 0 ? 1 : 0;
 }
 
-// 0x004d3950: the mode and full screen picked are kept in the registry.
-// TODO: the original also asks for them at once (DAT_006f8d80 ..
-// DAT_006f8d88 and DAT_0070b588 = 4, a device reset with the new size,
-// 0x004f2a60); the device reset is not rebuilt, so they take effect the
-// next time the game starts.
+// 0x004d3950: the mode and full screen picked are asked of the device
+// (reset at the start of the next frame) and kept in the registry.
 static void OnApplyVideoKey(KeyState* key, void*)
 {
     if (key->state != KEYSTATE_PRESSED || g_displayMode >= (int)g_displayModes.size())
         return;
+    // Without a device that can be reset (no D3D9Ex) they wait for the
+    // next start.
+    if (g_d3dGraphics && g_d3dGraphics->CanReset()) {
+        g_videoMode.width = g_displayModes[g_displayMode].first;
+        g_videoMode.height = g_displayModes[g_displayMode].second;
+        g_videoMode.fullscreen = g_fullscreenChoice;
+        g_deviceLost = 4;
+    }
     Registry::Entry* entry = nullptr;
     g_registry->Get("winheight", &entry);
     entry->value.i = g_displayModes[g_displayMode].second;
@@ -336,10 +342,7 @@ static void OnApplyVideoKey(KeyState* key, void*)
     g_registry->Get("fullscreen", &entry);
     entry->type = Registry::TYPE_INT;
     entry->value.i = g_fullscreenChoice;
-    g_registry->Save();
-    Log_Printf(g_engineLog, "Video settings saved: %i x %i, full screen %i (from the next start)",
-               g_displayModes[g_displayMode].first, g_displayModes[g_displayMode].second,
-               g_fullscreenChoice);
+    g_registry->Save();   // 0x00455bd0
 }
 
 // 0x004d38f0: yes: the save is deleted and a new game set up; the world

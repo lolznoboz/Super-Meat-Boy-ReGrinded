@@ -25,6 +25,7 @@ uint32_t              g_maxTextureHeight = 0;
 uint32_t              g_maxSimultaneousTextures = 0;
 uint32_t              g_refreshRate = 60;
 int                   g_deviceLost = 0;
+VideoMode             g_videoMode = { 0, 0, 0 };   // DAT_006f8d80
 const char*           g_rendererName = nullptr;   // DAT_0070b594: "DirectX 9"
 
 // D3DX replacement for D3DXGetPixelShaderProfile / D3DXGetVertexShaderProfile:
@@ -65,7 +66,12 @@ static const char* VertexShaderProfile(const D3DCAPS9& caps)
 D3DGraphics::D3DGraphics()
     : m_device(nullptr), m_d3d(nullptr), m_backBuffer(nullptr)
 {
-    m_d3d = Direct3DCreate9(D3D_SDK_VERSION);   // 0x20
+    // D3D9Ex replacement (see the header); plain Direct3D 9 when 9Ex is
+    // missing, where video modes then change at the next start.
+    if (SUCCEEDED(Direct3DCreate9Ex(D3D_SDK_VERSION, &m_d3dEx)))
+        m_d3d = m_d3dEx;
+    else
+        m_d3d = Direct3DCreate9(D3D_SDK_VERSION);   // 0x20
     g_d3dGraphics = this;
     if (!m_d3d)
         DeviceError("Could not create Direct3D 9");
@@ -92,8 +98,15 @@ D3DGraphics::D3DGraphics()
     DWORD behaviour = D3DCREATE_MULTITHREADED |
         ((caps.DevCaps & D3DDEVCAPS_HWTRANSFORMANDLIGHT) ? (D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_PUREDEVICE)
                                                           : D3DCREATE_SOFTWARE_VERTEXPROCESSING);
-    HRESULT hr = m_d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, g_window->Handle(), behaviour,
-                                     &g_presentParams, &m_device);
+    HRESULT hr;
+    if (m_d3dEx) {
+        hr = m_d3dEx->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, g_window->Handle(), behaviour,
+                                     &g_presentParams, nullptr, &m_deviceEx);
+        m_device = m_deviceEx;
+    } else {
+        hr = m_d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, g_window->Handle(), behaviour,
+                                 &g_presentParams, &m_device);
+    }
     if (FAILED(hr)) {
         char msg[0x200];
         sprintf(msg, "Could not create graphics device. \nFailed with Error: %i \nFormat: %i \nRes: %i x %i \nWindowed: %i",
@@ -129,8 +142,10 @@ D3DGraphics::D3DGraphics()
     // Registers LoadShaderLibraries as a device-reset callback
     // (0x004f3570), then runs it once.
     LoadShaderLibraries();
-    // TODO: copies the final back-buffer size into the window and the
-    // current-resolution globals (DAT_006f8d80..88).
+    // The size the device has, for the later resets (DAT_006f8d80..88).
+    g_videoMode.width = g_window->Width();
+    g_videoMode.height = g_window->Height();
+    g_videoMode.fullscreen = g_window->Fullscreen() ? 1 : 0;
 }
 
 // 0x006278d0
@@ -146,6 +161,55 @@ D3DGraphics::~D3DGraphics()
     // Unregisters the LoadShaderLibraries reset callback (0x004f3bf0).
     if (g_d3dGraphics == this)
         g_d3dGraphics = nullptr;
+}
+
+// 0x00628980 (the present size and the window's) and 0x00628160 (the
+// reset, the window's style and place, the back buffer and viewport).
+bool D3DGraphics::ResetDevice(uint16_t width, uint16_t height, uint32_t fullscreen)
+{
+    if (!m_deviceEx)
+        return false;
+    g_presentParams.BackBufferWidth = width;
+    g_presentParams.BackBufferHeight = height;
+    g_window->SetMode(width, height, fullscreen);
+
+    if (m_backBuffer) {
+        m_backBuffer->Release();
+        m_backBuffer = nullptr;
+    }
+    if (FAILED(m_deviceEx->ResetEx(&g_presentParams, nullptr))) {
+        Log_Printf(g_engineLog, "Could not recreate device");
+        return false;
+    }
+
+    HWND hwnd = g_window->Handle();
+    int x = 0, y = 0, w, h;
+    LONG style, exStyle;
+    if (fullscreen == 0) {
+        style = WS_OVERLAPPEDWINDOW;   // 0x00cf0000
+        exStyle = WS_EX_APPWINDOW | WS_EX_WINDOWEDGE;   // 0x40100
+        RECT rc;
+        SetRect(&rc, 0, 0, width, height);
+        AdjustWindowRectEx(&rc, style, FALSE, exStyle);
+        w = rc.right - rc.left;
+        h = rc.bottom - rc.top;
+        x = (g_window->ScreenWidth() >> 1) - (w >> 1);
+        y = (g_window->ScreenHeight() >> 1) - (h >> 1);
+    } else {
+        style = WS_POPUP;
+        exStyle = WS_EX_APPWINDOW;   // 0x40000
+        w = g_window->ScreenWidth();
+        h = g_window->ScreenHeight();
+    }
+    SetWindowLongA(hwnd, GWL_EXSTYLE, exStyle);
+    SetWindowLongA(hwnd, GWL_STYLE, style | WS_CLIPSIBLINGS | WS_CLIPCHILDREN);
+    // SWP_SHOWWINDOW: the style above has no WS_VISIBLE.
+    SetWindowPos(hwnd, nullptr, x, y, w, h, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);   // 0x160
+
+    m_device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &m_backBuffer);
+    D3DVIEWPORT9 vp = { 0, 0, width, height, 0.0f, 1.0f };
+    m_device->SetViewport(&vp);
+    return true;
 }
 
 void D3DGraphics::BeginScene() { m_device->BeginScene(); }   // 0x006285f0
