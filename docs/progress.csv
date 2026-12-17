@@ -87,3 +87,4 @@ FUN_004f2a60,Graphics::ResetDevice,src/engine/Graphics.cpp,partial
 FUN_00628980,D3DGraphics::ResetDevice (present size),src/engine/D3DGraphics.cpp,done
 FUN_00628160,D3DGraphics::ResetDevice (reset and window),src/engine/D3DGraphics.cpp,done
 FUN_004d3950,OnApplyVideoKey,src/game/SMBSettingsMenu.cpp,done
+FUN_00468540,GSuperMeatBoy::RenderGameObject,src/game/SuperMeatBoy.cpp,done

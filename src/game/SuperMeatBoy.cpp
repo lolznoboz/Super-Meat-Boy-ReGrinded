@@ -185,12 +185,26 @@ bool ScreenFade::Draw()
     return true;
 }
 
-// The game object is itself a render layer (vtable 0x0067f9c4), placed
-// among the level's layers: it draws the characters (0x00468540).
+// The game layer: a plain render layer (0x004f46f0, which tints its
+// objects towards the layer colour; the game copies layer 0's colour and
+// amount into it) holding the game object (vtable 0x0067f9c4, its render
+// 0x00468540 at +0x10), which draws the characters and their meat.
 class CharacterLayer : public RenderLayer
 {
 public:
     void Render() override
+    {
+        // 0x004f46f0: the layer's tint.
+        g_graphics->SetFogStage(SRC_OUTCOLOR, 0, SRC_CONSTANT2, 0, OP_LERP_X);
+        g_graphics->SetShaderParams(m_shaderParam, 0.0f, 0.0f, 0.0f);
+        g_graphics->SetPixelConstant(1, m_color);
+        RenderGameObject();
+        g_graphics->DisableFog();
+    }
+
+private:
+    // 0x00468540
+    static void RenderGameObject()
     {
         if (g_game->m_state == 2)
             return;
