@@ -126,6 +126,7 @@ void LoadButtonMap()
 }
 
 GSuperMeatBoy* g_game = nullptr;   // DAT_0070a1a0
+bool g_consoleCharacters = false;
 
 // The game's own render layers. Each has its own Render, all TODO; until
 // then they draw nothing.

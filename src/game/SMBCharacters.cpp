@@ -48,6 +48,12 @@ MeatBoyCharactor* NewCharacterOfType(int type, const std::string& libraryPath)
     case CHAR_RUNMAN:          return new Runman(libraryPath, type);           // 0x004e7cf0
     case CHAR_NAIJA:           return new Naija(libraryPath, type);            // 0x004e6f10
     case CHAR_GOOBALL:         return new StickyCharactor(libraryPath, type);  // 0x004dd190
+    // The console characters (Xbox 360 code): Gish is Goo Ball's code,
+    // Pink Knight Josef's, The Ninja Runman's without the ribbon.
+    case CHAR_GISH:            return new StickyCharactor(libraryPath, type);  // 360 0x821cc000
+    case CHAR_PINKKNIGHT:      return new Machinarium(libraryPath, type);      // 360 0x821c8338
+    case CHAR_THENINJA:        return new Runman(libraryPath, type);           // 360 0x821d4648
+    case CHAR_SPELUNKY:        return new Spelunky(libraryPath, type);         // 360 0x821d7018
     case CHAR_HEADCRAB:        return new StickyCharactor(libraryPath, type);  // 0x004dd4c0
     case CHAR_MEATNINJA:       return new MeatNinja(libraryPath, type);        // 0x004e5980
     case CHAR_TIM:             return new Tim(libraryPath, type);              // 0x004ebab0
@@ -703,6 +709,9 @@ void VVVVVV::Die()
 Runman::Runman(const std::string& libraryPath, int type)
     : MeatBoyCharactor(libraryPath, type)
 {
+    // The Ninja (the same code on the Xbox 360) has no ribbon.
+    if (type != CHAR_RUNMAN)
+        return;
     RibbonDesc desc = { { 8.0f, 2.0f }, { { 1, 0, 0, 0.25f }, { 1, 0, 0, 0 } }, 20 };   // DAT_006f86e0
     m_ribbon.reset(new RibbonEmitter(desc));   // 0x0051c130
 }
@@ -1678,6 +1687,172 @@ void MrMinecraft::OnSpecialKey(const KeyState* key)
 {
     if (key->state == KEYSTATE_PRESSED)
         m_hackPending = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Spelunky (console only; Xbox 360 class at 0x821d7018)
+
+MeatBoyCharactor* Spelunky::MakeClone(int cloneIndex) const
+{
+    return new Spelunky(*this, cloneIndex);
+}
+
+// 360 0x821d7520
+void Spelunky::StartPuff()
+{
+    for (Puff& puff : m_puffs) {
+        if (puff.playing == 0) {
+            puff.time = 0.0f;
+            puff.position[0] = m_position[0];
+            puff.position[1] = m_position[1];
+            puff.playing = 1;
+            return;
+        }
+    }
+}
+
+// 360 0x821d75c8
+void Spelunky::DrawPuffs()
+{
+    FlashLibraryInstance* clip = ExplosionClip();
+    if (!clip)
+        return;
+    for (Puff& puff : m_puffs) {
+        if (puff.playing != 1)
+            continue;
+        clip->m_time = puff.time;
+        clip->m_position[0] = puff.position[0];
+        clip->m_position[1] = puff.position[1];
+        clip->Render();
+        puff.time = clip->m_time;
+        if (!clip->IsPlaying())
+            puff.playing = 0;
+    }
+}
+
+// The 360 class has no CanJump of its own; its vtable shares Flywrench's
+// (0x821cbe98: the key fresh and held, fewer than three jumps), which the
+// launch (the second jump) and the third jump need.
+bool Spelunky::CanJump() const
+{
+    return (m_flags & CHARF_JUMP_HELD) && (m_flags & CHARF_JUMP_FRESH) && m_jumps < 3;
+}
+
+// 360 0x821d78e8
+void Spelunky::Jump()
+{
+    MeatBoyCharactor::Jump();
+    if (!CanJump())
+        return;
+    ++m_jumps;
+    if (m_jumps == 2) {
+        // The launch: level, pushed hard the way he is moving.
+        m_flying = 1;
+        m_flyTime = 0.0f;
+        m_velocity[1] = 0.0f;
+        m_launch = m_velocity[0] < 0.0f ? -20000.0f : 20000.0f;
+    } else if (m_jumps == 3) {
+        m_flying = 1;
+        m_flyTime = 0.0f;
+        m_velocity[1] -= 1000.0f;
+    } else {
+        return;
+    }
+    StartPuff();
+}
+
+// 360 0x821d74a0
+void Spelunky::Update()
+{
+    PlayBack();
+    if (m_flying == 1) {
+        m_flags |= CHARF_CONVEYOR;
+        if (m_jumps == 2)
+            m_acceleration[0] += m_launch;
+    }
+    UpdateMovement();
+}
+
+// 360 0x821d7680: the fly clip while flying (until he lands or holds a
+// wall), then the puffs.
+void Spelunky::Render()
+{
+    FlashLibraryInstance* clip = FlyClip();
+    if (m_flying == 1 && clip) {
+        RenderGhosts();   // vtable +0x24
+        clip->m_time = m_flyTime;
+        Draw(clip);
+        m_flyTime = clip->m_time;
+    } else {
+        MeatBoyCharactor::Render();
+    }
+    DrawPuffs();
+}
+
+// In 360 0x821d7718: a ghost's flight ends with its clip.
+void Spelunky::DrawAsGhost(const MeatBoyCharactor&)
+{
+    FlashLibraryInstance* clip = FlyClip();
+    if (m_flying == 1 && clip) {
+        clip->m_time = m_flyTime;
+        Draw(clip);
+        m_flyTime = clip->m_time;
+        if (!clip->IsPlaying()) {
+            m_flyTime = 0.0f;
+            m_flying = 0;
+        }
+    } else {
+        Draw();
+    }
+    DrawPuffs();
+}
+
+// 360 0x821d79f0 / 0x821d7a38 / 0x821d7450: landing, holding a wall or
+// starting over ends the flight and the count.
+void Spelunky::Land()
+{
+    MeatBoyCharactor::Land();
+    m_flying = 0;
+    m_jumps = 0;
+}
+
+void Spelunky::GrabWall(int side)
+{
+    MeatBoyCharactor::GrabWall(side);
+    m_flying = 0;
+    m_jumps = 0;
+}
+
+void Spelunky::Reset()
+{
+    MeatBoyCharactor::Reset();
+    m_flying = 0;
+    m_jumps = 0;
+}
+
+// 360 0x821d7408: the 360 frame keeps the flight in bit 1 and the jumps
+// in bits 2-4 of its (reversed) bit field; here bit 30 and bits 27-29.
+void Spelunky::RecordFrame()
+{
+    if (!m_recordFrame)
+        return;
+    uint32_t bits = m_recordFrame->bits & ~(kFrameBit | 0x38000000u);
+    bits |= (uint32_t)(m_flying & 1) << 30;
+    bits |= (uint32_t)(m_jumps & 7) << 27;
+    m_recordFrame->bits = bits;
+}
+
+// 360 0x821d7ae0
+void Spelunky::PlayFrame()
+{
+    int wasFlying = m_flying;
+    int wasJumps = m_jumps;
+    m_flying = (m_recordFrame->bits >> 30) & 1;
+    m_jumps = (m_recordFrame->bits >> 27) & 7;
+    if ((wasJumps == 0 && m_jumps == 1) || (wasJumps == 1 && m_jumps == 2))
+        StartPuff();
+    if (wasFlying == 0 && m_flying == 1)
+        m_flyTime = 0.0f;
 }
 
 } // namespace SMB_1

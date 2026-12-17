@@ -18,6 +18,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE /*prev*/, LPSTR commandLine, in
 
     Log_Create("UserData/TommunismEngine.log", "UserData/SMBLog.log");
 
+    // Not in the original (see g_consoleCharacters).
+    SMB_1::g_consoleCharacters = commandLine && strstr(commandLine, "-consolecharacters") != nullptr;
+
     SMB_1::GSuperMeatBoy* game = new SMB_1::GSuperMeatBoy(commandLine);
 
     EngineParams params;

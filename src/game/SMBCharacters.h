@@ -459,6 +459,41 @@ public:
     void Update() override;   // 0x004dc090
 };
 
+// Spelunky (console only, from the Xbox 360 class at 0x821d7018): his
+// second jump in the air is a launch: level, pushed at 20000 the way he
+// is moving, until he lands or holds a wall; a third is a drop of 1000.
+// A puff marks each.
+class Spelunky : public MeatBoyCharactor
+{
+public:
+    using MeatBoyCharactor::MeatBoyCharactor;
+    MeatBoyCharactor* MakeClone(int cloneIndex) const override;
+
+    void Update() override;
+    void Render() override;
+    void DrawAsGhost(const MeatBoyCharactor& owner) override;
+    void Reset() override;
+    void Jump() override;
+    bool CanJump() const override;
+    void GrabWall(int side) override;
+    void Land() override;
+    void RecordFrame() override;
+    void PlayFrame() override;
+
+private:
+    void StartPuff();
+    void DrawPuffs();
+    FlashLibraryInstance* FlyClip() const       { return m_extraClips.size() > 0 ? m_extraClips[0] : nullptr; }
+    FlashLibraryInstance* ExplosionClip() const { return m_extraClips.size() > 1 ? m_extraClips[1] : nullptr; }
+
+    struct Puff { float time; float position[2]; int playing; };   // 0x10 bytes
+    int   m_jumps = 0;          // 360 +0x9b0
+    Puff  m_puffs[3] = {};      // 360 +0x9bc
+    int   m_flying = 0;         // 360 +0x9ec
+    float m_flyTime = 0.0f;     // 360 +0x9f0
+    float m_launch = 0.0f;      // 360 +0x9f4
+};
+
 // Mr. Minecraft (vtable 0x00686de4, from 0x004e6100): the special key
 // adds or takes away the block next to him (above or below with up or
 // down held, else ahead of him when walking or on the ground). The level

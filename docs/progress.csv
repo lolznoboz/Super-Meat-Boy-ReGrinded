@@ -180,3 +180,7 @@ FUN_004daac0,CommanderVideo::Trail::Trail,src/game/SMBCharacters.cpp,partial
 FUN_004daa10,CommanderVideo::Trail::AddPoint,src/game/SMBCharacters.cpp,done
 FUN_004dad60,CommanderVideo::Render,src/game/SMBCharacters.cpp,done
 FUN_004e7f80,Runman::Render,src/game/SMBCharacters.cpp,done
+360:821d7018,Spelunky (console only; from the Xbox 360 build),src/game/SMBCharacters.cpp,done
+360:821cc000,Gish -> StickyCharactor (console only),src/game/SMBCharacters.cpp,done
+360:821c8338,Pink Knight -> Machinarium (console only),src/game/SMBCharacters.cpp,done
+360:821d4648,The Ninja -> Runman without ribbon (console only),src/game/SMBCharacters.cpp,done

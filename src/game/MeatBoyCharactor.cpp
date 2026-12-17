@@ -70,6 +70,10 @@ const char* LibraryName(int type)
     case CHAR_BROWNIE:         return "/Animations/brownie.am";             // 0x004db4c0
     case CHAR_BANDAGEGIRL:     return "/Animations/bandagegirl.am";         // 0x004db420
     case CHAR_MEATNINJA:       return "/Animations/meatninja.am";           // 0x004e5980
+    case CHAR_GISH:            return "/Animations/gish.am";                // console only
+    case CHAR_SPELUNKY:        return "/Animations/spelunky.am";            // console only
+    case CHAR_PINKKNIGHT:      return "/Animations/cc.am";                  // console only
+    case CHAR_THENINJA:        return "/Animations/N.am";                   // console only
     case CHAR_NAIJA:           return "/Animations/naija.am";               // 0x004e6f10
     case CHAR_COMMANDERVIDEO:  return "/Animations/commander_video.am";     // 0x004da810
     case CHAR_RUNMAN:          return "/Animations/runman.am";              // 0x004e7cf0
@@ -325,6 +329,8 @@ static const struct { int type; const char* names[3]; } kExtraClips[] = {
     { CHAR_JILL,           { "slowfall" } },                        // 0x004dd9f0 +0xa48
     { CHAR_VVVVVV,         { "up", "down" } },                      // 0x004ec380 +0xa54, +0xa58
     { CHAR_MACHINARIUM,    { "kickjump" } },                        // 0x004ddec0 +0xa4c
+    { CHAR_PINKKNIGHT,     { "kickjump" } },                        // 360 0x821c8558 +0x9b4
+    { CHAR_SPELUNKY,       { "fly", "explosion" } },                // 360 0x821d7388 +0x9b4, +0x9b8 (names guessed)
     { CHAR_THEKID,         { "jump" } },                            // 0x004eb730 +0xa4c
     { CHAR_OGMO,           { "doublejump" } },                      // 0x004e7980 +0xa4c
     { CHAR_ALIENHOMINID,   { "shoot", "bullet", "bulletbreak" } },  // 0x004da320 +0xa48..+0xa50

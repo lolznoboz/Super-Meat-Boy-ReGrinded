@@ -5,6 +5,7 @@
 #include "SMBChapter.h"
 #include "SMBChapterData.h"
 #include "SuperMeatBoy.h"
+#include "MeatBoyCharactor.h"
 #include "engine/Animation.h"
 #include "engine/Camera.h"
 #include "engine/Engine.h"
@@ -33,11 +34,15 @@ static const CharacterTexts kCharacterTexts[] = {
     { 0x02, 0x87, 0x97, 0x108, -1 },
     { 0x03, 0x88, 0x98, 0x10a, -1 },
     { 0x07, 0x8a, 0x9a, 0x10b, 0x11c },
+    { 0x08, 0x91, 0xa1, 0x114, 0x121 },  // Gish (console only: the PC switch has no row)
+    { 0x09, 0x84, 0x94, 0x105, 0x123 },  // Spelunky (console only)
     { 0x0a, 0xe9, 0xea, 0x132, 0x133 },
     { 0x0b, 0x8b, 0x9b, 0x10c, 0x11d },
     { 0x0c, 0xeb, 0xec, 0x134, 0x135 },
     { 0x0e, 0xed, 0xee, 0x136, 0x137 },
+    { 0x0f, 0x8f, 0x9f, 0x112, 0x11e },  // Pink Knight (console only)
     { 0x10, 0x8c, 0x9c, 0x10d, 0x120 },
+    { 0x11, 0x92, 0xa2, 0x115, 0x122 },  // The Ninja (console only)
     { 0x12, 0x8e, 0x9e, 0x10f, 0x125 },
     { 0x13, 0xef, 0xf0, 0x138, 0x139 },
     { 0x15, 0xe7, 0xe8, 0x130, 0x131 },
@@ -46,6 +51,13 @@ static const CharacterTexts kCharacterTexts[] = {
     { 0x18, 0x83, 0x93, 0x104, 0x11a },
     { 0x1b, 0x90, 0xa0, 0x113, 0x11f },
 };
+
+// The console characters' slots (not in the original).
+static bool IsConsoleCharacter(int character)
+{
+    return character == CHAR_GISH || character == CHAR_SPELUNKY ||
+           character == CHAR_PINKKNIGHT || character == CHAR_THENINJA;
+}
 
 // 0x00479910: characters listed even while locked.
 static bool AlwaysListed(int character)
@@ -106,7 +118,8 @@ void GSMBMenu::LoadCharacterMenu()
     char name[32];
     CharacterTexts texts = kCharacterTexts[0];
     for (int c = 0; c < 30; ++c) {
-        if (!g_chapterData->IsFlagSet(c) && !AlwaysListed(c))   // 0x004798d0 / 0x00479910
+        bool console = g_consoleCharacters && IsConsoleCharacter(c);
+        if (!g_chapterData->IsFlagSet(c) && !AlwaysListed(c) && !console)   // 0x004798d0 / 0x00479910
             continue;
         CharacterMenuEntry entry;
         entry.character = c;
@@ -118,7 +131,7 @@ void GSMBMenu::LoadCharacterMenu()
         entry.lockedClip = m_charLibrary->FindClipIndex(name);
         snprintf(name, sizeof(name), "%i-blocked", c + 1);
         entry.blockedClip = m_charLibrary->FindClipIndex(name);
-        entry.unlocked = g_chapterData->IsFlagSet(c) ? 1 : 0;
+        entry.unlocked = (g_chapterData->IsFlagSet(c) || console) ? 1 : 0;
         entry.unk18 = 1;
         for (const CharacterTexts& t : kCharacterTexts) {
             if (t.character == c) {

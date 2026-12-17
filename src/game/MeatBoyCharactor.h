@@ -40,12 +40,21 @@ enum CharacterType
     CHAR_BROWNIE         = 5,    // Brownie            brownie
     CHAR_BANDAGEGIRL     = 6,    // BandageGirl        bandagegirl
     CHAR_MEATNINJA       = 7,    // MeatNinja          meatninja
+    // The console characters, left out of the PC build: their art,
+    // props and menu text are still in the PC data. Their code is taken
+    // from the Xbox 360 build (where they have other numbers: 0x17, 0xc,
+    // 0xe and 0x13); these PC slots are the ones the PC build leaves
+    // empty.
+    CHAR_GISH            = 8,    // (Gish, 360 0x17)   gish
+    CHAR_SPELUNKY        = 9,    // (Spelunky, 360 0xc) spelunky
     CHAR_NAIJA           = 10,   // Naija              naija
     CHAR_COMMANDERVIDEO  = 11,   // CommanderVideo     commander_video
     CHAR_RUNMAN          = 12,   // Runman             runman
     CHAR_GOOBALL         = 13,   // GooBall            wog
     CHAR_MRMINECRAFT     = 14,   // MrMinecraft        mrmine
+    CHAR_PINKKNIGHT      = 15,   // (Pink Knight, 360 0xe) cc
     CHAR_FLYWRENCH       = 16,   // FlyWrench          flywrench
+    CHAR_THENINJA        = 17,   // (The Ninja, 360 0x13) N
     CHAR_JILL            = 18,   // Jill               jill
     CHAR_VVVVVV          = 19,   // VVVVVV             vvvvvv
     CHAR_TOFUBOY         = 20,   // TofuBoy            tofuboy
