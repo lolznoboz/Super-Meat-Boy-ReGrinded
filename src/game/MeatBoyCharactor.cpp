@@ -2,6 +2,7 @@
 // per-character constructors (DefaultMeatBoy.cpp, ...).
 #include "MeatBoyCharactor.h"
 #include "MeatChunks.h"
+#include "SMBCharacters.h"
 #include "ReplayRecorder.h"
 #include "../engine/Animation.h"
 #include "../engine/Engine.h"
@@ -123,8 +124,8 @@ MeatBoyCharactor::MeatBoyCharactor(const std::string& libraryPath, int type)
     LoadProps(libraryPath);
     SetUpBoxes();
     // DefaultMeatBoy's constructor (0x004db560) adds the meat chunks.
-    if (m_type == CHAR_MEATBOY)
-        m_chunks = new MeatChunks;   // 0x004d8ee0
+    if (m_type == CHAR_MEATBOY || m_type == CHAR_SPRINTMEATBOY)
+        m_chunks = new MeatChunks;   // 0x004d8ee0 (SprintMeatBoy 0x004db9a0 too)
     // TODO: the hazard box (props value 10, 0x00517c80 -> +0x71c). The
     // original also binds the keys here (0x004e28e0), so the character
     // loaded last owns them until LoadCharacterSlot binds the player's;
@@ -143,6 +144,7 @@ MeatBoyCharactor::MeatBoyCharactor(const MeatBoyCharactor& source, int cloneInde
     m_isClone = 1;
     m_recorder = source.m_recorder;
     m_clips = source.m_clips;
+    m_extraClips = source.m_extraClips;   // each class's clone ctor copies its clips
     m_props = source.m_props;   // 0x004e0260
     SetUpBoxes();
     Log::Unindent(g_engineLog);
@@ -343,13 +345,17 @@ void MeatBoyCharactor::CreateClones()
         m_clones[i] = CloneCharacter(*this, i);
 }
 
-// 0x004e9460
+// The base class's part of 0x004e9460 (the classes without abilities).
+MeatBoyCharactor* MeatBoyCharactor::MakeClone(int cloneIndex) const
+{
+    return new MeatBoyCharactor(*this, cloneIndex);
+}
+
+// 0x004e9460: each type has its own clone constructor (0x004db500 for
+// DefaultMeatBoy, ...).
 MeatBoyCharactor* CloneCharacter(const MeatBoyCharactor& source, int cloneIndex)
 {
-    // Each type has its own clone constructor (0x004db500 for
-    // DefaultMeatBoy, ...); they differ only in the per-type state that is
-    // not rebuilt yet.
-    MeatBoyCharactor* clone = new MeatBoyCharactor(source, cloneIndex);
+    MeatBoyCharactor* clone = source.MakeClone(cloneIndex);
     clone->m_flags = (clone->m_flags & ~0x10000000u) | (source.m_flags & 0x10000000u);
     return clone;
 }
@@ -361,7 +367,7 @@ MeatBoyCharactor* CreateCharacter(int type, int secondPlayer, int notListed)
     // The subclass constructors: each passes its library (and its type,
     // except DefaultMeatBoy, which stores 0).
     bool isDefault = strcmp(LibraryName(type), LibraryName(CHAR_MEATBOY)) == 0 && type != CHAR_SPRINTMEATBOY;
-    MeatBoyCharactor* c = new MeatBoyCharactor(PlatformPath(LibraryName(type)), isDefault ? CHAR_MEATBOY : type);
+    MeatBoyCharactor* c = NewCharacterOfType(isDefault ? CHAR_MEATBOY : type, PlatformPath(LibraryName(type)));
     c->m_flags = (c->m_flags & ~0x10000000u) | ((uint32_t)secondPlayer << 28 & 0x10000000u);
     c->Initialize();
     if (!notListed)

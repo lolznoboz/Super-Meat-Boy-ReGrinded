@@ -107,3 +107,50 @@ FUN_0046f1a0,Lighting2D::Count,src/game/Lighting2D.cpp,done
 FUN_00468610,LightLayer::Render,src/game/SuperMeatBoy.cpp,done
 FUN_0048cd40,SMBPalette::BlocksLight,src/game/SMBPalette.cpp,partial
 FUN_00490b70,SMBPalette::BandageCollected (draw and touch skip),src/game/SMBPalette.cpp,partial
+FUN_004e9460,CloneCharacter / MakeClone,src/game/MeatBoyCharactor.cpp,done
+FUN_004eb7a0,DoubleJumpCharactor::Jump (TheKid; Ogmo 0x004e79f0),src/game/SMBCharacters.cpp,done
+FUN_004eb710,DoubleJumpCharactor::CanJump,src/game/SMBCharacters.cpp,done
+FUN_004eb7f0,DoubleJumpCharactor::Render,src/game/SMBCharacters.cpp,done
+FUN_004eb960,TheKid::Reset,src/game/SMBCharacters.cpp,done
+FUN_004e7a70,Ogmo::RecordFrame,src/game/SMBCharacters.cpp,done
+FUN_004e7a40,Ogmo::PlayFrame,src/game/SMBCharacters.cpp,done
+FUN_004ddf30,Machinarium::Jump,src/game/SMBCharacters.cpp,done
+FUN_004de170,Machinarium::Update,src/game/SMBCharacters.cpp,done
+FUN_004ddff0,Machinarium::Render,src/game/SMBCharacters.cpp,done
+FUN_004dcff0,FlyWrench::Jump,src/game/SMBCharacters.cpp,done
+FUN_004dcf90,FlyWrench::CanJump,src/game/SMBCharacters.cpp,done
+FUN_004dd040,FlyWrench::OnLeftKey,src/game/SMBCharacters.cpp,done
+FUN_004dd0d0,FlyWrench::GrabWall,src/game/SMBCharacters.cpp,done
+FUN_004ddc20,Jill::Update,src/game/SMBCharacters.cpp,partial
+FUN_004ddae0,Jill::Render,src/game/SMBCharacters.cpp,partial
+FUN_004dda30,Jill::OnJumpKey,src/game/SMBCharacters.cpp,done
+FUN_004db2d0,CommanderVideo::Update,src/game/SMBCharacters.cpp,partial
+FUN_004dad60,CommanderVideo::Render,src/game/SMBCharacters.cpp,partial
+FUN_004dac10,CommanderVideo::OnJumpKey,src/game/SMBCharacters.cpp,done
+FUN_004db370,CommanderVideo::GrabWall,src/game/SMBCharacters.cpp,done
+FUN_004dad00,CommanderVideo::PlayFrame,src/game/SMBCharacters.cpp,done
+FUN_004ec590,VVVVVV::OnSpecialKey,src/game/SMBCharacters.cpp,done
+FUN_004ec5c0,VVVVVV::SetFlipped,src/game/SMBCharacters.cpp,done
+FUN_004ec450,VVVVVV::Render,src/game/SMBCharacters.cpp,done
+FUN_004e80c0,Runman::Update,src/game/SMBCharacters.cpp,partial
+FUN_004e8050,Runman::OnSpecialKey,src/game/SMBCharacters.cpp,partial
+FUN_004e7570,Naija::Update,src/game/SMBCharacters.cpp,partial
+FUN_004e72c0,Naija::Render,src/game/SMBCharacters.cpp,partial
+FUN_004e74a0,Naija::OnSpecialKey,src/game/SMBCharacters.cpp,partial
+FUN_004dd350,StickyCharactor::Update (GooBall; HeadCrab 0x004dd680),src/game/SMBCharacters.cpp,done
+FUN_004dd310,StickyCharactor::OnSpecialKey,src/game/SMBCharacters.cpp,done
+FUN_004e5f00,MeatNinja::Update,src/game/SMBCharacters.cpp,done
+FUN_004e5be0,MeatNinja::CanDie,src/game/SMBCharacters.cpp,done
+FUN_004e5b90,MeatNinja::StartPuff,src/game/SMBCharacters.cpp,done
+FUN_004e5e10,MeatNinja::DrawPuffs,src/game/SMBCharacters.cpp,done
+FUN_004ec190,Tim::Update,src/game/SMBCharacters.cpp,done
+FUN_004ebcd0,Tim::Remember,src/game/SMBCharacters.cpp,done
+FUN_004ec010,Tim::Rewind,src/game/SMBCharacters.cpp,done
+FUN_004ec0d0,Tim::OnSpecialKey,src/game/SMBCharacters.cpp,done
+FUN_004da680,AlienHominid::Update,src/game/SMBCharacters.cpp,done
+FUN_004da5e0,AlienHominid::OnSpecialKey,src/game/SMBCharacters.cpp,done
+FUN_004da2e0,AlienHominid::Fire,src/game/SMBCharacters.cpp,done
+FUN_004da550,AlienHominid::DrawBullets,src/game/SMBCharacters.cpp,done
+FUN_004dcbd0,DrFetus::Update,src/game/SMBCharacters.cpp,partial
+FUN_004dc430,DrFetus::CanDie,src/game/SMBCharacters.cpp,done
+FUN_004dc090,SprintMeatBoy::Update,src/game/SMBCharacters.cpp,done

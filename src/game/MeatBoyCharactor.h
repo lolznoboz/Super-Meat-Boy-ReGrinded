@@ -160,13 +160,21 @@ public:
     void Initialize();
     // vtable +0x2c, 0x004e0e30: makes the 40 clones (0x004e9460).
     virtual void CreateClones();
+    // 0x004e9460: a clone of this character's own class (each class has
+    // its clone constructor, e.g. 0x004db3c0).
+    virtual MeatBoyCharactor* MakeClone(int cloneIndex) const;
 
     // vtable +0x1c, 0x004e3000 after 0x004e1830 (each type's update, e.g.
     // DefaultMeatBoy 0x004dc040, plays a ghost back first): one step of
     // movement, recorded for the replay.
     virtual void Update();
-    // 0x004e1830 then 0x004e3000.
+    // 0x004e3000: the step after the playback.
     void UpdateMovement();
+    // vtable +0x14: adds the class's own state to this step's keyframe
+    // (bit 30 of its bits; empty in the base class, 0x004e1bd0).
+    virtual void RecordFrame() {}
+    // vtable +0x18: a ghost reads it back from a new keyframe (0x004e1bc0).
+    virtual void PlayFrame() {}
     // vtable +0x20, 0x004e2260 (DefaultMeatBoy 0x004dbfb0 adds its meat
     // chunks, 0x004d90a0): the replay's ghosts (vtable +0x24, 0x004e22f0), then the
     // character (0x004e1db0) unless the replay is playing.
@@ -201,7 +209,7 @@ public:
     // when the level is played normally.
     virtual void Die();
     // vtable +0x70, 0x004e0aa0
-    virtual bool CanDie() const { return true; }
+    virtual bool CanDie() { return true; }
 
     // 0x004e28e0: binds the keys (and the pad) to this character.
     void BindKeys();
@@ -245,10 +253,16 @@ protected:
     void UpdateAirborne();
     // 0x004e1830: a ghost (a clone) follows its attempt's keyframes.
     void PlayBack();
-    // 0x004e22f0: draws the ghosts of the replay.
+    // vtable +0x24, 0x004e22f0: draws the ghosts of the replay.
     void RenderGhosts();
-    // 0x004e1db0(this, NULL, 0): draws the character.
-    void Draw();
+    // 0x004e1db0: draws the character with the clip of its state, or with
+    // `clip` (then no state change follows it); its effects unless
+    // `noEffects`.
+    void Draw(FlashLibraryInstance* clip = nullptr, bool noEffects = false);
+    // How a ghost is drawn in 0x004e22f0's loop. The classes with their
+    // own clip states override the loop (vtable +0x24) only to draw that
+    // clip; here it is their override instead.
+    virtual void DrawAsGhost(const MeatBoyCharactor& owner) { (void)owner; Draw(); }
     // 0x004e07b0: starts effect `type` at the character, its offset's x
     // and y times `dir`, its size times `scale`; in the replay too.
     void StartEffect(int type, const float* dir, const float* scale);

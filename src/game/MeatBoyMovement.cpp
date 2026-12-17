@@ -409,7 +409,7 @@ void MeatBoyCharactor::PlayBack()
             float scale[2] = { (bits & 0x1000) ? -1.0f : 1.0f, 1.0f };
             StartEffect(effect - 1 < 0 ? 0 : effect - 1, dir, scale);   // 0x004e07b0
         }
-        // vtable +0x18 (empty here)
+        PlayFrame();   // vtable +0x18
         return;
     }
     if (!next)
@@ -459,15 +459,15 @@ void MeatBoyCharactor::StartGhosts()
 // meat chunks.
 void MeatBoyCharactor::Update()
 {
+    PlayBack();
     UpdateMovement();
     if (m_chunks && !m_isClone)
         m_chunks->Update(this);   // 0x004d9420
 }
 
-// 0x004e3000, after 0x004e1830 (PlayBack)
+// 0x004e3000 (each class's update runs 0x004e1830, PlayBack, first)
 void MeatBoyCharactor::UpdateMovement()
 {
-    PlayBack();
     m_flags &= ~CHARF_CLIP_CHANGED;
     if (SMBPalette* palette = SMBPalette_Current())
         palette->AddChecks(0x3f);   // 0x00489d10
@@ -515,7 +515,8 @@ void MeatBoyCharactor::UpdateMovement()
     }
 
     if (m_recordFrame && !m_isClone && m_recorder) {
-        // This step's keyframe (vtable +0x14 first, empty here).
+        // This step's keyframe: the class's own state first.
+        RecordFrame();   // vtable +0x14
         uint32_t bits = m_recordFrame->bits;
         bits = (bits & ~0x2000u) | ((m_flags << 13) & 0x2000);            // facing
         bits = (bits & ~0x4000u) | ((m_flags << 5) & 0x4000);             // on a slope
@@ -896,28 +897,31 @@ void MeatBoyCharactor::RenderGhosts()
     if (m_isClone || !m_recorder || m_recorder->Recording())
         return;
     for (int i = 0; i < m_recorder->NumAttempts() && i < NUM_CLONES; ++i)
-        m_clones[i]->Draw();
+        m_clones[i]->DrawAsGhost(*this);
 }
 
-// 0x004e1db0(this, NULL, 0). TODO: the replay ghost's alpha (+0xa40:
+// 0x004e1db0. TODO: the replay ghost's alpha (+0xa40:
 // 0.35) and the light (0x00502d70).
-void MeatBoyCharactor::Draw()
+void MeatBoyCharactor::Draw(FlashLibraryInstance* special, bool noEffects)
 {
-    FlashLibraryInstance* clip = CurrentClip();
-    if (!clip)
-        return;
-    clip->m_time = m_clipTime;
-    if (m_anim == ANIM_DEATH && !clip->IsPlaying()) {
-        if (m_isClone)
-            return;
-        m_flags |= CHARF_RESPAWN;
-    }
-    if (m_anim == ANIM_APPEAR && !clip->IsPlaying()) {
-        SetAnim(ANIM_IDLE);
+    FlashLibraryInstance* clip = special;
+    if (!clip) {
         clip = CurrentClip();
         if (!clip)
             return;
         clip->m_time = m_clipTime;
+        if (m_anim == ANIM_DEATH && !clip->IsPlaying()) {
+            if (m_isClone)
+                return;
+            m_flags |= CHARF_RESPAWN;
+        }
+        if (m_anim == ANIM_APPEAR && !clip->IsPlaying()) {
+            SetAnim(ANIM_IDLE);
+            clip = CurrentClip();
+            if (!clip)
+                return;
+            clip->m_time = m_clipTime;
+        }
     }
     clip->m_colorMult[3] = 1.0f;
 
@@ -955,12 +959,13 @@ void MeatBoyCharactor::Draw()
     clip->m_scale[1] = 0.0f < m_props.values[7] ? -m_halfSize[1] : m_halfSize[1];
     clip->m_skew[0] = clip->m_skew[1] = lean;
     clip->Render();
-    m_clipTime = clip->m_time;
+    m_clipTime = clip->m_time;   // the given clip's time too
 
     // One-shot clips lead on to the next state when they end.
-    if (!clip->IsPlaying())
+    if (!special && !clip->IsPlaying())
         NextAnim(clip);
-    DrawEffects();   // 0x004e2390
+    if (!noEffects)
+        DrawEffects();   // 0x004e2390
 }
 
 // The rest of 0x004e1db0: the state after a one-shot clip.
