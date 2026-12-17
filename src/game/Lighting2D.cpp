@@ -128,7 +128,9 @@ void Lighting2D::CreateResources()
         v[0] = 0.0f;
         v[1] = 0.0f;
         memcpy(&v[2], &middle, 4);
-        const float step = 0.161099f;   // 0x3e24f951
+        // 0x3e24f951: 2 pi / 39, so the 40th rim point lands back on the
+        // first and the fan closes.
+        const float step = 0.16110732f;
         Matrix44 turn;
         turn.SetScaleRotateTranslate(nullptr, &step, nullptr);   // 0x00452280
         float point[2] = { 0.0f, 1.0f };
