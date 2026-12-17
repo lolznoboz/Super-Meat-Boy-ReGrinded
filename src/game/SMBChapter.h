@@ -137,6 +137,10 @@ public:
     std::string m_bossIntro;              // +0x2bc
     std::string m_bossOutro;              // +0x2dc
     int m_overrideChar = -1;              // +0x308 "overridechar" - 1
+
+    // 0x004703e0: whether the character may be switched in the level
+    // being played; *forced is the character the level wants.
+    bool CanSwitchCharacter(int* forced) const;
 };
 
 extern SMBChapter* g_chapter;   // &g_game->m_chapter (DAT_0070a1a0 + 0x50)

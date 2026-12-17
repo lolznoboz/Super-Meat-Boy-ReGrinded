@@ -433,4 +433,38 @@ void SMBChapter::StopMusic()
     m_menuRetro.Stop();
 }
 
+// 0x004703e0: only on the light and dark worlds of a chapter, and not
+// in a level with a character of its own. TODO: the race mode
+// (DAT_0070aca8) takes the chapter and side of its current level
+// (+0x1e0, 0x10 bytes each, indexed by +0x04).
+bool SMBChapter::CanSwitchCharacter(int* forced) const
+{
+    int chapter = m_chapter;
+    int side = m_side;
+    if (chapter == 9) {   // Super Meat World
+        *forced = 0;
+        return false;
+    }
+    if (chapter != 7 && chapter != 6) {
+        if (side == 0 || side == 1) {
+            if (m_overrideChar == -1) {
+                *forced = 0;
+                return true;
+            }
+            *forced = m_overrideChar;
+            return false;
+        }
+        return false;   // the warp zones
+    }
+    // Chapters 6 and 7: never, and chapter 7 wants character 6.
+    if (side != 0 && side != 1)
+        return false;
+    if (chapter == 7) {
+        *forced = 6;
+        return false;
+    }
+    *forced = 0;
+    return false;
+}
+
 } // namespace SMB_1

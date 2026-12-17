@@ -49,19 +49,6 @@ static FlashLibrary* LoadLibrary(const char* path)
 // Sub-menu libraries. Each sub-menu object's Load (vtable slot 2) is only
 // rebuilt as far as the libraries and clips it takes; their screens are TODO.
 
-// 0x004d05b0: the popup library the popup menus share (reference counted).
-static FlashLibrary* g_titlePopupLibrary = nullptr;   // DAT_0070af88
-static int           g_titlePopupRefs = 0;            // DAT_0070af90
-
-static void TitlePopup_AddRef()
-{
-    if (!g_titlePopupLibrary) {
-        g_titlePopupLibrary = LoadLibrary("/Menus/titlepopup.am");
-        g_titlePopupLibrary->m_ignorePause = 1;
-    }
-    ++g_titlePopupRefs;
-}
-
 // 0x004bc800: the online chapter list's loading screen.
 static FlashLibrary* g_chapterLoadLibrary = nullptr;
 
@@ -233,6 +220,14 @@ GSMBMenu::GSMBMenu()
     title.flags = AUDIOCUE_MUSIC | AUDIOCUE_LOOP;
     title.path = "audio/smbtitleloop.wav";
     g_titleMusic = AudioCue::Create(title);
+    // 0x004bed6b: the popups take their clips (vtable +0x08). TODO: the
+    // leaderboard, settings, replays, online chapter, upsell and "move on"
+    // popups.
+    m_credits.Init();
+    m_howToPlay.Init();
+    m_statistics.Init();
+    m_controls.Init();
+    m_charSwitch.Init();
     g_menu = this;
 }
 
@@ -393,13 +388,21 @@ void GSMBMenu::Render()
         // TODO: the other menu screens.
         break;
     }
+    // Last, the popup over the menu (vtable +0x1c).
+    if (m_popup)
+        m_popup->Render();
 }
 
 // 0x004cdd00 (the title, world map and level select states)
 void GSMBMenu::Update()
 {
     // TODO: the HUD messages (0x00457090), the profile sign-in checks, the
-    // online chapter and the menus' own popups (+0x1000, +0x101c).
+    // online chapter and the popup at +0x101c.
+    if (m_popup) {
+        m_popup->Update();          // vtable +0x18
+        if (m_popup->IsFinished())  // 0x004d1330
+            m_popup = nullptr;
+    }
     if (m_state == MENU_CHARACTER_PICKED && m_charSelect && !m_charSelect->IsPlaying()) {
         StartWithCharacter();   // 0x004c9b10
         m_state = MENU_CHARACTERS;
@@ -604,8 +607,7 @@ void GSMBMenu::MainMenuSelect()
         ShowLeaderboards();   // 0x004cbbb0
         break;
     case MAINMENU_STATS:
-        // TODO: 0x004cc630 opens the stats.
-        Log_Printf(g_engineLog, "TODO: stats");
+        ShowStatistics();   // 0x004cc630
         break;
     case MAINMENU_REPLAYS:
         // TODO: 0x004cc1e0(0) opens the replays (0x004cc8f0 in the demo).

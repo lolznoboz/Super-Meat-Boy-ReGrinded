@@ -52,6 +52,7 @@ add_executable(SuperMeatBoy WIN32
     src/game/SMBMenu.cpp
     src/game/SMBMenuLevelSelect.cpp
     src/game/SMBMenuPause.cpp
+    src/game/SMBPopupMenu.cpp
     src/game/SMBChapter.cpp
     src/game/SMBChapterData.cpp
     src/game/SMBEditor.cpp

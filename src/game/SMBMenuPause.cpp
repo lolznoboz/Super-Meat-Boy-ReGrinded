@@ -241,8 +241,7 @@ void GSMBMenu::PauseSelect()
         g_game->ClosePauseMenu();   // 0x00466f20
         break;
     case PAUSE_CHARACTER:
-        // TODO: the character popup (+0xf48, its vtable +0xc).
-        Log_Printf(g_engineLog, "TODO: switch character");
+        OpenPopup(&m_charSwitch);
         break;
     case PAUSE_MAP:
         // TODO: the race mode skips the level instead (0x00479480,
@@ -435,16 +434,13 @@ void GSMBMenu::HelpSelect()
 {
     switch (m_helpSelection) {
     case HELP_HOW_TO_PLAY:
-        // TODO: the "how to play" popup (+0xb58, its vtable +0xc).
-        Log_Printf(g_engineLog, "TODO: how to play");
+        OpenPopup(&m_howToPlay);
         break;
     case HELP_CONTROLS:
-        // TODO: the controls popup (+0xef4).
-        Log_Printf(g_engineLog, "TODO: controls");
+        OpenPopup(&m_controls);
         break;
     case HELP_CREDITS:
-        // TODO: the credits popup (+0xb0c).
-        Log_Printf(g_engineLog, "TODO: credits");
+        OpenPopup(&m_credits);
         break;
     case HELP_SETTINGS:
         // TODO: the settings popup (0x004cc240: +0xba4); not in the race
@@ -457,6 +453,20 @@ void GSMBMenu::HelpSelect()
     default:
         break;
     }
+}
+
+// The popups are opened the same way everywhere: made current, then
+// their vtable +0x0c.
+void GSMBMenu::OpenPopup(SMBPopupMenu* popup)
+{
+    m_popup = popup;
+    popup->Open();
+}
+
+// 0x004cc630
+void GSMBMenu::ShowStatistics()
+{
+    OpenPopup(&m_statistics);
 }
 
 // 0x004c0930

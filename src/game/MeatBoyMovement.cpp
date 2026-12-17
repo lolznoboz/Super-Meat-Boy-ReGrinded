@@ -8,7 +8,9 @@
 #include "MeatChunks.h"
 #include "MeatHUD.h"
 #include "ReplayRecorder.h"
+#include "SMBChapterData.h"
 #include "SMBGameCamera.h"
+#include "SMBMenu.h"
 #include "SMBPalette.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
@@ -352,11 +354,13 @@ void MeatBoyCharactor::Reset()
     m_cameraTarget[1] = m_position[1];
 }
 
-// 0x004e0e60 (DefaultMeatBoy 0x004dbf50 then bursts into meat chunks).
-// TODO: the save's death count (0x00477ec0: +0x38ac, and +0x3960 = 0),
-// when the level is played normally and not online.
+// 0x004e0e60 (DefaultMeatBoy 0x004dbf50 then bursts into meat chunks):
+// the death counts in the save (0x00477ec0) when the level is played
+// normally: not in the race mode, not a replay clone, and recording.
 void MeatBoyCharactor::Die()
 {
+    if (g_menuStartsLevel == 0 && m_isClone == 0 && m_recorder && m_recorder->Recording())
+        g_chapterData->CountDeath();
     if (m_chunks && !m_isClone)
         m_chunks->Spawn(m_position);   // 0x004d92f0
 }

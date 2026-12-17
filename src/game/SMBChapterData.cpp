@@ -49,7 +49,7 @@ void SMBChapterData::Reset()
     m_unk38a0 = 0;
     m_flags = 0;
     m_chapterUnlocks = 0;
-    m_unk38ac = 0;
+    m_deaths = 0;
     // TODO: +0x38c0, +0x38c4, +0x38b0 = 0; +0x38b4, +0x38b8 = -1.
 }
 
@@ -107,6 +107,28 @@ int SMBChapterData::TotalPercent(int bonus) const
     }
     int percent = (int)ceil((double)((float)done / 417.0f * 100.0f));   // 0x005cfdf0
     return bonus == 1 ? percent + extra : percent;
+}
+
+// 0x004793a0
+int SMBChapterData::LightPercent() const
+{
+    int beaten = 0;
+    for (int c = 0; c < 8; ++c)
+        beaten += m_chapters[c].lightBeaten;
+    if (beaten == 0)
+        return 0;
+    return (int)ceil((double)((float)beaten / 125.0f * 100.0f));   // 0x005cfdf0
+}
+
+// 0x004791d0
+int SMBChapterData::DarkPercent() const
+{
+    int beaten = 0;
+    for (int c = 0; c < 8; ++c)
+        beaten += m_chapters[c].darkBeaten;
+    if (beaten == 0)
+        return 0;
+    return (int)ceil((double)((float)beaten / 125.0f * 100.0f));
 }
 
 // 0x00477f60
@@ -208,7 +230,7 @@ void SMBChapterData::SetDefaults()
 // 0x0047a080
 void SMBChapterData::ReadSave()
 {
-    m_unk38ac = 0;
+    m_deaths = 0;
     m_unk38a0 = 0;
     UserProfile* profile = CurrentProfile();
     if (!(profile->IsSignedIn() && profile->m_ready == 1 && profile->FileExists(kSaveName) &&
@@ -246,7 +268,7 @@ void SMBChapterData::ReadSave()
         file->Rewind();   // the old format has no magic
     profile->Read(file, &m_flags, 4);
     profile->Read(file, &m_chapterUnlocks, 4);
-    profile->Read(file, &m_unk38ac, 4);
+    profile->Read(file, &m_deaths, 4);
     profile->Read(file, &m_unk38a0, 4);
     for (ChapterRecord& rec : m_chapters) {
         profile->Read(file, &rec.lightBeaten, 1);
@@ -512,7 +534,7 @@ struct SaveSnapshot
 {
     uint32_t      flags;                      // +0x00 m_flags
     uint32_t      chapterUnlocks;             // +0x04
-    int           unk38ac;                    // +0x08
+    int           deaths;                     // +0x08
     int           numLevels;                  // +0x0c 600 (read back into m_unk38a0)
     ChapterRecord chapters[kNumChapters];     // +0x10
     LevelRecord   levels[kNumLevelRecords];   // +0x88
@@ -530,7 +552,7 @@ static DWORD WINAPI WriteSave(void* param)
         if (file) {
             profile->Write(file, &save->flags, 4);
             profile->Write(file, &save->chapterUnlocks, 4);
-            profile->Write(file, &save->unk38ac, 4);
+            profile->Write(file, &save->deaths, 4);
             profile->Write(file, &save->numLevels, 4);
             for (const ChapterRecord& rec : save->chapters) {
                 profile->Write(file, &rec.lightBeaten, 1);
@@ -565,7 +587,7 @@ void SMBChapterData::Save(int async)
     SaveSnapshot* save = new SaveSnapshot;
     save->flags = m_flags;
     save->chapterUnlocks = m_chapterUnlocks;
-    save->unk38ac = m_unk38ac;
+    save->deaths = m_deaths;
     save->numLevels = kNumLevelRecords;
     memcpy(save->chapters, m_chapters, sizeof(save->chapters));
     memcpy(save->levels, m_levels, sizeof(save->levels));

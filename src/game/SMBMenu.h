@@ -4,6 +4,7 @@
 // select (SMBMenuLevelSelect.cpp).
 #pragma once
 
+#include "SMBPopupMenu.h"
 #include "engine/Audio.h"
 #include "engine/RenderLayer.h"
 #include <stdint.h>
@@ -352,6 +353,11 @@ public:
     // 0x004cbbb0: the leaderboards, or (without Steam) the notice that
     // they cannot be reached.
     void ShowLeaderboards();
+    // 0x004cc630: the statistics popup.
+    void ShowStatistics();
+    // The popup over the menu (+0x1000): set by the help & options items
+    // and the main menu, and let go of once it has closed.
+    void OpenPopup(SMBPopupMenu* popup);
     // 0x004cbaa0: "do you wish to leave the game?"
     void ConfirmExit();
     // 0x004cd5a0: covers the screen, then back to the title.
@@ -473,6 +479,12 @@ public:
     MainMenuItem          m_onlinePauseItems[4];            // +0x7ac the pause menu's first four
     FlashElement*         m_mainMenuButtonB = nullptr;      // +0x7fc "buttonb" in mainmenu1
     int                   m_mainMenuButtonBClip = -1;       // +0x804 its clip
+    SMBCreditMenu         m_credits;                        // +0xb0c
+    SMBHowToPlayMenu      m_howToPlay;                      // +0xb58
+    SMBStatisticsMenu     m_statistics;                     // +0xd48
+    SMBControlsMenu       m_controls;                       // +0xef4
+    SMBCharSwitch         m_charSwitch;                     // +0xf48
+    SMBPopupMenu*         m_popup = nullptr;                // +0x1000 the popup shown
     uint16_t              m_unk1038 = 0;                    // +0x1038
     class AudioCue*       m_worldMusic = nullptr;           // +0x874 audio/smbworldloop.wav
     SoundInstance         m_worldMusicInstance;             // +0x878

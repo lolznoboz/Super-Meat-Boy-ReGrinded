@@ -72,6 +72,16 @@ public:
     // 0x004795b0: the whole game's completion in percent; with `bonus` 1
     // one more for every chapter with flag 0x20.
     int TotalPercent(int bonus) const;
+    // 0x004793a0 / 0x004791d0: the light / dark world levels beaten, in
+    // percent of 125.
+    int LightPercent() const;
+    int DarkPercent() const;
+    // 0x00477ec0: a death in a level played normally.
+    void CountDeath()
+    {
+        ++m_deaths;
+        m_unk3960 = 0;
+    }
     // 0x004798d0: whether bit `bit` of m_flags is set (always, but for 7,
     // when the menu started a level).
     bool IsFlagSet(int bit) const;
@@ -137,7 +147,7 @@ public:
     LevelRecord   m_levels[kNumLevelRecords];                // +0x60
     LevelRecord   m_levels2[kNumLevelRecords];               // +0x1c80 (TODO: what it holds)
     int           m_unk38a0 = 0;                             // +0x38a0 saved
-    int           m_unk38ac = 0;                             // +0x38ac saved
+    int           m_deaths = 0;                              // +0x38ac saved; the statistics' total deaths
     uint8_t       m_warpBandageCount = 0;                    // +0x38b0 bandages found in the warp zone so far
     int           m_warpBandages[2] = { -1, -1 };            // +0x38b4 their levels
     int           m_currentChapter = 0;                      // +0x38bc
@@ -147,6 +157,7 @@ public:
     ChapterRecord m_chapters[kNumChapters];                  // +0x38cc
     uint32_t      m_flags = 1;                               // +0x3950 unlocks and story flags
     uint32_t      m_chapterUnlocks = 0x101;                  // +0x3954 bit (chapter - 1)
+    int           m_unk3960 = 0;                             // +0x3960 cleared by a death
     int           m_warpCleared = 0;                         // +0x3a2c the warp zone's last level was beaten
 };
 
