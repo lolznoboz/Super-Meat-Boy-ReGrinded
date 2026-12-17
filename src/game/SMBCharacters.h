@@ -7,6 +7,8 @@
 #include "MeatBoyCharactor.h"
 #include "../engine/LevelBase.h"
 #include "../engine/SceneObject2D.h"
+#include "RibbonEmitter.h"
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -104,11 +106,12 @@ private:
 
 // Jill (vtable 0x00686924, from 0x004dd7f0, Jill.cpp): pressing jump while
 // falling slows her to 10, and the slow fall clip plays while it is held.
-// TODO: her ribbon (the RibbonEmitter at +0xa50).
+// A thin black ribbon follows her.
 class Jill : public MeatBoyCharactor
 {
 public:
     using MeatBoyCharactor::MeatBoyCharactor;
+    Jill(const std::string& libraryPath, int type);
     MeatBoyCharactor* MakeClone(int cloneIndex) const override;
 
     void Update() override;                        // 0x004ddc20
@@ -122,13 +125,13 @@ public:
 
 private:
     int m_slowFall = 0;         // +0xa4c
+    std::unique_ptr<RibbonEmitter> m_ribbon;   // +0xa50 (none on a clone)
 };
 
 // Commander Video (vtable 0x00685fe0, from 0x004da810): at the top of a
 // jump with the key held, or when it is pressed again in the air, he
 // floats for half a second (once until he lands or holds a wall).
-// TODO: his rainbow trail (the vertex stream at +0xa64, the 100 points
-// at +0xa68 and their colours at 0x0070b0e0).
+// A rainbow of five stripes trails him (not his ghosts).
 class CommanderVideo : public MeatBoyCharactor
 {
 public:
@@ -156,6 +159,26 @@ private:
     float m_lastVelocity = 0.0f;   // +0xa54 the last step's vertical velocity
     int   m_canFloat = 0;       // +0xa58
     float m_floatClipTime = 0.0f;  // +0xa78
+
+    // The rainbow: his last 100 positions as one strip, 4 high, drawn
+    // five times a stripe apart.
+    class Trail
+    {
+    public:
+        Trail();    // 0x004daac0 and the points (malloc(800))
+        ~Trail();   // 0x004dabb0
+        void AddPoint(const float* point);   // 0x004daa10
+        void Clear() { m_next = 0; m_count = 0; }
+        void Draw();                         // the first part of 0x004dad60
+    private:
+        enum { NUM_POINTS = 100 };
+        VertexBuffer* m_buffer = nullptr;   // (held by the stream)
+        VertexStream* m_stream = nullptr;   // +0xa64
+        float m_points[NUM_POINTS][2] = {}; // +0xa68
+        int   m_next = 0;                   // +0xa70
+        int   m_count = 0;                  // +0xa74
+    };
+    std::unique_ptr<Trail> m_trail;   // none on a clone
 };
 
 // VVVVVV (vtable 0x006871fc, from 0x004ec2d0): the special key on the
@@ -184,17 +207,22 @@ private:
 
 // Runman (vtable 0x00686fd4, from 0x004e7cf0, Runman.cpp): the special
 // key is a sprint of at most four seconds; the next can start once those
-// four seconds have passed. TODO: his ribbon (+0xa4c, points at +0xa50).
+// four seconds have passed. A fading red ribbon follows him while he
+// sprints, then shrinks to where the sprint ended.
 class Runman : public MeatBoyCharactor
 {
 public:
     using MeatBoyCharactor::MeatBoyCharactor;
+    Runman(const std::string& libraryPath, int type);
     MeatBoyCharactor* MakeClone(int cloneIndex) const override;
 
     void Update() override;                            // 0x004e80c0
+    void Render() override;                            // 0x004e7f80
     void OnSpecialKey(const KeyState* key) override;   // 0x004e8050
 
 private:
+    std::unique_ptr<RibbonEmitter> m_ribbon;   // +0xa4c (none on a clone)
+    float m_sprintEnd[2] = {};                 // +0xa50 where the last sprint ended
     // +0xa48: bit 0 a sprint can start, bit 1 sprinting, the rest the
     // milliseconds since the last start (times 4).
     uint32_t m_sprint = 1;
@@ -203,7 +231,8 @@ private:
 // Naija (vtable 0x00686e7c, from 0x004e6f10): holding the special key in
 // the air charges (slow fall, half the steering); letting go dashes the
 // way she faces for 0.16 seconds. One dash until she touches a tile.
-// TODO: her ribbon (+0xa80, points at +0xa60).
+// A fading orange ribbon follows her dash, then shrinks to where it
+// ended.
 class Naija : public MeatBoyCharactor
 {
 public:
@@ -228,9 +257,11 @@ private:
     float m_dashTime = 0.0f;    // +0xa54 seconds of dash left
     int   m_dashing = 0;        // +0xa58
     int   m_attackPose = 0;     // +0xa5c
+    float m_dashEnd[2] = {};    // +0xa60 where the ribbon shrinks to
     float m_chargeTime = 0.0f;  // +0xa70 the charge clip's time
     float m_attackTime = 0.0f;  // +0xa74 the attack clip's time
     int   m_dashReady = 1;      // +0xa7c
+    std::unique_ptr<RibbonEmitter> m_ribbon;   // +0xa80 (none on a clone)
 };
 
 // Goo Ball (vtable 0x00686808, from 0x004dd190) and Headcrab (the same

@@ -9,8 +9,11 @@
 #include "../engine/Animation.h"
 #include "../engine/Engine.h"
 #include "../engine/Keyboard.h"
+#include "../engine/Graphics.h"
+#include "../engine/VertexBuffer.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 namespace SMB_1 {
 
@@ -298,6 +301,14 @@ void FlyWrench::Land()
 // ---------------------------------------------------------------------------
 // Jill
 
+// 0x004dd7f0: a ribbon of 10 points, 2 wide and black, narrowing to 0.
+Jill::Jill(const std::string& libraryPath, int type)
+    : MeatBoyCharactor(libraryPath, type)
+{
+    RibbonDesc desc = { { 2.0f, 0.0f }, { { 0, 0, 0, 1 }, { 0, 0, 0, 1 } }, 10 };   // DAT_006f82dc
+    m_ribbon.reset(new RibbonEmitter(desc));   // 0x0051c130
+}
+
 MeatBoyCharactor* Jill::MakeClone(int cloneIndex) const
 {
     return new Jill(*this, cloneIndex);
@@ -313,7 +324,10 @@ void Jill::Update()
             m_slowFall = 0;
         if (airborne && m_velocity[1] < -100.0f)
             m_slowFall = 0;
-        // TODO: the ribbon follows her (0x0051c330, its vtable +8).
+        if (m_ribbon) {
+            m_ribbon->AddPoint(m_position);   // 0x0051c330
+            m_ribbon->Build();
+        }
     }
     UpdateMovement();   // 0x004e3000
 }
@@ -323,11 +337,13 @@ void Jill::Render()
     FlashLibraryInstance* clip = m_extraClips.empty() ? nullptr : m_extraClips[0];
     if (m_slowFall == 1 && m_anim != ANIM_DEATH && clip) {
         RenderGhosts();   // vtable +0x24
-        // TODO: the ribbon (its vtable +4) unless a clone.
+        if (!m_isClone && m_ribbon)
+            m_ribbon->Draw();
         Draw(clip);
         return;
     }
-    // TODO: the ribbon unless a clone.
+    if (!m_isClone && m_ribbon)
+        m_ribbon->Draw();
     MeatBoyCharactor::Render();
 }
 
@@ -383,6 +399,109 @@ CommanderVideo::CommanderVideo(const std::string& libraryPath, int type)
     : MeatBoyCharactor(libraryPath, type)
 {
     m_gravity = m_props.values[7];
+    m_trail.reset(new Trail());
+}
+
+CommanderVideo::Trail::Trail()
+{
+    VertexBufferDesc desc = {};
+    desc.size = 200 * 12;   // two float2 + D3DCOLOR vertices a point
+    desc.stride = 12;
+    desc.usage = 5;
+    desc.frequency = 1;
+    m_buffer = VertexBuffer_Create(desc);   // 0x00515d70
+    m_stream = VertexStream_Create(1, 200, 200, PRIM_TRIANGLESTRIP, &m_buffer, g_declPos2Color);   // 0x00515fb0
+    // TODO: registers the buffers as device callbacks (0x004f3570 /
+    // 0x004f3610 with 0x004daac0 / 0x004dabb0).
+}
+
+CommanderVideo::Trail::~Trail()
+{
+    delete m_stream;
+    delete m_buffer;
+}
+
+void CommanderVideo::Trail::AddPoint(const float* point)
+{
+    m_points[m_next][0] = point[0];
+    m_points[m_next][1] = point[1];
+    m_count = m_count + 1 < NUM_POINTS ? m_count + 1 : NUM_POINTS;
+    int next = m_next + 1;
+    if (NUM_POINTS - 1 < next)
+        next = 0;
+    else if (next < 0)
+        next = NUM_POINTS - 1;
+    m_next = next;
+}
+
+void CommanderVideo::Trail::Draw()
+{
+    if (!m_stream || m_count < 2)
+        return;
+    float* v = (float*)VertexBuffer_Lock(m_buffer);   // 0x00515e60
+    if (!v)
+        return;
+    int newest = m_next - 1;
+    if (NUM_POINTS - 1 < newest)
+        newest = 0;
+    else if (newest < 0)
+        newest = NUM_POINTS - 1;
+
+    // Each point is a pair 2 above and 2 below it. The newest is opaque;
+    // the rest fade from 1 - 1/count by 0.93 a point.
+    const float* p = m_points[newest];
+    v[0] = p[0];
+    v[1] = p[1] - 2.0f;
+    ((uint32_t*)v)[2] = 0xffffffff;
+    v[3] = p[0];
+    v[4] = p[1] + 2.0f;
+    ((uint32_t*)v)[5] = 0xffffffff;
+    int numVertices = 2;
+    float alpha = 1.0f - 1.0f / (float)m_count;
+    for (int age = 1; age < m_count; ++age) {
+        // The original wraps by 99, not 100; kept as it is.
+        int i = newest - age;
+        if (i < 0)
+            i += NUM_POINTS - 1;
+        const float* q = m_points[i];
+        uint32_t colour = (uint32_t)(int)(alpha * 255.0f) << 24 | 0xffffff;
+        float* w = v + numVertices * 3;
+        w[0] = q[0];
+        w[1] = q[1] - 2.0f;
+        ((uint32_t*)w)[2] = colour;
+        w[3] = q[0];
+        w[4] = q[1] + 2.0f;
+        ((uint32_t*)w)[5] = colour;
+        numVertices += 2;
+        alpha *= 0.93f;
+        if (alpha <= 0.0f)
+            alpha = 0.0f;
+    }
+    VertexBuffer_Unlock(m_buffer);   // 0x00515f50
+    m_stream->vertexCount = (uint32_t)numVertices;
+    m_stream->primitiveCount = (uint32_t)numVertices - 2;
+
+    g_graphics->ClearPixelStages();   // 0x004f2af0
+    g_graphics->ClearTexGens();       // 0x004f2b10
+    g_graphics->SetPixelStage(SRC_VERTEXCOLOR, 0, SRC_CONSTANT1, 0, OP_MODULATE, OUT_RESULT);
+    g_graphics->EditMatrix(0).SetIdentity();
+    g_graphics->SetRenderState(RS_CULLMODE, 0);
+    // DAT_0070b0e0: purple, pink, teal, orange, yellow.
+    static const uint32_t kStripes[5][4] = {
+        { 0x3ec4c4c5, 0x3eaeaeaf, 0x3f038384, 0x3f800000 },
+        { 0x3f6ceced, 0x3f008081, 0x3f22a2a3, 0x3f800000 },
+        { 0x3eaeaeaf, 0x3f2cacad, 0x3f1f9fa0, 0x3f800000 },
+        { 0x3f800000, 0x3f2fafb0, 0x3e989899, 0x3f800000 },
+        { 0x3f77f7f8, 0x3f5bdbdc, 0x3e008081, 0x3f800000 },
+    };
+    for (int stripe = 0; stripe < 5; ++stripe) {
+        float offset[2] = { 0.0f, (float)stripe * 10.0f * 0.4f - 6.666667f };
+        g_graphics->EditMatrix(0).SetScaleRotateTranslate(nullptr, nullptr, offset);   // 0x00452280
+        float colour[4];
+        memcpy(colour, kStripes[stripe], sizeof(colour));
+        g_graphics->SetPixelConstant(0, colour);   // 0x004f2d00
+        g_graphics->Draw(m_stream, nullptr);       // 0x004f2390
+    }
 }
 
 CommanderVideo::CommanderVideo(const CommanderVideo& source, int cloneIndex)
@@ -407,7 +526,8 @@ void CommanderVideo::Update()
     } else {
         m_props.values[7] = m_gravity;
     }
-    // TODO: the trail's next point (0x004daa10).
+    if (m_trail)
+        m_trail->AddPoint(m_position);   // 0x004daa10
     m_lastVelocity = m_velocity[1];
     UpdateMovement();   // 0x004e3000
 }
@@ -421,7 +541,8 @@ FlashLibraryInstance* CommanderVideo::FloatClip(const MeatBoyCharactor*) const
 
 void CommanderVideo::Render()
 {
-    // TODO: the rainbow trail first.
+    if (m_trail)
+        m_trail->Draw();
     FlashLibraryInstance* clip = FloatClip(this);
     if (m_floating != 1 || !clip)
         return MeatBoyCharactor::Render();
@@ -440,7 +561,8 @@ void CommanderVideo::DrawAsGhost(const MeatBoyCharactor&)
 
 void CommanderVideo::Reset()
 {
-    // TODO: the trail's points (+0xa70, +0xa74).
+    if (m_trail)
+        m_trail->Clear();
     m_floatClipTime = 0.0f;
     MeatBoyCharactor::Reset();
 }
@@ -576,6 +698,15 @@ void VVVVVV::Die()
 // ---------------------------------------------------------------------------
 // Runman
 
+// 0x004e7cf0: a ribbon of 20 points, 8 wide narrowing to 2, red fading
+// from a quarter to nothing.
+Runman::Runman(const std::string& libraryPath, int type)
+    : MeatBoyCharactor(libraryPath, type)
+{
+    RibbonDesc desc = { { 8.0f, 2.0f }, { { 1, 0, 0, 0.25f }, { 1, 0, 0, 0 } }, 20 };   // DAT_006f86e0
+    m_ribbon.reset(new RibbonEmitter(desc));   // 0x0051c130
+}
+
 MeatBoyCharactor* Runman::MakeClone(int cloneIndex) const
 {
     return new Runman(*this, cloneIndex);
@@ -587,13 +718,26 @@ void Runman::Update()
     int ms = g_engine ? g_engine->TimeStepMs() : 0;   // 0x004f99b0
     m_sprint = (((m_sprint >> 2) + ms) << 2) | (m_sprint & 3);
     if (4000 < (int)(m_sprint & ~3u)) {
-        // TODO: the ribbon's last point (+0xa50) when he was sprinting.
+        if (m_sprint & 2) {
+            m_sprintEnd[0] = m_position[0];
+            m_sprintEnd[1] = m_position[1];
+        }
         m_sprint = 1;
     }
     if (m_sprint & 2)
         m_flags |= CHARF_RUN;
-    // TODO: the ribbon follows him (0x0051c330, its vtable +8).
+    if (m_ribbon) {
+        m_ribbon->AddPoint((m_flags & CHARF_RUN) ? m_position : m_sprintEnd);   // 0x0051c330
+        m_ribbon->Build();
+    }
     UpdateMovement();   // 0x004e3000
+}
+
+void Runman::Render()
+{
+    if (m_ribbon)
+        m_ribbon->Draw();
+    MeatBoyCharactor::Render();
 }
 
 void Runman::OnSpecialKey(const KeyState* key)
@@ -601,8 +745,13 @@ void Runman::OnSpecialKey(const KeyState* key)
     if (key->state == KEYSTATE_PRESSED && (m_sprint & 1)) {
         m_flags |= CHARF_RUN;
         m_sprint = 2;
-        // TODO: the ribbon starts (its vtable +0xc).
+        if (m_ribbon)
+            m_ribbon->Restart();
     } else if (key->state == KEYSTATE_RELEASED) {
+        if (m_sprint & 2) {
+            m_sprintEnd[0] = m_position[0];
+            m_sprintEnd[1] = m_position[1];
+        }
         m_flags &= ~CHARF_RUN;
         m_sprint &= ~2u;
     }
@@ -617,6 +766,10 @@ Naija::Naija(const std::string& libraryPath, int type)
     m_flags &= ~CHARF_FACING_LEFT;
     m_gravity = m_props.values[7];
     m_walkAccel = m_props.values[1];
+    // A ribbon of 20 points, 8 wide narrowing to 2, orange fading from a
+    // quarter to nothing.
+    RibbonDesc desc = { { 8.0f, 2.0f }, { { 1, 0.65f, 0, 0.25f }, { 1, 0.65f, 0, 0 } }, 20 };   // DAT_006f85d8
+    m_ribbon.reset(new RibbonEmitter(desc));   // 0x0051c130
 }
 
 Naija::Naija(const Naija& source, int cloneIndex)
@@ -652,22 +805,37 @@ void Naija::Update()
         if (m_dashTime < 0.0f) {
             if (0.0f < m_velocity[1])
                 m_velocity[1] *= 0.1f;
-            // TODO: the ribbon's last point (+0xa60).
+            m_dashEnd[0] = m_position[0];
+            m_dashEnd[1] = m_position[1];
         }
         m_dashReady = 0;
         m_dashing = 1;
     }
     UpdateMovement();   // 0x004e3000
     // Touching any tile gives the dash back.
-    if (m_contacts.xSide != 0 || m_contacts.ySide != 0)
-        m_dashReady = 1;   // TODO: and the ribbon's point
-    m_attackPose = (m_dashing == 1 || m_dashReady == 0) ? 1 : 0;
-    // TODO: the ribbon follows her (0x0051c330, its vtable +8).
+    if (m_contacts.xSide != 0 || m_contacts.ySide != 0) {
+        if (m_dashReady == 0) {
+            m_dashEnd[0] = m_position[0];
+            m_dashEnd[1] = m_position[1];
+        }
+        m_dashReady = 1;
+    }
+    if (m_ribbon) {
+        if (m_dashing != 1 && m_dashReady != 0) {
+            m_attackPose = 0;
+            m_ribbon->AddPoint(m_dashEnd);   // 0x0051c330
+        } else {
+            m_ribbon->AddPoint(m_position);
+            m_attackPose = 1;
+        }
+        m_ribbon->Build();
+    }
 }
 
 void Naija::Render()
 {
-    // TODO: the ribbon first (its vtable +4).
+    if (m_ribbon)
+        m_ribbon->Draw();
     FlashLibraryInstance* clip = nullptr;
     float* time = nullptr;
     if (m_charging == 1) {
@@ -696,8 +864,9 @@ void Naija::ClearDash()
     m_attackPose = 0;
     m_chargeTime = 0.0f;
     m_attackTime = 0.0f;
-    // TODO: the ribbon's point to (0, 0) and the ribbon restarts (its
-    // vtable +0xc).
+    m_dashEnd[0] = m_dashEnd[1] = 0.0f;
+    if (m_ribbon)
+        m_ribbon->Restart();
 }
 
 void Naija::Reset()
@@ -724,7 +893,8 @@ void Naija::OnSpecialKey(const KeyState* key)
             m_dashReady = 0;
             m_attackTime = 0.0f;
         }
-        // TODO: the ribbon restarts (its vtable +0xc).
+        if (m_ribbon)
+            m_ribbon->Restart();
     }
 }
 
