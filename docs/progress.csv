@@ -184,3 +184,4 @@ FUN_004e7f80,Runman::Render,src/game/SMBCharacters.cpp,done
 360:821cc000,Gish -> StickyCharactor (console only),src/game/SMBCharacters.cpp,done
 360:821c8338,Pink Knight -> Machinarium (console only),src/game/SMBCharacters.cpp,done
 360:821d4648,The Ninja -> Runman without ribbon (console only),src/game/SMBCharacters.cpp,done
+0x004e3000,UpdateMovement: push (CHARF_CONVEYOR) raises the speed limit,src/game/MeatBoyMovement.cpp,done

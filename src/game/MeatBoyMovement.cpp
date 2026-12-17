@@ -619,6 +619,10 @@ bool MeatBoyCharactor::Move()
 
     float maxSpeed = m_accel * 30.0f;
     float frames = dt * 60.0f;
+    // A push (a conveyor, Josef's kick, Spelunky's launch) raises the
+    // speed limit by this step's sideways push.
+    if (m_flags & CHARF_CONVEYOR)
+        maxSpeed += fabsf(m_acceleration[0]) * StepSeconds();
     int field = SlopeField(m_flags);
     if (((field == 0 && m_velocity[0] < 0.0f) || (field == 1 && m_velocity[0] > 0.0f)) &&
         (m_flags & CHARF_ON_SLOPE))
