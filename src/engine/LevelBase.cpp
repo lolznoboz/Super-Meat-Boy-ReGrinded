@@ -220,6 +220,29 @@ LevelTile* TileLevel::TileAtCell(int column, int row, int layer) const
     return m_tileData[0] + index;
 }
 
+// 0x0050c4e0
+void TileLevel::CellOf(const LevelTile* tile, int* column, int* row) const
+{
+    // The original tells the layers apart by comparing addresses; here by
+    // which layer's cells hold the tile.
+    ptrdiff_t cells = (ptrdiff_t)m_width * m_height;
+    ptrdiff_t index = 0;
+    for (LevelTile* data : m_tileData) {
+        if (data && tile >= data && tile < data + cells) {
+            index = tile - data;
+            break;
+        }
+    }
+    int c = m_width > 0 ? (int)(index % m_width) : 0;
+    int r = m_width > 0 ? (int)(index / m_width) : 0;
+    if (c < 0) c = 0;
+    if (c > m_width - 1) c = m_width - 1;
+    if (r < 0) r = 0;
+    if (r > m_height - 1) r = m_height - 1;
+    *column = c;
+    *row = r;
+}
+
 // 0x0050e230
 void TileLevel::Collide(SceneObject2D* obj, TileContacts* contacts)
 {

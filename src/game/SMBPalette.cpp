@@ -2,6 +2,7 @@
 #include "SMBPalette.h"
 #include "Lighting2D.h"
 #include "SMBChapterData.h"
+#include "SMBGameCamera.h"
 #include "MeatHUD.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
@@ -1055,8 +1056,25 @@ void SMBPalette::Update()
 {
     float step = g_engine ? (float)g_engine->TimeStep() : 0.0f;   // 0x004f9950
     for (SpecialTile& special : m_specialTiles) {
-        if (special.id != m_crumbleTile && special.id != m_missileTile)
+        if (special.id != m_crumbleTile && special.id != m_missileTile) {
+            // A lock tile (or another kind the queue spreads to) whose
+            // turn has come breaks, with a small shake for a lock.
+            for (LockBreak& entry : m_lockBreaks) {
+                if (entry.tile != special.tile)
+                    continue;
+                entry.timer -= step;
+                if (entry.timer > 0.0f)
+                    continue;
+                if (entry.type == m_lockTile)
+                    LevelCamera().Shake(0.75f, 0.1f);   // 0x00462980
+                special.state = SPECIALTILE_BREAKING;
+                special.clipTime = 0.0f;
+                RemoveTile(special);   // 0x0048ded0
+                break;
+            }
+            // TODO: the on/off blocks' queue (+0x23a8).
             continue;
+        }
         if (special.state != SPECIALTILE_TOUCHED)
             continue;
         special.timer -= step;
@@ -1065,12 +1083,60 @@ void SMBPalette::Update()
         special.state = SPECIALTILE_BREAKING;
         RemoveTile(special);
     }
+    UpdateLocks();
     if (m_tilesChanged == 1) {
         if (g_game->m_lighting)
             g_game->m_lighting->MarkDirty();
         m_tilesChanged = 0;
     }
     UpdateShooters(step);
+    UpdateKeys(step);
+}
+
+// The rest of the locks' part of 0x00495760: each queued tile that has
+// gone queues its neighbours (right, left, below, above) that have the
+// same tile number and are still there, with the same interval; then the
+// tiles that have gone leave the queue (0x00490770).
+void SMBPalette::UpdateLocks()
+{
+    TileLevel* level = g_game->m_level;
+    if (!level)
+        return;
+    auto present = [](const LevelTile* tile) { return (((const uint16_t*)tile)[1] & 0xffc0) != 0; };
+    size_t count = m_lockBreaks.size();
+    for (size_t i = 0; i < count; ++i) {
+        LockBreak entry = m_lockBreaks[i];
+        if (present(entry.tile))
+            continue;
+        int column = 0, row = 0;
+        level->CellOf(entry.tile, &column, &row);   // 0x0050c4e0
+        LevelTile* neighbours[4] = {
+            level->TileAtCell(column + 1, row, 0), level->TileAtCell(column - 1, row, 0),
+            level->TileAtCell(column, row - 1, 0), level->TileAtCell(column, row + 1, 0),
+        };
+        for (LevelTile* n : neighbours) {
+            if (n == entry.tile || !present(n) || (int)(*n & 0xff) != entry.type)
+                continue;
+            bool queued = false;
+            for (const LockBreak& other : m_lockBreaks)
+                if (other.tile == n)
+                    queued = true;
+            if (queued)
+                continue;
+            LockBreak next;
+            next.tile = n;
+            next.timer = entry.interval;
+            next.interval = entry.interval;
+            next.type = entry.type;
+            m_lockBreaks.push_back(next);
+        }
+    }
+    for (size_t i = 0; i < m_lockBreaks.size();) {
+        if (!present(m_lockBreaks[i].tile))
+            m_lockBreaks.erase(m_lockBreaks.begin() + i);
+        else
+            ++i;
+    }
 }
 
 // 0x00484600: the first dead shot leaves the shooter 20 units out along
@@ -1456,11 +1522,25 @@ void SMBPalette::ReachGoal(TileLevelSetPiece* girl)
 void SMBPalette::ResetLevel()
 {
     m_levelEnded = 0;
-    // The obstacles' clips start over, their sounds stopped.
-    if (g_audio)
-        for (TileLevelSetPiece* obj : m_obstacles)
-            if (obj)
-                g_audio->StopAtPosition(obj->m_position);   // 0x004fc590
+    // The obstacles' clips start over, their sounds stopped, turned as
+    // placed; a goal, bandage, warp or key that was taken is back.
+    for (size_t i = 0; i < m_obstacles.size(); ++i) {
+        TileLevelSetPiece* obj = m_obstacles[i];
+        if (!obj)
+            continue;
+        // TODO: 0x00502f70 drops the clip events that point at obj->m_time.
+        if (g_audio)
+            g_audio->StopAtPosition(obj->m_position);   // 0x004fc590
+        obj->m_time = 0.0f;
+        obj->m_rotation = m_obstacleRotations[i];
+        int clip = obj->m_id & 0xff;
+        for (const ObstacleType& type : m_obstacleTypes) {
+            if ((clip == type.next || clip == type.clip) && (type.flags & OBSTACLE_SOLID)) {
+                obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (type.clip & 0xff));
+                break;
+            }
+        }
+    }
     // The special tiles back as they were.
     for (SpecialTile& special : m_specialTiles) {
         special.state = SPECIALTILE_WHOLE;
@@ -1485,6 +1565,14 @@ void SMBPalette::ResetLevel()
             shot.clipTime = 0.0f;
         }
     }
+    // The keys back where they were; no lock breaking.
+    for (KeySlot& key : m_keys) {
+        if (!key.obj)
+            continue;
+        key.obj->m_id = (uint16_t)((key.obj->m_id & 0xff00) | (m_keyClip & 0xff));
+        ResetKey(key);
+    }
+    m_lockBreaks.clear();
     if (TileLevel* level = g_game->m_level)
         PrepareLevel(level, 0);   // 0x0048e000(0)
     for (SpecialTile& special : m_specialTiles)

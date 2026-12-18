@@ -139,6 +139,9 @@ public:
     // 0x0050c370: the tile at (column, row), clamped to the level, in tile
     // layer `layer` (0 the one that collides).
     LevelTile* TileAtCell(int column, int row, int layer = 0) const;
+    // 0x0050c4e0: the column and row of `tile` (in any of the three tile
+    // layers), clamped to the level.
+    void CellOf(const LevelTile* tile, int* column, int* row) const;
 
     // 0x0050e230: moves `obj` from its previous position to its position
     // in steps of half a tile, stopping it at the first tile it hits.

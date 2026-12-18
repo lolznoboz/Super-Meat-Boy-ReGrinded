@@ -173,6 +173,27 @@ public:
         // +0xe0 the position the light is drawn from, +0xf4 the trail's
         // particle emitter (detail 1 and 2). TODO.
     };
+    // A key (0xec bytes; six at +0x1dd4): it falls and bounces until it
+    // is picked up.
+    struct KeySlot
+    {
+        TileLevelSetPiece* obj = nullptr;   // +0x00 NULL: a free slot
+        int   lockColumn = 0;           // +0x04 obj->m_delay: the cell its locks start from
+        int   lockRow = 0;              // +0x08 obj->m_shotSpeed
+        SceneObject2D body;             // +0x0c
+        float start[2] = {};            // +0xe4 where the level put it
+    };
+    // A tile of a lock waiting to break (0x14 bytes; the list at +0x2374,
+    // data +0x2384). Once it has gone, its neighbours of the same tile
+    // number follow, `interval` seconds apart.
+    struct LockBreak
+    {
+        LevelTile* tile = nullptr;      // +0x00
+        float timer = 0.0f;             // +0x08
+        float interval = 0.0f;          // +0x0c
+        int   type = 0;                 // +0x10 the tile number that spreads
+    };
+
     // An object that fires (0x9d4 bytes, 0x004805e0; the list at +0x2c18,
     // count +0x2c30, data +0x2c40).
     struct Shooter
@@ -304,6 +325,18 @@ private:
     // The shooters' part of 0x0048e550: whether a flying shot touches `box`.
     bool ShotHits(const Bounds2D& box);
 
+    // 0x00483bb0: the lock at the key's cell starts to break, one tile
+    // every key->m_interval seconds (0.1 when 0).
+    void StartLockBreak(TileLevelSetPiece* key, int type);
+    // The keys' part of 0x00495760: they fall (550 units/s²) and bounce.
+    void UpdateKeys(float step);
+    void ResetKey(KeySlot& key);
+    // The locks' part of 0x00495760 after the special tiles' timers: the
+    // tiles that have gone pass the break on to their neighbours.
+    void UpdateLocks();
+    KeySlot        m_keys[6];                    // +0x1dd4
+    std::vector<LockBreak> m_lockBreaks;         // +0x2374
+
     // 0x00489d20: the special tile at `tile`, or NULL.
     SpecialTile* FindSpecialTile(const LevelTile* tile);
     // 0x0048ded0: takes the tile out of the level; its neighbours' faces
@@ -312,6 +345,7 @@ private:
 
     int            m_lastHit = 0;                // +0x50 what the last check hit: 2 an obstacle, 4 a portal, 8 a tile
     std::vector<TileLevelSetPiece*> m_obstacles; // +0x124 (obstacle, rotation) pairs, at most 399
+    std::vector<float> m_obstacleRotations;      // +0x128 the rotation each was placed with
     uint32_t       m_checkMask = 0;              // +0xdb4 PALCHECK_*
     int            m_levelEnded = 0;             // +0xdb8
     std::vector<ObstacleType> m_obstacleTypes;   // +0xde4, count +0x1d84 (at most 100)

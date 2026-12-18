@@ -125,7 +125,11 @@ void SMBPalette::BuildObstacles(TileLevel* level)
 {
     m_levelEnded = 0;
     m_obstacles.clear();
+    m_obstacleRotations.clear();
     m_shooters.clear();
+    m_lockBreaks.clear();
+    for (KeySlot& key : m_keys)
+        key.obj = nullptr;
     if (!level)
         return;
     for (int i = 0; i < level->m_numObjects; ++i) {
@@ -139,6 +143,7 @@ void SMBPalette::BuildObstacles(TileLevel* level)
         if (m_obstacles.size() >= 399)
             break;
         m_obstacles.push_back(obj);
+        m_obstacleRotations.push_back(obj->m_rotation);
 
         // A shooter starts idle, at the start of its clip, and gets its
         // list of shots. TODO: the trail emitters at detail 1 and 2
@@ -153,6 +158,72 @@ void SMBPalette::BuildObstacles(TileLevel* level)
             shooter.delay = (float)obj->m_delay / 1000.0f;
             m_shooters.push_back(shooter);
         }
+
+        // A key takes the last free key slot (there are six).
+        if (clip == m_keyClip || clip == m_keyPickupClip) {
+            obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (m_keyClip & 0xff));
+            KeySlot* slot = nullptr;
+            for (KeySlot& key : m_keys)
+                if (!key.obj)
+                    slot = &key;
+            if (slot) {
+                slot->obj = obj;
+                slot->lockColumn = obj->m_delay;
+                slot->lockRow = obj->m_shotSpeed;
+                slot->start[0] = obj->m_position[0];
+                slot->start[1] = obj->m_position[1];
+                ResetKey(*slot);
+            }
+        }
+    }
+}
+
+// The key part of 0x00489e10 and 0x00493270: back where the level put
+// it, still (0x00517aa0), bouncing at half speed.
+void SMBPalette::ResetKey(KeySlot& key)
+{
+    key.body = SceneObject2D();
+    key.obj->m_position[0] = key.start[0];
+    key.obj->m_position[1] = key.start[1];
+    key.body.m_position[0] = key.body.m_prevPosition[0] = key.start[0];   // 0x004555e0
+    key.body.m_position[1] = key.body.m_prevPosition[1] = key.start[1];
+    key.body.m_restitution = 0.5f;   // +0x88
+}
+
+// 0x00483bb0
+void SMBPalette::StartLockBreak(TileLevelSetPiece* key, int type)
+{
+    TileLevel* level = g_game->m_level;
+    if (!level)
+        return;
+    LockBreak entry;
+    entry.tile = level->TileAtCell(key->m_delay, key->m_shotSpeed, 0);   // 0x0050c370
+    entry.interval = key->m_interval == 0.0f ? 0.1f : key->m_interval;
+    entry.timer = entry.interval;
+    entry.type = type;
+    m_lockBreaks.push_back(entry);
+}
+
+// The keys' part of 0x00495760: each key not yet picked up falls, its box
+// half a tile each way, and lands (or bounces) on the tiles.
+void SMBPalette::UpdateKeys(float step)
+{
+    TileLevel* level = g_game->m_level;
+    static const float kHalfTile[2] = { kTileSize * 0.5f, kTileSize * 0.5f };   // 0x00517c80
+    for (KeySlot& key : m_keys) {
+        if (!key.obj || (key.obj->m_id & 0xff) != (m_keyClip & 0xff))
+            continue;
+        key.body.Integrate(step);   // 0x005177b0
+        if (level) {
+            TileContacts contacts;
+            contacts.skipWallTiles = 1;
+            key.body.m_ownerHalfSize = kHalfTile;
+            level->Collide(&key.body, &contacts);   // 0x0050e230
+            key.body.m_ownerHalfSize = nullptr;
+        }
+        key.obj->m_position[0] = key.body.m_position[0];
+        key.obj->m_position[1] = key.body.m_position[1];
+        key.body.m_acceleration[1] -= 550.0f;
     }
 }
 
@@ -251,7 +322,7 @@ bool SMBPalette::CheckHazards(SceneObject2D* mover, const Bounds2D& box)
                         obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (type.next & 0xff));
                 } else if (m_checkMask & PALCHECK_PICKUPS) {
                     obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (type.next & 0xff));
-                    // TODO: the key opens its locks (0x00483bb0, +0x2ea0).
+                    StartLockBreak(obj, m_lockTile);   // 0x00483bb0
                 }
                 return (flags & OBSTACLE_DEADLY) != 0;
             }
