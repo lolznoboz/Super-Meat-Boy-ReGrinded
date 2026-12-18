@@ -296,7 +296,9 @@ protected:
     float             m_accel = 0.0f;             // +0x7d8
     float             m_dustTimer = 0.0f;         // +0x7dc
     TileContacts      m_contacts;                 // +0x7e0
-    float             m_cameraTarget[2] = {};     // +0x81c
+    // +0x824 x, y, 0, 0: the camera's target, the audio listener (when
+    // this is the player) and where the character's clip sounds play.
+    float             m_cameraTarget[4] = {};
     int               m_clipVariant = 0;          // +0x9ec
     float             m_clipTime = 0.0f;          // +0x9f0
     std::vector<FlashLibraryInstance*> m_extraClips;  // +0xa48.. per class (see kExtraClips)

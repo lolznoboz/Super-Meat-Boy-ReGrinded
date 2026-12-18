@@ -1,23 +1,30 @@
-// Src\Audio.cpp and Src\XAudioWin.cpp (device and cue loading)
+// Src\Audio.cpp: the audio device, cues and playing sounds.
 #include "Audio.h"
+#include "XAudioWin.h"
 #include "Log.h"
-
-#include <windows.h>
-#include <xaudio2.h>
+#include "platform/PlatformAudio.h"
 
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
+#include <mutex>
 #include <vector>
 
 namespace SMB_1 {
 
-Audio*                  g_audio = nullptr;
-IXAudio2*               g_xaudio = nullptr;
-IXAudio2MasteringVoice* g_masteringVoice = nullptr;
-int                     g_audioHeld = 0;  // DAT_0070bf98 (TODO: what sets it)
+Audio* g_audio = nullptr;
+const float* const kNoSoundPosition = (const float*)(intptr_t)-1;
 
 namespace {
+
+int g_audioHeld = 0;   // DAT_0070bf98
+
+// DAT_0070c020: guards the device's lists.
+std::recursive_mutex& DeviceLock()
+{
+    static std::recursive_mutex lock;
+    return lock;
+}
 
 // Loaded sounds by path (0x88-byte records at DAT_0070c014, guarded by
 // DAT_0070bfa0).
@@ -30,8 +37,7 @@ struct LoadedSound
 
 struct SoundTable
 {
-    SoundTable() { InitializeCriticalSection(&lock); }
-    CRITICAL_SECTION         lock;
+    std::mutex               lock;
     std::vector<LoadedSound> sounds;
 };
 
@@ -48,90 +54,37 @@ std::vector<SoundInstance*>& MusicInstances()
     return list;
 }
 
-// Guards the voices (DAT_0070db10).
-CRITICAL_SECTION& VoiceLock()
+// 0x004fc010 (on the music list)
+void ForgetMusicInstance(SoundInstance* instance)
 {
-    static CRITICAL_SECTION* lock = [] {
-        CRITICAL_SECTION* cs = new CRITICAL_SECTION;
-        InitializeCriticalSection(cs);
-        return cs;
-    }();
-    return *lock;
-}
-
-} // namespace
-
-// A source voice in use (0x14 bytes; 200 of them at DAT_0070cb70).
-struct VoiceSlot
-{
-    IXAudio2SourceVoice* voice = nullptr;   // +0x00
-    XAudioCue*           sound = nullptr;   // +0x04
-    SoundInstance*       instance = nullptr;// +0x08
-    int                  unk0c = 0;
-    int                  finished = 0;      // +0x10 a sound effect that ended
-};
-
-namespace {
-
-const int kNumVoices = 200;
-VoiceSlot g_voices[kNumVoices];
-
-// 0x0052fbe0
-VoiceSlot* FreeVoiceSlot()
-{
-    for (VoiceSlot& slot : g_voices) {
-        if (slot.voice == nullptr) {
-            slot.finished = 0;
-            return &slot;
+    std::vector<SoundInstance*>& list = MusicInstances();
+    for (size_t i = 0; i < list.size(); ++i) {
+        if (list[i] == instance) {
+            list.erase(list.begin() + i);
+            return;
         }
     }
-    // TODO: finished sound effects keep their slot until something (not
-    // rebuilt yet) destroys their voices.
-    return nullptr;
-}
-
-// 0x0052fb60
-void DestroyVoice(IXAudio2SourceVoice* voice)
-{
-    EnterCriticalSection(&VoiceLock());
-    for (VoiceSlot& slot : g_voices) {
-        if (slot.voice == voice) {
-            voice->DestroyVoice();
-            slot.voice = nullptr;
-        }
-    }
-    LeaveCriticalSection(&VoiceLock());
-}
-
-// Every platform sound (DAT_0070cb64), for the voice callbacks.
-std::vector<XAudioCue*>& AllCues()
-{
-    static std::vector<XAudioCue*> cues;
-    return cues;
 }
 
 // 0x004fb250: the loaded sound for `path`, with its count raised.
 XAudioCue* FindSound(const char* path)
 {
     SoundTable& t = Sounds();
-    EnterCriticalSection(&t.lock);
-    XAudioCue* found = nullptr;
+    std::lock_guard<std::mutex> lock(t.lock);
     for (LoadedSound& s : t.sounds) {
         if (strcmp(s.path, path) == 0) {
-            found = s.sound;
             ++s.refCount;
-            break;
+            return s.sound;
         }
     }
-    LeaveCriticalSection(&t.lock);
-    return found;
+    return nullptr;
 }
 
 // 0x004fa730
 void AddSound(XAudioCue* sound, const char* path)
 {
     SoundTable& t = Sounds();
-    EnterCriticalSection(&t.lock);
+    std::lock_guard<std::mutex> lock(t.lock);
     LoadedSound s = {};
     s.sound = sound;
     s.refCount = 1;
@@ -139,43 +92,255 @@ void AddSound(XAudioCue* sound, const char* path)
     memcpy(s.path, path, n < sizeof(s.path) ? n : sizeof(s.path));
     s.path[sizeof(s.path) - 1] = '\0';
     t.sounds.push_back(s);
-    LeaveCriticalSection(&t.lock);
+}
+
+// 0x004faeb0: one cue less holds `sound`; with none left it is freed
+// (0x005306a0 stops its voices).
+void ReleaseSound(XAudioCue* sound)
+{
+    SoundTable& t = Sounds();
+    XAudioCue* dead = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(t.lock);
+        for (size_t i = 0; i < t.sounds.size(); ++i) {
+            LoadedSound& s = t.sounds[i];
+            if (s.sound != sound)
+                continue;
+            if (--s.refCount < 1) {
+                dead = sound;
+                t.sounds.erase(t.sounds.begin() + i);
+            }
+            break;
+        }
+    }
+    delete dead;
 }
 
 } // namespace
+
+// ---------------------------------------------------------------------------
+// The device
 
 // 0x004f9c80
 Audio::Audio()
 {
     assert(!g_audio && "Audio device already created");
-    // 0x005305e0. The original creates XAudio2 2.7 through COM
-    // (CoCreateInstance, the DirectX redistributable); this uses the
-    // XAudio2 2.9 built into Windows 10 and later.
-    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    IXAudio2* xaudio = nullptr;
-    HRESULT hr = XAudio2Create(&xaudio, 0, XAUDIO2_DEFAULT_PROCESSOR);
-    if (FAILED(hr))
+    // 0x005305e0
+    switch (Platform::Audio_Open()) {
+    case Platform::AUDIO_OPEN_NO_DEVICE:
         FatalError("Could not create XAudio2 Device");
-    g_xaudio = xaudio;
-    hr = g_xaudio->CreateMasteringVoice(&g_masteringVoice);
-    if (FAILED(hr))
+        break;
+    case Platform::AUDIO_OPEN_NO_OUTPUT:
         FatalError("Could not create mastering voice");
+        break;
+    default:
+        break;
+    }
     g_audio = this;
 }
 
+// 0x004fa100 / 0x005307c0
 Audio::~Audio()
 {
-    if (g_masteringVoice) {
-        g_masteringVoice->DestroyVoice();
-        g_masteringVoice = nullptr;
-    }
-    if (g_xaudio) {
-        g_xaudio->Release();
-        g_xaudio = nullptr;
-    }
+    XAudio_DestroyAllVoices();
+    for (AudioEffect* effect : m_effects)
+        if (effect->m_flags & 1)
+            delete effect;
+    m_effects.clear();
+    for (Entry& e : m_instances)
+        if (e.flags & 1)
+            delete e.instance;
+    m_instances.clear();
+    Platform::Audio_Close();
     if (g_audio == this)
         g_audio = nullptr;
 }
+
+// 0x004fbba0
+void Audio::AddInstance(SoundInstance* instance, uint32_t flags)
+{
+    std::lock_guard<std::recursive_mutex> lock(DeviceLock());
+    m_instances.push_back(Entry{ flags, instance });
+}
+
+// 0x004fbad0
+void Audio::AddEffect(AudioEffect* effect)
+{
+    std::lock_guard<std::recursive_mutex> lock(DeviceLock());
+    m_effects.push_back(effect);
+}
+
+// 0x004fb730
+void Audio::DropEffectsOn(const SoundInstance* instance)
+{
+    std::lock_guard<std::recursive_mutex> lock(DeviceLock());
+    if (!instance)
+        return;
+    for (size_t i = 0; i < m_effects.size();) {
+        AudioEffect* effect = m_effects[i];
+        if (!effect->Uses(instance)) {
+            ++i;
+            continue;
+        }
+        m_effects.erase(m_effects.begin() + i);
+        if (effect->m_flags & 1)
+            delete effect;
+    }
+    for (Entry& e : m_instances)
+        if (e.instance == instance)
+            e.instance->voice = nullptr;
+}
+
+// The block each Stop* repeats for an owned sound: the voice is taken
+// back (0x005308e0), stopped if it still plays (0x00530d10), and the
+// instance freed.
+void Audio::FreeInstance(SoundInstance* instance)
+{
+    XAudio_ReleaseInstance(instance);
+    if (instance->voice) {
+        XAudio_StopInstance(instance);
+        instance->voice = nullptr;
+        ForgetMusicInstance(instance);
+    }
+    // Not in the original: a music instance whose voice is already gone
+    // would stay on the music list, freed.
+    ForgetMusicInstance(instance);
+    delete instance;
+}
+
+// 0x004fb090. (The Ghidra export stops at the free; the entry is taken
+// off the list as in the other Stop* functions.)
+void Audio::StopSounds(int positionedOnly)
+{
+    std::lock_guard<std::recursive_mutex> lock(DeviceLock());
+    for (size_t i = 0; i < m_instances.size();) {
+        Entry e = m_instances[i];
+        bool stop;
+        if ((e.flags & 1) && e.instance && positionedOnly == 1)
+            stop = e.instance->fixedVolume == 0 && e.instance->position != kNoSoundPosition;
+        else
+            stop = positionedOnly == 0;
+        if (!stop) {
+            ++i;
+            continue;
+        }
+        m_instances.erase(m_instances.begin() + i);
+        if (e.instance)
+            FreeInstance(e.instance);
+    }
+}
+
+// 0x004fc420
+void Audio::StopOwner(const void* owner)
+{
+    std::lock_guard<std::recursive_mutex> lock(DeviceLock());
+    for (size_t i = 0; i < m_instances.size();) {
+        Entry e = m_instances[i];
+        if (!e.instance || e.instance->owner != owner) {
+            ++i;
+            continue;
+        }
+        m_instances.erase(m_instances.begin() + i);
+        if (e.flags & 1)
+            FreeInstance(e.instance);
+    }
+}
+
+// 0x004fc590
+void Audio::StopAtPosition(const float* position)
+{
+    std::lock_guard<std::recursive_mutex> lock(DeviceLock());
+    for (size_t i = 0; i < m_instances.size();) {
+        Entry e = m_instances[i];
+        if (!e.instance || e.instance->position != position) {
+            ++i;
+            continue;
+        }
+        m_instances.erase(m_instances.begin() + i);
+        if (e.flags & 1)
+            FreeInstance(e.instance);
+    }
+}
+
+// 0x004fc8e0
+void Audio::SetListener(const float* position)
+{
+    for (int i = 0; i < 4; ++i)
+        m_listener[i] = position[i];
+}
+
+// 0x004fca80
+void Audio::Update()
+{
+    std::lock_guard<std::recursive_mutex> lock(DeviceLock());
+    XAudio_ReapFinished();   // 0x00530e40
+
+    // The effects; finished ones the device owns are dropped.
+    for (size_t i = 0; i < m_effects.size();) {
+        AudioEffect* effect = m_effects[i];
+        effect->Update();      // slot 0
+        if (effect->IsDone() && (effect->m_flags & 1)) {   // slot 1
+            m_effects.erase(m_effects.begin() + i);
+            delete effect;
+            continue;
+        }
+        ++i;
+    }
+
+    // Sounds that have stopped leave the list (the owned ones are freed).
+    for (size_t i = 0; i < m_instances.size();) {
+        Entry e = m_instances[i];
+        if (e.instance->voice != nullptr) {
+            ++i;
+            continue;
+        }
+        m_instances.erase(m_instances.begin() + i);
+        if (e.flags & 1)
+            FreeInstance(e.instance);
+    }
+
+    // Volumes: by the distance from the listener while attenuation is on;
+    // fixed sounds keep the volume they were given.
+    for (Entry& e : m_instances) {
+        SoundInstance* inst = e.instance;
+        if (!inst)
+            continue;
+        if (inst->fixedVolume == 0 && inst->position != nullptr) {
+            if (!inst->voice)
+                continue;
+            if (m_attenuate == 1 && inst->position != kNoSoundPosition) {
+                const float* p = inst->position;
+                float d[4];
+                for (int k = 0; k < 4; ++k)
+                    d[k] = m_listener[k] - p[k];   // 0x00450160
+                float full = (float)inst->volume;
+                float distSq = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] + d[3] * d[3];
+                int volume = (int)(full - (distSq / m_maxDistanceSq) * full);
+                if (volume < 0)
+                    volume = 0;
+                if ((unsigned)inst->volume < (unsigned)volume)
+                    volume = inst->volume;
+                XAudio_SetInstanceVolume(inst, volume);
+                continue;
+            }
+        }
+        if (inst->voice && inst->fixedVolume == 1)
+            XAudio_SetInstanceVolume(inst, inst->volume);
+    }
+
+    // The music, silent while held.
+    for (SoundInstance* inst : MusicInstances()) {
+        if (!inst)
+            continue;
+        if (g_audioHeld == 1)
+            XAudio_SetInstanceVolume(inst, 0);
+        else if (inst->voice && inst->held == 0)
+            XAudio_SetInstanceVolume(inst, inst->volume);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Cues
 
 // 0x004fab20
 AudioCue* AudioCue::Create(const AudioCueDesc& desc)
@@ -188,7 +353,8 @@ AudioCue* AudioCue::Create(const AudioCueDesc& desc)
     cue->m_desc.path = cue->m_path.c_str();
     cue->m_sound = FindSound(cue->m_desc.path);
     if (!cue->m_sound) {
-        // The original reserves a loader group here but loads inline.
+        // The original reserves a loader group here but loads inline
+        // (0x004fad20).
         cue->m_sound = new XAudioCue(cue->m_desc);
         AddSound(cue->m_sound, cue->m_desc.path);
     }
@@ -198,261 +364,62 @@ AudioCue* AudioCue::Create(const AudioCueDesc& desc)
     return cue;
 }
 
-// 0x005301b0
-XAudioCue::XAudioCue(const AudioCueDesc& desc)
-{
-    m_flags = desc.flags;
-    AllCues().push_back(this);
-
-    WaveFile* wave = new WaveFile(desc);
-    const WaveFormat& f = wave->Format();
-    // Every sound is MS-ADPCM; the format is rebuilt with the standard
-    // coefficient table. (The original's table writes its last pair one
-    // field early, leaving (-232, 0); XAudio2 2.9 checks the table, so the
-    // standard values are used.)
-    m_format.formatTag = 2;   // WAVE_FORMAT_ADPCM
-    m_format.channels = f.channels;
-    m_format.samplesPerSec = f.samplesPerSec;
-    m_format.avgBytesPerSec = f.avgBytesPerSec;
-    m_format.blockAlign = f.blockAlign;
-    m_format.bitsPerSample = f.bitsPerSample;
-    // The original writes 0x24; XAudio2 2.9 refuses any ADPCM format whose
-    // extra size is not the 0x20 bytes the 7 coefficient pairs take.
-    m_format.extraSize = 0x20;
-    m_format.numCoef = 7;
-    static const int16_t kCoef[7][2] = {
-        { 256, 0 }, { 512, -256 }, { 0, 0 }, { 192, 64 }, { 240, 0 }, { 460, -208 }, { 392, -232 },
-    };
-    memcpy(m_format.coef, kCoef, sizeof(kCoef));
-    if (f.channels)
-        m_format.samplesPerBlock = (uint16_t)((f.blockAlign * 2u) / f.channels - 12);
-
-    m_buffer.flags = XAUDIO2_END_OF_STREAM;
-    if ((desc.flags & AUDIOCUE_MUSIC) == 0) {
-        uint32_t size = 0;
-        wave->CopyData(&m_data, &size);
-        m_buffer.audioBytes = size;
-        m_buffer.audioData = m_data;
-        delete wave;
-    } else {
-        const void* data = nullptr;
-        uint32_t size = 0;
-        wave->NextStreamBuffer(&data, &size);
-        m_buffer.audioBytes = size;
-        m_buffer.audioData = data;
-        m_wave = wave;
-    }
-    if ((desc.flags & AUDIOCUE_LOOP) && (desc.flags & AUDIOCUE_MUSIC) == 0) {
-        m_buffer.loopCount = XAUDIO2_LOOP_INFINITE;
-        m_buffer.loopBegin = desc.loopStart;
-        uint32_t length = desc.loopLength;
-        if (length == 0 && m_format.bitsPerSample)
-            length = (m_buffer.audioBytes * 8) / m_format.bitsPerSample >> 1;
-        m_buffer.loopLength = length;
-    }
-}
-
-XAudioCue::~XAudioCue()
-{
-    delete m_wave;
-    free(m_data);
-    std::vector<XAudioCue*>& all = AllCues();
-    for (size_t i = 0; i < all.size(); ++i) {
-        if (all[i] == this) {
-            all.erase(all.begin() + i);
-            break;
-        }
-    }
-}
-
-// 0x004faeb0: one cue less holds `sound`; with none left its voices
-// stop and it is freed (0x005306a0).
-static void ReleaseSound(XAudioCue* sound)
-{
-    SoundTable& t = Sounds();
-    EnterCriticalSection(&t.lock);
-    for (size_t i = 0; i < t.sounds.size(); ++i) {
-        LoadedSound& s = t.sounds[i];
-        if (s.sound != sound)
-            continue;
-        if (--s.refCount < 1) {
-            EnterCriticalSection(&VoiceLock());
-            for (VoiceSlot& slot : g_voices) {
-                if (slot.sound != sound || !slot.voice)
-                    continue;
-                slot.voice->Stop(0, 0);
-                slot.voice->DestroyVoice();
-                slot.voice = nullptr;
-                if (slot.instance) {
-                    slot.instance->playing = 0;
-                    slot.instance->voice = nullptr;
-                }
-                slot.instance = nullptr;
-            }
-            LeaveCriticalSection(&VoiceLock());
-            delete sound;
-            t.sounds.erase(t.sounds.begin() + i);
-        }
-        break;
-    }
-    LeaveCriticalSection(&t.lock);
-}
-
 // 0x004fa200
 AudioCue::~AudioCue()
 {
-    // TODO: m_loaderGroup != -1 waits for the loader (0x00510ff0).
     if (m_sound)
         ReleaseSound(m_sound);
     m_sound = nullptr;
 }
 
-// 0x004fac80
-static SoundInstance* NewInstance()
-{
-    return new SoundInstance;
-}
-
 // 0x004fbd00
 SoundInstance* AudioCue::Play(int mode, int volume, int flags, SoundInstance* instance)
 {
-    // TODO: m_loaderGroup != -1 waits for the loader (0x00510ff0).
     if (instance == nullptr && (flags & 1)) {
-        instance = NewInstance();
-        // TODO: 0x004fbba0 also lists it with the audio device's effects.
+        instance = new SoundInstance;   // 0x004fac80
+        if (g_audio)
+            g_audio->AddInstance(instance, 1);
     }
-    bool music = (m_desc.flags & (AUDIOCUE_MUSIC | AUDIOCUE_LOOP)) != 0;
+    bool music = IsMusic();
     if (mode == 2) {
-        if (music)
-            return instance;   // TODO: the original still lists it below
+        if (!music) {
+            m_sound->Play(volume, instance);
+            return instance;
+        }
+    } else {
         m_sound->Play(volume, instance);
-        return instance;
+        if (!music)
+            return instance;
     }
-    m_sound->Play(volume, instance);
-    if (!music)
-        return instance;
-    std::vector<SoundInstance*>& list = MusicInstances();
-    list.push_back(instance);
-    if (instance && g_audioHeld == 1)
+    MusicInstances().push_back(instance);
+    if (g_audioHeld == 1 && instance)
         instance->held = 1;
     return instance;
 }
 
-// 0x00530ad0
-void XAudioCue::Play(int volume, SoundInstance* instance)
-{
-    EnterCriticalSection(&VoiceLock());
-    if (g_masteringVoice) {
-        if (m_flags & AUDIOCUE_MUSIC)
-            m_wave->Rewind();   // 0x00508380
-        if (VoiceSlot* slot = FreeVoiceSlot()) {
-            IXAudio2SourceVoice* voice = nullptr;
-            HRESULT hr = g_xaudio->CreateSourceVoice(&voice, (const WAVEFORMATEX*)&m_format, 0,
-                                                     XAUDIO2_DEFAULT_FREQ_RATIO, this, nullptr, nullptr);
-            if (FAILED(hr) || !voice) {
-                Log_Printf(g_engineLog, "ERROR: Could not create source voice (%08x)", (unsigned)hr);
-            } else {
-                slot->voice = voice;
-                slot->sound = this;
-                XAUDIO2_BUFFER buffer = {};
-                buffer.Flags = m_buffer.flags;
-                buffer.AudioBytes = m_buffer.audioBytes;
-                buffer.pAudioData = (const BYTE*)m_buffer.audioData;
-                buffer.PlayBegin = m_buffer.playBegin;
-                buffer.PlayLength = m_buffer.playLength;
-                buffer.LoopBegin = m_buffer.loopBegin;
-                buffer.LoopLength = m_buffer.loopLength;
-                buffer.LoopCount = m_buffer.loopCount;
-                buffer.pContext = slot;
-                if (m_flags & AUDIOCUE_MUSIC) {
-                    const void* data = nullptr;
-                    uint32_t size = 0;
-                    m_wave->NextStreamBuffer(&data, &size);   // 0x00508210
-                    buffer.AudioBytes = size;
-                    buffer.pAudioData = (const BYTE*)data;
-                }
-                voice->SubmitSourceBuffer(&buffer, nullptr);
-                voice->SetVolume((float)volume / 100.0f, 0);
-                voice->Start(0, 0);
-                if (instance)
-                    instance->playing = 1;
-                slot->instance = instance;
-                if (instance) {
-                    instance->voice = slot;
-                    instance->volume = volume;
-                }
-            }
-        }
-    }
-    LeaveCriticalSection(&VoiceLock());
-}
+// ---------------------------------------------------------------------------
+// Sound instances
 
-// 0x0052fd50
-void XAudioCue::OnBufferEnd(void* context)
-{
-    VoiceSlot* slot = (VoiceSlot*)context;
-    if (m_flags & AUDIOCUE_MUSIC) {
-        const void* data = nullptr;
-        uint32_t size = 0;
-        m_wave->NextStreamBuffer(&data, &size);
-        XAUDIO2_BUFFER buffer = {};
-        buffer.Flags = m_buffer.flags;
-        buffer.AudioBytes = size;
-        buffer.pAudioData = (const BYTE*)data;
-        buffer.PlayBegin = m_buffer.playBegin;
-        buffer.PlayLength = m_buffer.playLength;
-        buffer.LoopBegin = m_buffer.loopBegin;
-        buffer.LoopLength = m_buffer.loopLength;
-        buffer.LoopCount = m_buffer.loopCount;
-        buffer.pContext = slot;
-        if (slot && slot->voice && size)
-            slot->voice->SubmitSourceBuffer(&buffer, nullptr);
-    } else if ((m_flags & AUDIOCUE_SFX) && slot) {
-        if (slot->voice)
-            slot->voice->Stop(0, 0);
-        slot->finished = 1;
-    }
-}
-
-// 0x004fca30 -> 0x00530d10
+// 0x004fca30 -> 0x00530d10. The original leaves `voice` pointing at the
+// slot; it is cleared here so that a later SetVolume cannot reach a
+// slot another sound has taken.
 void SoundInstance::Stop()
 {
     if (playing != 1 || voice == nullptr)
         return;
-    // 0x004fc010: out of the music list.
-    std::vector<SoundInstance*>& list = MusicInstances();
-    for (size_t i = 0; i < list.size(); ++i) {
-        if (list[i] == this) {
-            list.erase(list.begin() + i);
-            break;
-        }
-    }
-    EnterCriticalSection(&VoiceLock());
-    VoiceSlot* slot = voice;
-    playing = 0;
-    unk08 = 0;
-    if (slot && slot->voice) {
-        IXAudio2SourceVoice* v = slot->voice;
-        v->Stop(0, 0);
-        // TODO: 0x004fb730 drops the effects that act on the instance.
-        DestroyVoice(v);
-    }
+    ForgetMusicInstance(this);   // 0x004fc010
+    XAudio_StopInstance(this);
     voice = nullptr;
-    LeaveCriticalSection(&VoiceLock());
 }
 
-// 0x004fca00 -> 0x00530c70
+// 0x004fca00
 void SoundInstance::SetVolume(int value)
 {
     if (voice == nullptr)
         return;
     volume = value;
-    if (held != 0)
-        return;
-    EnterCriticalSection(&VoiceLock());
-    if (voice->voice)
-        voice->voice->SetVolume((float)value / 100.0f, 0);
-    LeaveCriticalSection(&VoiceLock());
+    if (held == 0)
+        XAudio_SetInstanceVolume(this, value);   // 0x00530c70
 }
 
 // 0x004fc910
@@ -467,5 +434,17 @@ void Audio_SetMusicVolume(int volume)
             instance->volume = volume;
     }
 }
+
+// 0x004fbc90
+void Audio_SetHeld(int held)
+{
+    g_audioHeld = held;
+    for (SoundInstance* instance : MusicInstances())
+        if (instance)
+            instance->held = held;
+}
+
+void Audio_MuteAll()   { XAudio_MuteAll(); }
+void Audio_UnmuteAll() { XAudio_UnmuteAll(); }
 
 } // namespace SMB_1

@@ -1,37 +1,44 @@
-// Audio (Src\Audio.cpp, Src\XAudioWin.cpp).
+// Audio (Src\Audio.cpp; the voices are in XAudioWin.h).
 //
-// An AudioCue is a loaded sound: its wave data and the XAudio2 buffer
-// description to play it with. Cues are shared by path: creating a cue for
-// a path already loaded returns a new AudioCue around the same sound.
-// Playback: AudioCue::Play starts an XAudio2 source voice for the cue;
-// music cues stream from their file. (3D panning and the effects, such as
-// the menu's music crossfade, are not rebuilt yet.)
+// An AudioCue is a loaded sound: cues are shared by path, so creating a
+// cue for a path already loaded returns a new AudioCue around the same
+// sound. AudioCue::Play starts a voice for the cue; music cues stream
+// from their file.
+//
+// The audio device (Audio, g_audio) keeps the sounds the game started
+// without keeping them itself (the Flash clips' key sounds), the effects
+// (fades) acting on playing sounds, and the listener: once a frame
+// (Update) it frees finished sounds, runs the effects and sets the volume
+// of each positioned sound by its distance from the listener.
 #pragma once
 
 #include "WaveFile.h"
 
-#include <windows.h>
-#include <xaudio2.h>
-
 #include <stdint.h>
 #include <string>
-
+#include <vector>
 
 namespace SMB_1 {
 
 class XAudioCue;
 struct VoiceSlot;
 
-// A playing sound that the game keeps to change or stop it later (0x20
-// bytes, often a member of the object that plays it).
+// SoundInstance::position of a sound that has none (DAT_006f9150 and
+// DAT_006f9164, both -1).
+extern const float* const kNoSoundPosition;
+
+// A playing sound (0x20 bytes): a member of the object that plays it, or
+// one the audio device owns.
 struct SoundInstance
 {
-    VoiceSlot* voice = nullptr;   // +0x00
-    int        volume = 100;      // +0x04 0..100
-    int        unk08 = 0;
-    int        playing = 0;       // +0x0c
-    int        unk10 = 0;
-    int        held = 0;          // +0x14 volume changes wait (DAT_0070bf98)
+    VoiceSlot*   voice = nullptr;      // +0x00 NULL once stopped or finished
+    int          volume = 100;         // +0x04 0..100
+    const float* position = nullptr;   // +0x08 where it plays (x, y, z, w), for the distance volume
+    int          playing = 0;          // +0x0c set by Play, cleared by Stop
+    int          fixedVolume = 0;      // +0x10 1: the distance does not change its volume
+    int          held = 0;             // +0x14 volume changes wait (Audio_SetHeld)
+    const void*  owner = nullptr;      // +0x18 who started it (Audio::StopOwner)
+    int          unk1c = 0;
 
     // 0x004fb900
     bool IsPlaying() const { return playing != 0; }
@@ -52,10 +59,13 @@ public:
     // once no cue holds it.
     ~AudioCue();
 
-    // 0x004fbd00: plays the cue at `volume` (0..100). `mode` 2 does not
-    // play music cues. Music cues are remembered so that SetMusicVolume
-    // reaches them. Returns `instance`, or for `flags` 1 a new instance
-    // when none was given.
+    // 0x004fb8f0: a music or looping cue.
+    bool IsMusic() const { return (m_desc.flags & (AUDIOCUE_MUSIC | AUDIOCUE_LOOP)) != 0; }
+
+    // 0x004fbd00: plays the cue at `volume` (0..100) into `instance`.
+    // With `flags` 1 and no instance the audio device makes (and owns) a
+    // new one. `mode` 2 lists a music cue without playing it. Music
+    // instances are remembered so that Audio_SetMusicVolume reaches them.
     SoundInstance* Play(int mode, int volume, int flags, SoundInstance* instance);
 
     XAudioCue*   m_sound = nullptr;   // +0x00 shared sound
@@ -65,74 +75,98 @@ public:
     AudioCueDesc m_desc;              // +0x24 (desc.path points at m_path)
 };
 
-// The platform sound (XAudioWin.cpp): a callback object (0x14 bytes,
-// SMB_1::XAudioCueCallback) holding the cue data (0xe8 bytes) with the
-// XAUDIO2_BUFFER and the ADPCM format.
-class XAudioCue : public IXAudio2VoiceCallback
+// SMB_1::AudioEffectBase: something that changes playing sounds over time.
+class AudioEffect
 {
 public:
-    // 0x005301b0: loads the wave file and fills in the buffer and format.
-    explicit XAudioCue(const AudioCueDesc& desc);
-    virtual ~XAudioCue();
+    virtual ~AudioEffect() {}
+    // slot 0: one frame.
+    virtual void Update() = 0;
+    // slot 1: finished (the device then drops it).
+    virtual bool IsDone() = 0;
+    // slot 2: acts on `instance`.
+    virtual bool Uses(const SoundInstance* instance) const = 0;
 
-    // 0x00530ad0: a source voice for the sound at `volume`, started now.
-    void Play(int volume, SoundInstance* instance);
-
-    // IXAudio2VoiceCallback (vtable 0x006956a8)
-    void STDMETHODCALLTYPE OnVoiceProcessingPassStart(UINT32) override {}
-    void STDMETHODCALLTYPE OnVoiceProcessingPassEnd() override {}
-    void STDMETHODCALLTYPE OnStreamEnd() override {}
-    void STDMETHODCALLTYPE OnBufferStart(void*) override {}
-    // 0x0052fd50: music gets its next stream buffer; a sound effect stops.
-    void STDMETHODCALLTYPE OnBufferEnd(void* context) override;
-    void STDMETHODCALLTYPE OnLoopEnd(void*) override {}
-    void STDMETHODCALLTYPE OnVoiceError(void*, HRESULT) override {}
-
-    struct Buffer   // XAUDIO2_BUFFER, +0x08 of the cue data
-    {
-        uint32_t    flags;        // XAUDIO2_END_OF_STREAM (0x40)
-        uint32_t    audioBytes;
-        const void* audioData;
-        uint32_t    playBegin, playLength;
-        uint32_t    loopBegin, loopLength, loopCount;
-        void*       context;
-    };
-
-    // ADPCMWAVEFORMAT with its 7 coefficient pairs (+0x30, 0x32 bytes).
-#pragma pack(push, 2)
-    struct AdpcmFormat
-    {
-        uint16_t formatTag, channels;
-        uint32_t samplesPerSec, avgBytesPerSec;
-        uint16_t blockAlign, bitsPerSample, extraSize;
-        uint16_t samplesPerBlock, numCoef;
-        int16_t  coef[7][2];
-    };
-#pragma pack(pop)
-
-    uint32_t    m_flags = 0;          // +0x08 of the callback: AudioCueFlags
-    float       m_volume = 1.0f;      // +0x0c
-    int         m_refCount = 1;       // cue data +0x00
-    void*       m_data = nullptr;     // cue data +0x04 (owned copy)
-    Buffer      m_buffer = {};        // cue data +0x08
-    WaveFile*   m_wave = nullptr;     // cue data +0x2c (streaming only)
-    AdpcmFormat m_format = {};        // cue data +0x30
+    uint32_t m_flags = 0;   // +0x04 bit 0: the device deletes it when done
 };
 
 // The audio device (0x80 bytes, DAT_0070bf94).
 class Audio
 {
 public:
-    // 0x004f9c80: creates XAudio2 and the mastering voice (0x005305e0).
+    // 0x004f9c80: opens the platform audio (0x005305e0).
     Audio();
     ~Audio();
+
+    // 0x004fca80: once a frame (Engine::Update).
+    void Update();
+
+    // 0x004fbba0: lists a sound; with `flags` bit 0 the device frees it
+    // once it has stopped.
+    void AddInstance(SoundInstance* instance, uint32_t flags);
+    // 0x004fbad0
+    void AddEffect(AudioEffect* effect);
+    // 0x004fb730: drops the effects acting on `instance`, and marks it
+    // stopped if listed.
+    void DropEffectsOn(const SoundInstance* instance);
+
+    // 0x004fb090: stops and frees the listed sounds: all of them (0), or
+    // (1) those that play at a position.
+    void StopSounds(int positionedOnly);
+    // 0x004fc420: those started by `owner`.
+    void StopOwner(const void* owner);
+    // 0x004fc590: those playing at `position`.
+    void StopAtPosition(const float* position);
+
+    // 0x004fc8e0
+    void SetListener(const float* position);
+    // 0x004fc8c0: the distance at which a sound is silent.
+    void SetMaxDistance(float distance) { m_maxDistanceSq = distance * distance; }
+    // 0x004fb240 (1) / 0x004fb230 (0): whether distance changes the
+    // volume (on in a level, off for the menus and the HUD).
+    void SetAttenuation(int on) { m_attenuate = on; }
+    int  Attenuation() const { return m_attenuate; }
+
+private:
+    struct Entry
+    {
+        uint32_t       flags;      // bit 0: owned
+        SoundInstance* instance;
+    };
+    // Stops `instance`'s voice and frees it (the block the original
+    // inlines in each Stop*: 0x005308e0, 0x00530d10, free).
+    static void FreeInstance(SoundInstance* instance);
+
+    std::vector<Entry>        m_instances;          // +0x18
+    float                     m_listener[4] = {};   // +0x34
+    float                     m_maxDistanceSq = 0;  // +0x44
+    int                       m_attenuate = 0;      // +0x48
+    std::vector<AudioEffect*> m_effects;            // +0x64
 };
 
 // 0x004fc910: the volume of every music cue played so far.
 void Audio_SetMusicVolume(int volume);
+// 0x004fbc90: while set, music volume changes are kept but not heard
+// (and the music is silent).
+void Audio_SetHeld(int held);
+// 0x00530a40 / 0x00530db0: silences every voice, keeping its volume, and
+// gives it back.
+void Audio_MuteAll();
+void Audio_UnmuteAll();
 
-extern Audio*                  g_audio;          // DAT_0070bf94
-extern IXAudio2*               g_xaudio;         // DAT_0070cb30
-extern IXAudio2MasteringVoice* g_masteringVoice; // DAT_0070cb34
+extern Audio* g_audio;   // DAT_0070bf94
+
+// The 0x004fb230 ... 0x004fb240 pair the menus, the HUD and the
+// cutscenes put around their drawing: the clips drawn in between play
+// their sounds at a fixed volume, and distance counts again afterwards.
+struct AudioFixedVolumeScope
+{
+    AudioFixedVolumeScope()  { if (g_audio) g_audio->SetAttenuation(0); }
+    ~AudioFixedVolumeScope() { if (g_audio) g_audio->SetAttenuation(1); }
+};
+
+// The player's volumes, 0..100 (defined with the game's settings).
+extern int g_musicVolume;   // DAT_006f9154
+extern int g_soundVolume;   // DAT_006f9158
 
 } // namespace SMB_1

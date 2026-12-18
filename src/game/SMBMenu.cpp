@@ -297,8 +297,9 @@ static void SetPadFrame(FlashElement* pad, int chapter)
 // 0x004c8110
 void GSMBMenu::DrawStartFrame()
 {
-    // TODO: 0x00452fa0 (the menu lock DAT_0070ae40), 0x004fb230 and
-    // 0x00502d70(DAT_006f79b8) around this.
+    // TODO: 0x00452fa0 (the menu lock DAT_0070ae40) around this. The
+    // sound position (DAT_006f79b8) does not count at a fixed volume.
+    AudioFixedVolumeScope fixedVolume;   // 0x004fb230 ... 0x004fb240
     SetMenuCamera();
     g_graphics->EditMatrix(0).SetIdentity();
     m_start->m_time = 0.0f;
@@ -308,6 +309,7 @@ void GSMBMenu::DrawStartFrame()
 // 0x004c6c30
 void GSMBMenu::Render()
 {
+    AudioFixedVolumeScope fixedVolume;   // 0x004fb230 ... 0x004fb240
     switch (m_state) {
     case MENU_TITLE_START:
     case MENU_TITLE_STARTOUT:

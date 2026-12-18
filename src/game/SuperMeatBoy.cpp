@@ -34,6 +34,8 @@
 
 namespace SMB_1 {
 
+static void OnMuteKey(KeyState* key, void*);   // 0x00468110
+
 int g_keyJump = 118;
 int g_keySpecial = 67;
 int g_keyLeft = 65;
@@ -382,7 +384,9 @@ void GSuperMeatBoy::Init()
     // TODO: in dev mode 0x004ab470 creates an empty 50 x 50 level.
     g_graphics->SetViewportMode(m_devMode == 1 ? 0 : 1);
     new SMBPortal();
-    // TODO: device callback 0x00468c70; key 0x45 -> 0x00468110.
+    // TODO: device callback 0x00468c70.
+    if (g_keyboard)
+        g_keyboard->SetCallback(0x45, OnMuteKey, nullptr);   // M
 
     // The first state: the intro player (the level, in dev mode).
     RenderLayer_Remove(g_cutSceneManager);
@@ -451,6 +455,19 @@ void GSuperMeatBoy::InsertLightLayer()
         RenderLayer_InsertAfter(g_lightLayer, m_level->Layer(1));   // 0x004f4100 / 0x0050fb80
 }
 
+// 0x00468110: the M key turns every sound off, or back on (DAT_0070a278).
+static int g_soundMuted = 0;
+static void OnMuteKey(KeyState* key, void*)
+{
+    if (key->state != KEYSTATE_PRESSED)
+        return;
+    if (g_soundMuted == 0)
+        Audio_MuteAll();     // 0x00530a40
+    else
+        Audio_UnmuteAll();   // 0x00530db0
+    g_soundMuted = g_soundMuted == 0;
+}
+
 // 0x00466d40
 void GSuperMeatBoy::HideGame()
 {
@@ -471,8 +488,11 @@ void GSuperMeatBoy::HideGame()
         g_keyboard->SetCallback(0x61, nullptr, nullptr);
         g_keyboard->SetCallback(0x23, nullptr, nullptr);
     }
-    // TODO: pad 7, 0x004771b0, the sound position and 0x00458390 (rich
-    // presence).
+    // TODO: pad 7 and 0x00458390 (rich presence).
+    if (g_menuStartsLevel == 0)
+        m_chapter.StopLevelMusic();   // 0x004771b0
+    if (g_audio)
+        g_audio->SetAttenuation(0);   // 0x004fb230
     g_gameShown = 0;   // DAT_0070a1c8
     Log::Unindent(g_engineLog);
     Log_Printf(g_engineLog, "Finished Hiding Game");

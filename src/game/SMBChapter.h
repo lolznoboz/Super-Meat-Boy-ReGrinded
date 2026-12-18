@@ -106,11 +106,20 @@ public:
     void PlayMenuMusic();
     // 0x00476c70: the two loops' volumes for the current world.
     void RefreshMenuMusicVolume();
-    // 0x004704d0: the world changed: the loops swap (the original fades
-    // across in a second).
+    // 0x004704d0: the world changed: the loops swap, fading across in a
+    // second (AudioEffectFade).
     void CrossfadeMenuMusic();
     // 0x00477180: stops the menu loops (unless +0x2fc).
     void StopMusic();
+
+    // 0x00475d30: starts the music of the side being played, unless it is
+    // already playing: the chapter's "music" (light world) or "altmusic"
+    // (dark world), the boss's or the warp zones'. TODO: the race mode's
+    // (DAT_0070aca8) own choice by its level list.
+    void PlayLevelMusic();
+    // 0x004771b0 (also inlined in 0x004753e0, 0x00475840, 0x00477290):
+    // stops it (unless +0x2fc).
+    void StopLevelMusic();
 
     int m_normCount = 0;                  // +0x08 "normlevel" blocks
     int m_altCount = 0;                   // +0x0c "altlevel" blocks
@@ -122,6 +131,9 @@ public:
     AudioCue* m_menuNormalMusic = nullptr;   // +0x70
     AudioCue* m_menuRetroMusic = nullptr;    // +0x74
     AudioCue* m_bossMusic = nullptr;      // +0x78
+    SoundInstance m_levelMusic;           // +0x7c the playing "music" / "altmusic"
+    SoundInstance m_warpMusicPlaying;     // +0x9c the playing "warpmusic"
+    SoundInstance m_bossMusicPlaying;     // +0xbc the playing "bossmusic"
     SoundInstance m_menuNormal;           // +0xdc the playing "menunormalmusic"
     SoundInstance m_menuRetro;            // +0xfc the playing "menuretromusic"
     int m_keepMusic = 0;                  // +0x2fc StopMusic leaves the loops playing
@@ -142,6 +154,8 @@ public:
     // 0x004768a0: after the soundtrack changed, the chapter's music cues
     // are made again.
     void ReloadMusic();
+    // The music cues freed (part of 0x00477290 and 0x004768a0).
+    void FreeMusicCues();
     // The music cues of a chapter block (part of 0x004710c0).
     void CreateMusicCues(int chapter, const PropertiesValue* music, const PropertiesValue* altMusic,
                          const PropertiesValue* warpMusic, const PropertiesValue* menuNormal,

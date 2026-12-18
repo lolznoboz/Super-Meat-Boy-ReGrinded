@@ -2,9 +2,11 @@
 #include "SMBChapter.h"
 #include "CutSceneManager.h"
 #include "SMBChapterData.h"
+#include "SMBMenu.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Audio.h"
+#include "engine/AudioEffects.h"
 #include "engine/Engine.h"
 #include "engine/Keyboard.h"
 #include "engine/Log.h"
@@ -14,6 +16,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <chrono>
+#include <thread>
 
 namespace SMB_1 {
 
@@ -122,8 +126,14 @@ void SMBChapter::Load(int chapter)
     m_altLevels.clear();
     m_warps.clear();
     m_boss = BossLevel();
-    // TODO: the old cues are not freed (AudioCue::Create shares sounds by
-    // path, so loading a chapter twice does not load its music twice).
+    // Its music stops (even with +0x2fc) and the cues go.
+    int keep = m_keepMusic;
+    m_keepMusic = 0;
+    m_menuNormal.Stop();   // 0x004fca30
+    m_menuRetro.Stop();
+    StopLevelMusic();
+    m_keepMusic = keep;
+    FreeMusicCues();
 
     const PropertiesBlock* header = nullptr;
     file.FindBlock(&header, "chapter");
@@ -378,7 +388,8 @@ void SMBChapter::StopIntro()
 {
     delete m_introClip;
     m_introClip = nullptr;
-    // TODO: 0x004fb090(0) stops the clip's sounds.
+    if (g_audio)
+        g_audio->StopSounds(0);   // 0x004fb090: the intro's sounds
 }
 
 // 0x00470760
@@ -411,12 +422,75 @@ void SMBChapter::RefreshMenuMusicVolume()
     m_menuRetro.SetVolume(light ? 0 : g_musicVolume);
 }
 
-// 0x004704d0
+// 0x004704d0: the new world's loop (source 1) comes up from silence to
+// the music volume while the old one's (source 2) goes down.
 void SMBChapter::CrossfadeMenuMusic()
 {
-    // TODO: the original adds a one-second crossfade effect (0x00517520,
-    // 0x004fbad0) from the loop of the old world to the new one's.
-    RefreshMenuMusicVolume();
+    AudioEffectFadeDesc desc;
+    desc.flags = 1;
+    if (m_side == 0) {
+        desc.source1 = &m_menuNormal;
+        desc.source2 = &m_menuRetro;
+    } else {
+        desc.source1 = &m_menuRetro;
+        desc.source2 = &m_menuNormal;
+    }
+    desc.volume1 = g_musicVolume;
+    desc.volume2 = 0;
+    desc.duration = 1.0f;
+    if (g_audio)
+        g_audio->AddEffect(AudioEffectFade::Create(desc));   // 0x00517520, 0x004fbad0
+}
+
+// 0x00475d30 (outside the race mode)
+void SMBChapter::PlayLevelMusic()
+{
+    // TODO: the original also checks the short at +0x300.
+    if (g_menu && g_menu->m_unk1038 == 1)   // 0x004c25b0: a replay from the replays popup
+        return;
+    if (m_side == 0 || m_side == 1) {
+        AudioCue* const* cues = m_side == 0 ? m_music : m_altMusic;
+        if (m_chapter >= 0 && m_chapter < 10 && cues[m_chapter] && !m_levelMusic.IsPlaying())
+            cues[m_chapter]->Play(1, g_musicVolume, 0, &m_levelMusic);
+    } else if (m_side == 10) {
+        if (m_bossMusic && !m_bossMusicPlaying.IsPlaying())
+            m_bossMusic->Play(1, g_musicVolume, 0, &m_bossMusicPlaying);
+    } else {
+        if (m_warpMusic && !m_warpMusicPlaying.IsPlaying())
+            m_warpMusic->Play(1, g_musicVolume, 0, &m_warpMusicPlaying);
+    }
+}
+
+// 0x004771b0
+void SMBChapter::StopLevelMusic()
+{
+    if (m_keepMusic == 1)
+        return;
+    if (m_side == 0 || m_side == 1)
+        m_levelMusic.Stop();
+    else if (m_side == 10)
+        m_bossMusicPlaying.Stop();
+    else if (m_warpMusic)
+        m_warpMusicPlaying.Stop();
+}
+
+// The cues' part of 0x00477290 and 0x004768a0.
+void SMBChapter::FreeMusicCues()
+{
+    for (int i = 0; i < 10; ++i) {
+        delete m_music[i];   // 0x004fa200
+        m_music[i] = nullptr;
+        delete m_altMusic[i];
+        m_altMusic[i] = nullptr;
+    }
+    delete m_warpMusic;
+    m_warpMusic = nullptr;
+    delete m_menuNormalMusic;
+    m_menuNormalMusic = nullptr;
+    delete m_menuRetroMusic;
+    m_menuRetroMusic = nullptr;
+    delete m_bossMusic;
+    m_bossMusic = nullptr;
 }
 
 // 0x00477180
@@ -448,25 +522,13 @@ void SMBChapter::CreateMusicCues(int chapter, const PropertiesValue* music, cons
 // cues are made again.
 void SMBChapter::ReloadMusic()
 {
-    // TODO: the level, warp and boss music instances (+0x7c, +0x9c,
-    // +0xbc) once the level music (0x00475d30) is rebuilt.
-    m_menuRetro.Stop();    // 0x004fca30
+    m_levelMusic.Stop();   // 0x004fca30
+    m_warpMusicPlaying.Stop();
+    m_bossMusicPlaying.Stop();
+    m_menuRetro.Stop();
     m_menuNormal.Stop();
-    Sleep(10);
-    for (int i = 0; i < 10; ++i) {
-        delete m_music[i];   // 0x004fa200
-        m_music[i] = nullptr;
-        delete m_altMusic[i];
-        m_altMusic[i] = nullptr;
-    }
-    delete m_warpMusic;
-    m_warpMusic = nullptr;
-    delete m_menuNormalMusic;
-    m_menuNormalMusic = nullptr;
-    delete m_menuRetroMusic;
-    m_menuRetroMusic = nullptr;
-    delete m_bossMusic;
-    m_bossMusic = nullptr;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));   // Sleep(10)
+    FreeMusicCues();
     const char* path = m_chapter >= 1 && m_chapter <= 9 ? kChapterFiles[m_chapter] : nullptr;   // DAT_006f6980
     if (path) {
         PropertiesFile file;   // 0x00511620
@@ -482,7 +544,7 @@ void SMBChapter::ReloadMusic()
                             PropertiesFile::FindValue(header, "bossmusic"));
         }
     }
-    // TODO: 0x00475d30 plays the level's music again.
+    PlayLevelMusic();   // 0x00475d30
 }
 
 // 0x004703e0: only on the light and dark worlds of a chapter, and not

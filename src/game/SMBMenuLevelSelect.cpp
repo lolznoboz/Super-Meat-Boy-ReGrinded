@@ -7,6 +7,7 @@
 // game moves to state 9 (0x004cb520) and the intro's second clip uncovers
 // the level select.
 #include "SMBMenu.h"
+#include "engine/Audio.h"
 #include "CutSceneManager.h"
 #include "SMBChapter.h"
 #include "SMBChapterData.h"
@@ -1155,7 +1156,7 @@ static void DrawLevelLoading()
     g_graphics->SetMatrixMode(0);
     g_graphics->EditMatrix(2).SetIdentity();
     g_graphics->EditMatrix(0).SetIdentity();
-    // TODO: 0x004fb230 / 0x004fb240 around the draw.
+    AudioFixedVolumeScope fixedVolume;   // 0x004fb230 / 0x004fb240
     if (g_menu->m_gameTransLoad)
         g_menu->m_gameTransLoad->Render();
     // TODO: 0x00464400 (the cutscene manager's library at +0x3b8).
@@ -1189,8 +1190,9 @@ static void EnterLevel()
     }
     g_game->m_startingLevel = 0;
     g_chapter->StopMusic();   // 0x00477180
-    // TODO: 0x00475d30 (not for the boss); 0x0044c440 / 0x00458350 /
-    // 0x0044c470 (rich presence).
+    if (!boss)
+        g_chapter->PlayLevelMusic();   // 0x00475d30
+    // TODO: 0x0044c440 / 0x00458350 / 0x0044c470 (rich presence).
 }
 
 // 0x004cd400 (through 0x004c8ec0): the screen is covered: load the level

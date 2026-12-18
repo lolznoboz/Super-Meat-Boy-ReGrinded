@@ -7,7 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
-#include <windows.h>
 
 namespace SMB_1 {
 
@@ -43,7 +42,7 @@ WaveFile::WaveFile(const AudioCueDesc& desc)
     m_file = new File(fd);   // 0x00453e90 logs "Loading file: ..."
 
     uint32_t magic = 0;
-    m_file->Read(&magic, 4);
+    m_file->ReadU32LE(magic);
     m_file->Rewind();
     if (magic == kTagRIFF) {
         Log_Printf(g_engineLog, "File Recongnized as WAV");   // sic
@@ -58,13 +57,15 @@ WaveFile::WaveFile(const AudioCueDesc& desc)
     auto readFormat = [this]() {
         uint32_t fmtSize = 0;
         if (FindChunk(kTagFmt, &fmtSize)) {
-            m_file->Read(&m_format.formatTag, 2);
-            m_file->Read(&m_format.channels, 2);
-            m_file->Read(&m_format.samplesPerSec, 4);
-            m_file->Read(&m_format.avgBytesPerSec, 4);
-            m_file->Read(&m_format.blockAlign, 2);
-            m_file->Read(&m_format.bitsPerSample, 2);
-            m_file->Read(&m_format.extraSize, 2);
+            // Field by field, little-endian (the original copies the
+            // chunk as a struct).
+            m_file->ReadU16LE(m_format.formatTag);
+            m_file->ReadU16LE(m_format.channels);
+            m_file->ReadU32LE(m_format.samplesPerSec);
+            m_file->ReadU32LE(m_format.avgBytesPerSec);
+            m_file->ReadU16LE(m_format.blockAlign);
+            m_file->ReadU16LE(m_format.bitsPerSample);
+            m_file->ReadU16LE(m_format.extraSize);
             m_file->Rewind();
         }
         m_file->Rewind();
@@ -99,12 +100,8 @@ WaveFile::WaveFile(const AudioCueDesc& desc)
             m_data = (uint8_t*)malloc(STREAM_BUFFER * NUM_STREAM_BUFFERS);   // 0x005301a0
             FillBuffers();
             m_streaming = 1;
-            CRITICAL_SECTION* lock = new CRITICAL_SECTION;
-            InitializeCriticalSection(lock);
-            m_lock = lock;
-            m_refill = CreateEventA(nullptr, FALSE, FALSE, nullptr);
-            DWORD id = 0;
-            m_streamThread = CreateThread(nullptr, 0, &WaveFile::StreamThread, this, 0, &id);   // 0x0044c1e0
+            m_stream = new Stream;
+            m_stream->thread = std::thread(&WaveFile::StreamThread, this);   // 0x0044c1e0
             return;   // streaming keeps the file open
         }
         Log_Printf(g_engineLog, "Creating Non Streaming File");
@@ -123,14 +120,15 @@ WaveFile::WaveFile(const AudioCueDesc& desc)
 // 0x00507f70
 WaveFile::~WaveFile()
 {
-    if (m_streamThread) {
-        m_streaming = 0;
-        SetEvent(m_refill);
-        WaitForSingleObject(m_streamThread, INFINITE);   // 0x0044c350
-        CloseHandle(m_streamThread);
-        CloseHandle(m_refill);
-        DeleteCriticalSection((CRITICAL_SECTION*)m_lock);
-        delete (CRITICAL_SECTION*)m_lock;
+    if (m_stream) {
+        {
+            std::lock_guard<std::mutex> lock(m_stream->lock);
+            m_streaming = 0;
+        }
+        m_stream->Signal();
+        m_stream->thread.join();   // 0x0044c350
+        delete m_stream;
+        m_stream = nullptr;
     }
     free(m_data);
     delete m_file;
@@ -150,16 +148,21 @@ void WaveFile::CopyData(void** data, uint32_t* size) const
 void WaveFile::NextStreamBuffer(const void** data, uint32_t* size)
 {
     assert((m_flags & AUDIOCUE_MUSIC) && "Attempting to stream data from a non-streaming file");
-    if (m_lock)
-        EnterCriticalSection((CRITICAL_SECTION*)m_lock);
-    *data = m_buffers[m_nextBuffer].data;
-    *size = m_buffers[m_nextBuffer].size;
-    if (++m_nextBuffer >= NUM_STREAM_BUFFERS)
-        m_nextBuffer = 0;
-    if (m_lock) {
-        LeaveCriticalSection((CRITICAL_SECTION*)m_lock);
-        SetEvent(m_refill);
+    if (!m_stream) {
+        *data = m_buffers[m_nextBuffer].data;
+        *size = m_buffers[m_nextBuffer].size;
+        if (++m_nextBuffer >= NUM_STREAM_BUFFERS)
+            m_nextBuffer = 0;
+        return;
     }
+    {
+        std::lock_guard<std::mutex> lock(m_stream->lock);
+        *data = m_buffers[m_nextBuffer].data;
+        *size = m_buffers[m_nextBuffer].size;
+        if (++m_nextBuffer >= NUM_STREAM_BUFFERS)
+            m_nextBuffer = 0;
+    }
+    m_stream->Signal();
 }
 
 // The first three pieces of the data, read from the file's position.
@@ -183,25 +186,40 @@ uint32_t WaveFile::WholeBlocks(uint32_t size) const
 // 0x00508380
 void WaveFile::Rewind()
 {
-    if (!m_streaming)
+    if (!m_streaming || !m_stream)
         return;
-    EnterCriticalSection((CRITICAL_SECTION*)m_lock);
+    std::lock_guard<std::mutex> lock(m_stream->lock);
     m_streamed = 0;
     m_nextBuffer = 0;
     m_file->Seek(m_streamStart);
     FillBuffers();
-    LeaveCriticalSection((CRITICAL_SECTION*)m_lock);
+}
+
+void WaveFile::Stream::Signal()
+{
+    {
+        std::lock_guard<std::mutex> l(eventLock);
+        signaled = true;
+    }
+    event.notify_one();
+}
+
+void WaveFile::Stream::Wait()
+{
+    std::unique_lock<std::mutex> l(eventLock);
+    event.wait(l, [this] { return signaled; });
+    signaled = false;
 }
 
 // 0x00508090
-unsigned long __stdcall WaveFile::StreamThread(void* param)
+void WaveFile::StreamThread()
 {
-    WaveFile* wave = static_cast<WaveFile*>(param);
+    WaveFile* wave = this;
     while (wave->m_streaming == 1) {
-        WaitForSingleObject(wave->m_refill, INFINITE);
+        wave->m_stream->Wait();
+        std::lock_guard<std::mutex> lock(wave->m_stream->lock);
         if (wave->m_streaming == 0)
             break;
-        EnterCriticalSection((CRITICAL_SECTION*)wave->m_lock);
         wave->m_file->Seek(wave->m_streamStart + wave->m_streamed);
         uint32_t want = wave->m_dataSize - wave->m_streamed;
         if (want > wave->m_chunk)
@@ -211,9 +229,7 @@ unsigned long __stdcall WaveFile::StreamThread(void* param)
         wave->m_streamed += wave->m_chunk;
         if ((wave->m_flags & AUDIOCUE_LOOP) && wave->m_dataSize <= wave->m_streamed)
             wave->m_streamed = 0;
-        LeaveCriticalSection((CRITICAL_SECTION*)wave->m_lock);
     }
-    return 0;
 }
 
 // 0x00508310
@@ -222,9 +238,9 @@ bool WaveFile::FindChunk(uint32_t tag, uint32_t* size)
     uint32_t pos = 0;
     while (pos < m_file->Size()) {
         uint32_t value = 0;
-        m_file->Read(&value, 4);
+        m_file->ReadU32LE(value);
         if (value == tag) {
-            m_file->Read(size, 4);
+            m_file->ReadU32LE(*size);
             return true;
         }
         pos += 2;

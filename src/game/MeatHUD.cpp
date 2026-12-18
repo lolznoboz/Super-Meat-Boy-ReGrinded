@@ -1,4 +1,5 @@
 // SuperMeatBoy\Src\MeatHUD.cpp
+#include "engine/Audio.h"
 #include "MeatHUD.h"
 #include "CutSceneManager.h"
 #include "SMBChapterData.h"
@@ -216,8 +217,9 @@ static void RenderPopup(void*, int state)
     g_popupButtonB->m_entry = (flags & POPUP_BUTTON_B) ? g_buttonBClip : -1;
     g_popupButtonA->m_entry = (flags & POPUP_BUTTON_A) ? g_buttonAClip : -1;
 
-    // TODO: 0x004fb230 / 0x004fb240 and the sound position (0x00502d70)
-    // around the draw.
+    // The box's sounds at a fixed volume (0x004fb230 / 0x004fb240; the
+    // sound position DAT_006f6180 does not count then).
+    AudioFixedVolumeScope fixedVolume;
     SetButtonIcons(g_popupLibrary, g_popupPage);   // 0x004ccd40
     if (state == POPUP_OPEN) {
         g_popupIdle->Render();
@@ -338,6 +340,7 @@ void GMeatHUD::Render()
 {
     // TODO: 0x00452fa0 / 0x00452fc0 bracket this with a lock, and the
     // original returns at once when DAT_006f64b0 (HUD shown) is 0.
+    AudioFixedVolumeScope fixedVolume;   // 0x004fb230 ... 0x004fb240
     if (m_mode == MODE_INTRO)
         m_mode = MODE_INTRO_DRAWN;
     if (m_mode == MODE_INTRO_DRAWN) {
@@ -397,8 +400,7 @@ void GMeatHUD::Render()
         // TODO: the portal HUD's "fun" frame (0x0049e3d0, 0x00501da0).
         g_replayHud->Render();
     }
-    // TODO: 0x004fb240, 0x00502d70; 0x004d4740 (the instructions overlay)
-    // when not in a replay.
+    // TODO: 0x004d4740 (the instructions overlay) when not in a replay.
 }
 
 // 0x00461cd0

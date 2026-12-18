@@ -405,13 +405,18 @@ void GSuperMeatBoy::ShowGame()
         m_player->BindKeys();   // 0x004e28e0 (TODO: race mode, DAT_0070aca8)
     // The game's keys: backspace back to the map, "p" and escape pause.
     // (The race mode has none of them.) TODO: pad 7 (start) pauses too
-    // (0x00504c80); 0x00475d30 and 0x004fb240; the race mode's sounds.
+    // (0x00504c80); the race mode's countdown sounds.
     if (g_keyboard) {
         g_keyboard->SetCallback(0x13, OnLevelQuitKey, nullptr);
         g_keyboard->SetCallback(0x61, OnPauseKey, nullptr);
         g_keyboard->SetCallback(0x23, OnPauseKey, nullptr);
     }
-    g_hud->ShowLevelName();   // 0x00461bb0
+    if (g_menuStartsLevel == 0) {
+        g_hud->ShowLevelName();   // 0x00461bb0
+        m_chapter.PlayLevelMusic();   // 0x00475d30
+        if (g_audio)
+            g_audio->SetAttenuation(1);   // 0x004fb240
+    }
     if (!m_bossLevel && m_level)
         m_level->m_renderMode = 1;   // cached buffers (this version uses 0, see the render setup)
     Log::Unindent(g_engineLog);

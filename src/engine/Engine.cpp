@@ -502,9 +502,11 @@ void Engine::Update()
     if (!m_ticked)
         return;
     Input_Update();   // 0x00507000
+    // TODO: the pads while a message box is up (0x005069f0).
+    if (SMB_1::g_audio)
+        SMB_1::g_audio->Update();   // 0x004fca80
     SMB_1::ClipEvents_Run();   // 0x005040f0
-    // TODO: the pads while a message box is up (0x005069f0), 0x004fca80
-    // and the sound (0x0051b510).
+    // TODO: 0x0051b510.
     SMB_1::PopupMessage_Update();   // 0x00454d70
     if (m_game && SMB_1::PopupMessage_UpdatesGame())
         m_game->Update();

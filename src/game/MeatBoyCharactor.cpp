@@ -5,6 +5,7 @@
 #include "SMBCharacters.h"
 #include "ReplayRecorder.h"
 #include "../engine/Animation.h"
+#include "../engine/Audio.h"
 #include "../engine/Engine.h"
 #include "../engine/Log.h"
 #include "../engine/Win32/File.h"
@@ -158,6 +159,10 @@ MeatBoyCharactor::MeatBoyCharactor(const MeatBoyCharactor& source, int cloneInde
 MeatBoyCharactor::~MeatBoyCharactor()
 {
     // TODO: 0x004e0740. Clones share the clips of their source.
+    // 0x004dffe0 stops the sounds at the character's effect slots; here
+    // its sounds play at m_cameraTarget, so those stop.
+    if (g_audio)
+        g_audio->StopAtPosition(m_cameraTarget);   // 0x004fc590
     if (!m_isClone) {
         delete m_chunks;
         for (MeatBoyCharactor* clone : m_clones)

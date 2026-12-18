@@ -69,6 +69,7 @@ public:
     int           m_type = 0;            // +0x08
 };
 
+struct SoundInstance;
 class FlashLibraryInstance;
 typedef FlashLibraryInstance FlashElement;   // a placed symbol in a key
 
@@ -192,6 +193,8 @@ class FlashLibraryInstance : public RenderLayerObject
 public:
     FlashLibraryInstance();                                  // 0x004feab0
     FlashLibraryInstance(FlashLibrary* library, int entry);  // 0x00501800 (inlined)
+    // 0x004ff4f0: the sounds its timeline started at its position stop.
+    ~FlashLibraryInstance() override;
 
     // 0x00503240 (vtable slot 1): draws the entry at the instance's
     // position, scale and rotation and advances its time.
@@ -256,6 +259,13 @@ extern int g_flashPaused;
 // 0x00502ae0
 inline void Flash_SetPaused(int paused) { g_flashPaused = paused; }
 
+// DAT_0070c040: where the sounds of the clips drawn now play (x, y, z, w),
+// for the distance volume. Render points it at the instance's position
+// unless the caller set one, and clears it afterwards.
+extern const float* g_soundPosition;
+// 0x00502d70
+inline void Flash_SetSoundPosition(const float* position) { g_soundPosition = position; }
+
 class FlashLibrary
 {
 public:
@@ -291,6 +301,17 @@ public:
     // +0x70: 1 keeps the library's clips (and their sounds) playing while
     // the game is paused.
     uint8_t     m_ignorePause = 0;
+
+    // +0x00 flags. LIBRARY_SOUNDS (set at load): the clips' keys play
+    // their sounds. 0x005009e0 sets flags, 0x005009d0 clears them.
+    enum { LIBRARY_SOUNDS = 1 };
+    void SetFlags(uint32_t flags)   { m_flags |= flags; }
+    void ClearFlags(uint32_t flags) { m_flags &= ~flags; }
+    bool PlaysSounds() const        { return (m_flags & LIBRARY_SOUNDS) != 0; }
+
+    // 0x00502af0: plays one sound, picked at random, of sound set `set`
+    // at `position` (NULL: none). Returns the new (device-owned) sound.
+    SoundInstance* PlayKeySound(int set, const float* position);
     int         LoaderGroup() const   { return m_loaderGroup; }
 
     // 0x00503b50: binds bitmap `bitmap` of the atlas with linear filtering.
@@ -312,7 +333,7 @@ private:
     // "_music" names) and creates a cue. Returns true if the file exists.
     bool LoadSound(const char* name);
 
-    int                 m_refCount = 1;          // +0x00
+    uint32_t            m_flags = LIBRARY_SOUNDS;   // +0x00
     TextureAtlas*       m_atlas = nullptr;       // +0x04 (through an 8-byte holder)
     std::vector<FlashLibraryEntry*> m_entries;   // +0x20 count, +0x30 data
     int                 m_numClips = 0;          // +0x3c

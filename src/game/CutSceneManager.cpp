@@ -1,4 +1,5 @@
 // SuperMeatBoy\Src\SMBCutSceneManager.cpp
+#include "engine/Audio.h"
 #include "CutSceneManager.h"
 #include "SuperMeatBoy.h"
 #include "engine/Log.h"
@@ -148,16 +149,20 @@ void GSMBCutSceneManager::Render()
         camera.SetOrtho(top, bottom, left, right, -1.0f, 1.0f);
         camera.Apply(2);
         g_graphics->EditMatrix(0).SetIdentity();
-        // The original points the sound position (DAT_0070c040) at
-        // DAT_006f6360 while drawing.
-        m_desc.clip->Render();
+        // The clip's sounds at a fixed volume (0x004fb230 / 0x004fb240;
+        // the original points the sound position at DAT_006f6360, which a
+        // fixed volume ignores).
+        {
+            AudioFixedVolumeScope fixedVolume;
+            m_desc.clip->Render();
+        }
         ++m_framesShown;
         g_aspectExtra = extra;
     }
-    // The original brackets this with 0x004fb230 / 0x004fb240 on
-    // DAT_0070bf94 and points the sound position (DAT_0070c040) at
-    // DAT_006f6360.
-    DrawLoading();
+    {
+        AudioFixedVolumeScope fixedVolume;   // 0x004fb230 / 0x004fb240
+        DrawLoading();
+    }
     // DAT_006f6358 = +0x3a4
 }
 

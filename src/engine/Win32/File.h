@@ -58,6 +58,14 @@ public:
     template <class T> bool ReadValue(T& v) { return Read(&v, sizeof(T)) == sizeof(T); }
     // Little-endian values put together byte by byte, so the reading does
     // not depend on the machine's byte order.
+    bool ReadU16LE(uint16_t& v)
+    {
+        uint8_t b[2];
+        if (Read(b, 2) != 2)
+            return false;
+        v = (uint16_t)(b[0] | b[1] << 8);
+        return true;
+    }
     bool ReadU32LE(uint32_t& v)
     {
         uint8_t b[4];

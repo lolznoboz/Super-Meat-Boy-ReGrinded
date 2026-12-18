@@ -167,6 +167,9 @@ public:
         int   state = SHOT_DEAD;        // +0xd8 SHOT_*
         float clipTime = 0.0f;          // +0xdc of the ammo or break clip
         int   type = 0;                 // +0xf0 the shooter's type
+        // (x, y, 0, 0) where the shot's clip sounds play (the original
+        // points them at +0x0c of its 0xf8-byte shot).
+        float soundPosition[4] = {};
         // +0xe0 the position the light is drawn from, +0xf4 the trail's
         // particle emitter (detail 1 and 2). TODO.
     };

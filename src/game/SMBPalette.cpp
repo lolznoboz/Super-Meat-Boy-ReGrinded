@@ -5,6 +5,7 @@
 #include "MeatHUD.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
+#include "engine/Audio.h"
 #include "engine/Camera.h"
 #include "engine/Engine.h"
 #include "engine/GameLocalizedText.h"
@@ -197,6 +198,9 @@ SMBPalette::SMBPalette(const char* name)
 // 0x00481010 (the parts rebuilt)
 SMBPalette::~SMBPalette()
 {
+    if (g_audio)
+        g_audio->StopSounds(1);   // 0x004fb090: the level's positioned sounds
+    Flash_SetSoundPosition(nullptr);   // 0x00502d70(0)
     ClipEvents_Clear();   // 0x00502d80
     for (FlashLibraryInstance* clip : m_pickups)
         delete clip;
@@ -553,6 +557,7 @@ void SMBPalette::DrawClip(TileLevelSetPiece* obj)
     // TODO: five entity clips (0x0048d4f0) always play at speed 1 from
     // obj->m_time; obstacles off screen (0x005197d0 against the camera)
     // only advance their time.
+    Flash_SetSoundPosition(obj->m_position);   // 0x00502d70: its sounds play where it is
     instance->Render();
     if (!g_engine->Ticked() || g_game->m_state == 2)
         obj->m_time = time;
@@ -1241,8 +1246,10 @@ void SMBPalette::DrawShots(LevelRenderLayer* layer)
             g_graphics->SetRenderState(RS_ZWRITEENABLE, 0);
             g_graphics->SetRenderState(RS_ZFUNC, 7);
             g_graphics->SetRenderState(RS_CULLMODE, 0);
-            // TODO: the trail emitter (+0xf4) and the light position
-            // (0x00502d70).
+            // TODO: the trail emitter (+0xf4).
+            shot.soundPosition[0] = shot.m_position[0];
+            shot.soundPosition[1] = shot.m_position[1];
+            Flash_SetSoundPosition(shot.soundPosition);   // 0x00502d70
             clip->Render();
             shot.clipTime = clip->m_time;
             if (shot.state == SHOT_BREAKING && !clip->IsPlaying())   // 0x005028e0
@@ -1449,13 +1456,17 @@ void SMBPalette::ReachGoal(TileLevelSetPiece* girl)
 void SMBPalette::ResetLevel()
 {
     m_levelEnded = 0;
+    // The obstacles' clips start over, their sounds stopped.
+    if (g_audio)
+        for (TileLevelSetPiece* obj : m_obstacles)
+            if (obj)
+                g_audio->StopAtPosition(obj->m_position);   // 0x004fc590
     // The special tiles back as they were.
     for (SpecialTile& special : m_specialTiles) {
         special.state = SPECIALTILE_WHOLE;
         *(uint16_t*)special.tile = (uint16_t)((*(uint16_t*)special.tile & 0xff00) | (special.id & 0xff));
         special.timer = 0.5f;
         special.clipTime = 0.0f;
-        // TODO: the sounds at its position (0x004fc590).
     }
     // The shooters idle and their shots gone. TODO: the other types'
     // idle clips (and a turret's next angle).
@@ -1467,7 +1478,9 @@ void SMBPalette::ResetLevel()
         shooter.timer = obj->m_interval == 0.0f ? 1.0f : obj->m_interval;
         shooter.delay = (float)obj->m_delay / 1000.0f;
         for (Shot& shot : shooter.shots) {
-            // TODO: the shot's sounds (0x004fc590) and trail emitter.
+            // TODO: the shot's trail emitter.
+            if (g_audio)
+                g_audio->StopAtPosition(shot.soundPosition);   // 0x004fc590
             shot.state = SHOT_DEAD;
             shot.clipTime = 0.0f;
         }

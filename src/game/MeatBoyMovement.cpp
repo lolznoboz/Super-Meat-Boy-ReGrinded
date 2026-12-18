@@ -14,6 +14,7 @@
 #include "SMBPalette.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
+#include "engine/Audio.h"
 #include "engine/Camera.h"
 #include "engine/Engine.h"
 #include "engine/Keyboard.h"
@@ -534,7 +535,12 @@ void MeatBoyCharactor::UpdateMovement()
     m_flags = (m_flags & 0xffffefa7) | CHARF_JUMP_FRESH;
     m_cameraTarget[0] = m_position[0];
     m_cameraTarget[1] = m_position[1];
-    // TODO: the light at the character (+0x824, 0x004fc8e0 / 0x004fc8c0(400)).
+    m_cameraTarget[2] = 0.0f;
+    m_cameraTarget[3] = 0.0f;
+    if (g_audio) {
+        g_audio->SetListener(m_cameraTarget);   // 0x004fc8e0
+        g_audio->SetMaxDistance(400.0f);        // 0x004fc8c0
+    }
 }
 
 // The movement part of 0x004e3000. Returns false where the original leaves
@@ -893,19 +899,30 @@ void MeatBoyCharactor::Render()
         m_chunks->Render();   // 0x004d90a0
 }
 
-// 0x004e22f0. The original turns the character library's flag 1 on for
-// the winning attempt's ghost and off for the others (0x005009e0 /
-// 0x005009d0); TODO: what the flag does (probably the clip sounds).
+// 0x004e22f0. Only the winning attempt's ghost plays the character's
+// sounds: the library's LIBRARY_SOUNDS flag is set for it and cleared for
+// the others (0x005009e0 / 0x005009d0).
 void MeatBoyCharactor::RenderGhosts()
 {
-    if (m_isClone || !m_recorder || m_recorder->Recording())
+    if (m_isClone || !m_recorder)
         return;
-    for (int i = 0; i < m_recorder->NumAttempts() && i < NUM_CLONES; ++i)
+    FlashLibrary* library = m_clips ? m_clips->library : nullptr;
+    if (library)
+        library->SetFlags(FlashLibrary::LIBRARY_SOUNDS);
+    if (m_recorder->Recording())
+        return;
+    for (int i = 0; i < m_recorder->NumAttempts() && i < NUM_CLONES; ++i) {
+        if (library) {
+            if (i == m_recorder->LastAttempt() && m_clones[i]->m_cloneIndex == i)
+                library->SetFlags(FlashLibrary::LIBRARY_SOUNDS);
+            else
+                library->ClearFlags(FlashLibrary::LIBRARY_SOUNDS);
+        }
         m_clones[i]->DrawAsGhost(*this);
+    }
 }
 
-// 0x004e1db0. TODO: the replay ghost's alpha (+0xa40:
-// 0.35) and the light (0x00502d70).
+// 0x004e1db0. TODO: the replay ghost's alpha (+0xa40: 0.35).
 void MeatBoyCharactor::Draw(FlashLibraryInstance* special, bool noEffects)
 {
     FlashLibraryInstance* clip = special;
@@ -962,6 +979,7 @@ void MeatBoyCharactor::Draw(FlashLibraryInstance* special, bool noEffects)
     clip->m_scale[0] = m_halfSize[0] * scaleX;
     clip->m_scale[1] = 0.0f < m_props.values[7] ? -m_halfSize[1] : m_halfSize[1];
     clip->m_skew[0] = clip->m_skew[1] = lean;
+    Flash_SetSoundPosition(m_cameraTarget);   // 0x00502d70(+0x824)
     clip->Render();
     m_clipTime = clip->m_time;   // the given clip's time too
 
@@ -1051,10 +1069,11 @@ void MeatBoyCharactor::StartEffect(int type, const float* dir, const float* scal
     slot->time = 0.0f;
 }
 
-// 0x004e2390. TODO: the light (0x00502d70) for each.
+// 0x004e2390
 void MeatBoyCharactor::DrawEffects()
 {
     for (CharacterEffectSlot& slot : m_effects) {
+        Flash_SetSoundPosition(m_cameraTarget);   // 0x00502d70(+0x824)
         FlashLibraryInstance* clip = slot.clip;
         if (!clip)
             continue;

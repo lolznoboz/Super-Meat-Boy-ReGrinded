@@ -1,5 +1,5 @@
-// Src\Animation.cpp (library loading, lookups, playback and drawing;
-// timeline sounds are not rebuilt yet)
+// Src\Animation.cpp (library loading, lookups, playback, drawing and the
+// timeline's sounds)
 #include "Animation.h"
 #include <stdarg.h>
 #include "Audio.h"
@@ -95,6 +95,15 @@ static void AspectScale(float out[2], uint8_t flip, const float scale[2])
 }
 
 int g_flashPaused = 0;   // DAT_0070c038
+const float* g_soundPosition = nullptr;   // DAT_0070c040
+
+// 0x004ff4f0 (also 0x0049cd40's inlined copy)
+FlashLibraryInstance::~FlashLibraryInstance()
+{
+    // TODO: 0x00503040 and 0x00502f70 (the clip events naming it).
+    if (g_audio)
+        g_audio->StopAtPosition(m_position);   // 0x004fc590
+}
 
 // The pause check at the start of 0x00503240 and 0x00503d10: a playing
 // instance is held while the game is paused, unless its library ignores
@@ -110,13 +119,18 @@ static void HoldForPause(FlashLibraryInstance& inst)
 // 0x00503240
 void FlashLibraryInstance::Render()
 {
-    if (m_entry == -1 || m_visible == 0 || m_hidden != 0 || m_colorMult[3] == 0.0f)
+    if (m_entry == -1 || m_visible == 0 || m_hidden != 0 || m_colorMult[3] == 0.0f) {
+        g_soundPosition = nullptr;
         return;
+    }
     // The atlas may still be loading on the loader thread.
-    if (m_library->LoaderGroup() != -1)
+    if (m_library->LoaderGroup() != -1) {
+        g_soundPosition = nullptr;
         Loader_WaitGroup(m_library->LoaderGroup(), 1);
-    // The original points DAT_0070c040 at m_position here, for the sounds
-    // the timeline triggers. Sounds come later.
+    }
+    // The timeline's sounds play here unless the caller said where.
+    if (g_soundPosition == nullptr)
+        g_soundPosition = m_position;
     HoldForPause(*this);
     g_graphics->SetRenderState(RS_CULLMODE, 0);
 
@@ -144,6 +158,7 @@ void FlashLibraryInstance::Render()
         m_lastStep = step;
     if (m_playState == 1)
         m_time = (float)((double)m_time + step);
+    g_soundPosition = nullptr;
 }
 
 static void Lerp2(float out[2], const float a[2], const float b[2], float t)   // 0x00462310
@@ -494,15 +509,27 @@ void FlashMovieClip::DrawTimeline(float time, const float* colorOffset, const fl
         float cycles = time / m_duration;
         t = (double)((cycles - floorf(cycles)) * m_duration);
     }
-    (void)placement;
     for (int i = 0; i < m_numLayers; ++i) {
         FlashKey* key;
         FlashKey* next;
         double end = FindKey(m_layers[i], t, &key, &next);
         if (!key || !(t <= end))
             continue;
-        // TODO: the key's sounds (0x00502af0) play when the playhead enters
-        // the key on a ticked frame (compared with m_lastTime).
+        // The key's sounds play when the playhead has entered the key
+        // since the last ticked frame (on a wrap, since one step ago).
+        // The original also waits for the race countdown (DAT_0070acf0
+        // >= 0), which is not rebuilt.
+        if (g_engine->Ticked() && m_library->PlaysSounds() && key->sound[0] != -1 &&
+            (g_flashPaused == 0 || m_library->m_ignorePause == 1)) {
+            double before = m_lastTime;
+            if (t < before)
+                before = t - (placement ? placement->m_lastStep : 0.0);
+            FlashKey* previous;
+            FlashKey* unused;
+            FindKey(m_layers[i], before, &previous, &unused);
+            if (key != previous)
+                m_library->PlayKeySound(key->sound[0], g_soundPosition);
+        }
         float tween = key->tween == 1 ? (float)((t - (double)key->startTime) / (double)key->duration) : 0.0f;
         for (int e = 0; e < key->numElements; ++e)
             key->elements[e].DrawElement((float)t, tween, colorOffset, colorMult);
@@ -818,7 +845,13 @@ FlashLibrary::~FlashLibrary()
         delete e;
     delete[] m_namePtrs;
     delete[] m_names;
-    // TODO: the original also releases the sound cue sets.
+    // 0x004ff5c0: the sound sets, and the sounds still playing from them.
+    if (g_audio)
+        g_audio->StopOwner(this);   // 0x004fc420
+    for (std::vector<AudioCue*>& set : m_sounds)
+        for (AudioCue* cue : set)
+            delete cue;   // 0x004fa200
+    m_sounds.clear();
     Log::Unindent(g_engineLog);
     Log_Printf(g_engineLog, "Finished Destroying Library: %s", m_path.c_str());
 }
@@ -957,6 +990,40 @@ void FlashLibraryInstance::PlayFrom(int frame)
         frame = 0;
     m_time = (1.0f / fps) * (float)frame;
     m_lastStep = (g_engine ? g_engine->TimeStep() : 0.0) * m_speed;
+}
+
+// 0x00502af0. The original picks twice: once to see that the set's cue
+// is there, once to play.
+SoundInstance* FlashLibrary::PlayKeySound(int set, const float* position)
+{
+    if (set < 0 || set >= (int)m_sounds.size())
+        return nullptr;
+    std::vector<AudioCue*>& cues = m_sounds[set];
+    if (cues.empty())
+        return nullptr;
+    if (!cues[RandomInt(0, (int)cues.size() - 1)])   // 0x00452f00
+        return nullptr;
+    AudioCue* cue = cues[RandomInt(0, (int)cues.size() - 1)];
+    if (!cue)
+        return nullptr;
+    SoundInstance* sound = cue->Play(1, 0, 1, nullptr);   // 0x004fbd00
+    if (!sound)
+        return nullptr;
+    bool music = cue->IsMusic();   // 0x004fb8f0
+    if (g_audio && g_audio->Attenuation() != 0 && !music && position) {
+        // Heard by its distance from the listener (Audio::Update).
+        sound->volume = g_soundVolume;
+        sound->position = position;
+        sound->fixedVolume = 0;
+    } else {
+        sound->SetVolume(music ? g_musicVolume : g_soundVolume);
+        sound->position = kNoSoundPosition;
+        sound->fixedVolume = 1;
+    }
+    // The original's owner is a value of the sound sets' holder (+0x80,
+    // then +0x6c); the library is used here.
+    sound->owner = this;
+    return sound;
 }
 
 // 0x00500260

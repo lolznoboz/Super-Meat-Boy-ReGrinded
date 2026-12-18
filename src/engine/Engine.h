@@ -55,6 +55,8 @@ public:
     bool Ticked() const { return m_ticked != 0; }
     // 0x004f9920: the step in seconds, 0 when the frame did not tick.
     double TimeStep() const { return m_ticked ? m_stepSeconds : 0.0; }
+    // 0x004f9950: the same as a float (+0x68), 0 when the frame did not tick.
+    float TimeStepF() const { return m_ticked ? m_stepSecondsF : 0.0f; }
     // 0x004f99b0: the step in milliseconds, 0 when the frame did not tick.
     int TimeStepMs() const { return m_ticked ? m_stepMs : 0; }
 

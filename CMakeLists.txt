@@ -72,6 +72,9 @@ add_executable(SuperMeatBoy WIN32
     src/game/RibbonEmitter.cpp
     src/engine/Animation.cpp
     src/engine/Audio.cpp
+    src/engine/AudioEffects.cpp
+    src/engine/XAudioWin.cpp
+    src/platform/win32/PlatformAudio_XAudio2.cpp
     src/engine/Camera.cpp
     src/engine/D3DGraphics.cpp
     src/engine/Engine.cpp

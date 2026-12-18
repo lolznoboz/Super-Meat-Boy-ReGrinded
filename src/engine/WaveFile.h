@@ -6,6 +6,9 @@
 #pragma once
 
 #include <stdint.h>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 
 class File;
 
@@ -78,7 +81,7 @@ private:
     // 0x00508090: the refill thread. Each time a buffer is handed out it
     // reads the next part of the file into the following buffer, starting
     // over at the end when the sound loops.
-    static unsigned long __stdcall StreamThread(void* param);
+    void StreamThread();
     void FillBuffers();
     uint32_t WholeBlocks(uint32_t size) const;
 
@@ -93,11 +96,19 @@ private:
     int        m_nextBuffer = 0;      // +0x34
     uint32_t   m_chunk = STREAM_BUFFER;   // bytes read into each buffer (see FillBuffers)
     struct { uint8_t* data; uint32_t size; } m_buffers[NUM_STREAM_BUFFERS];   // +0x38
-    // +0x58 / +0x5c: two events the original uses as a lock and a "buffer
-    // taken" signal; here a critical section and an auto-reset event.
-    void*      m_lock = nullptr;
-    void*      m_refill = nullptr;
-    void*      m_streamThread = nullptr;  // +0x60
+    // +0x58 / +0x5c / +0x60: the original's lock, "buffer taken" event
+    // and refill thread (Win32 events), here standard C++ ones.
+    struct Stream
+    {
+        std::mutex              lock;
+        std::mutex              eventLock;
+        std::condition_variable event;
+        bool                    signaled = false;   // an auto-reset event
+        std::thread             thread;
+        void Signal();
+        void Wait();
+    };
+    Stream*    m_stream = nullptr;
     File*      m_file = nullptr;      // +0x68
 };
 

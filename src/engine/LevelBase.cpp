@@ -1,4 +1,5 @@
 // Src\LevelBase.cpp
+#include "Audio.h"
 #include "LevelBase.h"
 #include "SceneObject2D.h"
 #include "Camera.h"
@@ -137,6 +138,8 @@ TileLevel::TileLevel()
 // 0x0050adf0 / 0x0050b230 for the objects
 TileLevel::~TileLevel()
 {
+    if (SMB_1::g_audio)
+        SMB_1::g_audio->StopSounds(1);   // 0x004fb090: sounds at the level's objects
     RemoveLayers();
     LevelRenderLayer* layers[NUM_LAYERS] = { &m_layer0, &m_layer1, &m_layer2, &m_layer3,
                                              &m_layer4, &m_layer5, &m_layer6, &m_layer7 };
