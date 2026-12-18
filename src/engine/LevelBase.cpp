@@ -121,6 +121,8 @@ void TileLevelLayer::Render()
 // ---------------------------------------------------------------------------
 // TileLevel
 
+static LevelPaths* g_levelPaths = nullptr;   // DAT_0070c248
+
 // 0x0050a410 (with the layer set-up the loader does, 0x0050cfa6)
 TileLevel::TileLevel()
 {
@@ -130,7 +132,8 @@ TileLevel::TileLevel()
         layers[i]->m_level = this;
         layers[i]->m_index = i;
     }
-    // TODO: 0x00513120 (0x34 bytes) and the cached tile vertex buffers
+    g_levelPaths = &m_paths;   // 0x00513120
+    // TODO: the cached tile vertex buffers
     // (0x0050ba10, re-made when the device is reset: 0x004f3570 /
     // 0x004f3610 with 0x0050bee0).
 }
@@ -148,6 +151,119 @@ TileLevel::~TileLevel()
             layer->RemoveObject(layer->m_first);
     delete[] m_objects;
     delete[] m_tileData[0];
+    if (g_levelPaths == &m_paths)
+        g_levelPaths = nullptr;
+}
+
+LevelPaths* LevelPaths::Current()
+{
+    return g_levelPaths;
+}
+
+int LevelPaths::Load(File& file, TileLevel* level)
+{
+    uint32_t count = 0;
+    file.ReadU32LE(count);
+    for (int i = 0; i < (int)count; ++i) {
+        uint32_t index = 0;
+        file.ReadU32LE(index);
+        if ((int)index > 400)
+            return 0;
+        uint8_t numNodes = 0;
+        file.ReadValue(numNodes);
+        LevelPath* path = nullptr;
+        if (level && (int)index < TileLevel::MAX_OBJECTS) {   // the original has no check for 400
+            m_paths.push_back(LevelPath());   // 0x00513b60(obj, 0)
+            path = &m_paths.back();
+            path->obj = &level->m_objects[index];
+        }
+        for (int k = 0; k < numNodes; ++k) {
+            PathNode node;
+            for (int j = 0; j < 3; ++j)
+                file.ReadF32LE(node.position[j]);
+            node.position[3] = 0.0f;
+            file.ReadF32LE(node.scale[0]);
+            file.ReadF32LE(node.scale[1]);
+            file.ReadF32LE(node.rotation);
+            file.ReadF32LE(node.time);
+            if (path && path->nodes.size() < 10)
+                path->nodes.push_back(node);
+        }
+    }
+    return 1;
+}
+
+void LevelPaths::Reset()
+{
+    for (LevelPath& path : m_paths) {
+        path.node = 0;
+        path.time = 0.0f;
+        TileLevelSetPiece* obj = path.obj;
+        if (!obj || path.nodes.empty())
+            continue;
+        const PathNode& first = path.nodes[0];
+        for (int j = 0; j < 4; ++j)
+            obj->m_position[j] = first.position[j];
+        obj->m_scale[0] = first.scale[0];
+        obj->m_scale[1] = first.scale[1];
+        path.prevPosition[0] = obj->m_position[0];
+        path.prevPosition[1] = obj->m_position[1];
+        if (obj->m_level && obj->m_level->m_palette && obj->m_level->m_palette->TurnsOnPath(obj) == 1)
+            obj->m_rotation = first.rotation;
+    }
+}
+
+void LevelPaths::Update(float step)
+{
+    for (LevelPath& path : m_paths) {
+        if (path.nodes.empty()) {   // the original reads past an empty list
+            path.time += step;
+            continue;
+        }
+        int count = (int)path.nodes.size();
+        if (path.nodes[path.node].time < path.time) {
+            ++path.node;
+            if (path.node >= count) {
+                path.node = 0;
+                path.time = 0.0f;
+            }
+        }
+        TileLevelSetPiece* obj = path.obj;
+        if (obj) {
+            int previous = path.node - 1;
+            if (previous < 0)
+                previous = 0;
+            const PathNode& a = path.nodes[previous];
+            const PathNode& b = path.nodes[path.node];
+            path.prevPosition[0] = obj->m_position[0];
+            path.prevPosition[1] = obj->m_position[1];
+            float t = 0.0f;
+            if (b.time - a.time != 0.0f)
+                t = (path.time - a.time) / (b.time - a.time);
+            for (int j = 0; j < 4; ++j)   // 0x004622c0
+                obj->m_position[j] = a.position[j] * (1.0f - t) + b.position[j] * t;
+            for (int j = 0; j < 2; ++j)   // 0x00462310
+                obj->m_scale[j] = a.scale[j] * (1.0f - t) + b.scale[j] * t;
+            // 0x004553f0, then 0x00455550 (times 1 / step); the original
+            // divides by 0 on a step that did not tick.
+            if (step != 0.0f) {
+                float inverse = 1.0f / step;
+                path.velocity[0] = (obj->m_position[0] - path.prevPosition[0]) * inverse;
+                path.velocity[1] = (obj->m_position[1] - path.prevPosition[1]) * inverse;
+            }
+            if (obj->m_level && obj->m_level->m_palette && obj->m_level->m_palette->TurnsOnPath(obj) == 1)
+                obj->m_rotation = (1.0f - t) * a.rotation + b.rotation * t;
+        }
+        path.time += step;
+    }
+}
+
+LevelPath* LevelPaths::Find(const TileLevelSetPiece* obj)
+{
+    for (LevelPath& path : m_paths)
+        if (path.obj == obj)
+            return &path;
+    return nullptr;
 }
 
 // 0x0050fb80

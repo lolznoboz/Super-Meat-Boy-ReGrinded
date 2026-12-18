@@ -9,6 +9,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 
 namespace SMB_1 {
 
@@ -99,6 +100,10 @@ void SMBPalette::LoadObstacleTypes()
     m_portalEnterClip = lib->FindClipIndex("portalenter");
     m_portalExitClip = lib->FindClipIndex("portalexit");
     m_portalIdleClip = lib->FindClipIndex("portalidle");
+    m_cannonClip = lib->FindClipIndex("cannon");
+    m_launcherShootClip = lib->FindClipIndex("launchershoot");
+    m_launcherReloadClip = lib->FindClipIndex("launcherreload");
+    m_platformClip = lib->FindClipIndex("platform");
 
     // A hazard drawn in frames: "<name>alt1", "<name>alt2" ... each kill
     // like the clip itself; touching one never matches by its later name.
@@ -121,13 +126,24 @@ void SMBPalette::LoadObstacleTypes()
 
 // 0x00489e10 (the obstacle part). An object is an obstacle when its id
 // has both 0x2000 and 0x1000 set.
+int SMBPalette::TurnsOnPath(const TileLevelSetPiece* object) const
+{
+    int clip = object->m_id & 0xff;
+    if (clip == m_cannonClip || clip == m_launcherReloadClip || clip == m_launcherShootClip)
+        return 0;
+    return 1;
+}
+
 void SMBPalette::BuildObstacles(TileLevel* level)
 {
+    if (LevelPaths* paths = LevelPaths::Current())
+        paths->Reset();   // 0x00514f40
     m_levelEnded = 0;
     m_obstacles.clear();
     m_obstacleRotations.clear();
     m_shooters.clear();
     m_lockBreaks.clear();
+    m_platforms.clear();
     for (KeySlot& key : m_keys)
         key.obj = nullptr;
     if (!level)
@@ -157,6 +173,28 @@ void SMBPalette::BuildObstacles(TileLevel* level)
             shooter.type = SHOOTER_SHOOTER1;
             shooter.delay = (float)obj->m_delay / 1000.0f;
             m_shooters.push_back(shooter);
+        }
+
+        // A platform: three tiles in a row, or (turned a quarter) a column. Each
+        // tile's open sides are in its second word (bits 6-9: up, down,
+        // left, right as CollideTile's sides).
+        if (clip == m_platformClip) {
+            Platform platform;
+            platform.obj = obj;
+            platform.upright = fabsf(cosf(obj->m_rotation)) < 0.0001f ? 1 : 0;   // 0x005d0500, DAT_006815f8
+            uint32_t faces[3];
+            if (platform.upright) {
+                faces[0] = 0x300;   // the sides
+                faces[1] = 0x380;   // the top one: down and the sides
+                faces[2] = 0x340;   // the bottom one: up and the sides
+            } else {
+                faces[0] = 0x0c0;   // up and down
+                faces[1] = 0x1c0;   // the right one: and left
+                faces[2] = 0x2c0;   // the left one: and right
+            }
+            for (int t = 0; t < 3; ++t)
+                platform.tiles[t] = 1u | (faces[t] << 16);
+            m_platforms.push_back(platform);
         }
 
         // A key takes the last free key slot (there are six).
@@ -234,12 +272,14 @@ void SMBPalette::UpdateKeys(float step)
 // vtable +0x1c) done in state 0.
 bool SMBPalette::CheckHazards(SceneObject2D* mover, const Bounds2D& box)
 {
-    (void)mover;
     uint32_t replay = (m_checkMask >> 6) & 1;
     m_lastHit = 0;
     if (!(m_checkMask & PALCHECK_HAZARDS) || m_levelEnded == 1) {
         if (replay == 0)
             return false;
+    } else if (replay == 0 && CrushedByPlatform(mover, box) == 1) {
+        m_lastHit = 8;
+        return true;
     }
     FlashLibraryInstance* hit = m_obstacle2;   // +0x70
     if (!hit)
@@ -248,8 +288,10 @@ bool SMBPalette::CheckHazards(SceneObject2D* mover, const Bounds2D& box)
     for (size_t i = 0; i < m_obstacles.size(); ++i) {
         TileLevelSetPiece* obj = m_obstacles[i];
         int clip = obj->m_id & 0xff;
-        // TODO: the entity clips skipped here (+0x2ffc, DAT_0070a3b4
-        // +0x34 .. +0x44).
+        // The platforms are not hazards. TODO: the switches' clips skipped
+        // here too (DAT_0070a3b4 +0x34 .. +0x44).
+        if (clip == m_platformClip)
+            continue;
         if (BandageCollected(clip))
             continue;
         float flip[2] = { 1.0f, 1.0f };
@@ -366,6 +408,304 @@ bool SMBPalette::ShotHits(const Bounds2D& box)
         }
     }
     return false;
+}
+
+// ---------------------------------------------------------------------------
+// The moving platforms
+
+// The centre of a platform's tile `index`: the object's position, a tile
+// along (index 1) or back (index 2) its row or column.
+static void PlatformTileCentre(const TileLevelSetPiece* obj, int upright, int index, float* centre)
+{
+    centre[0] = obj->m_position[0];
+    centre[1] = obj->m_position[1];
+    float* along = upright ? &centre[1] : &centre[0];
+    if (index == 1)
+        *along += kTileSize;
+    else if (index == 2)
+        *along -= kTileSize;
+}
+
+static bool InTile(const float* centre, const float* p)
+{
+    float half = kTileSize * 0.5f;
+    return p[0] <= half + centre[0] && centre[0] - half <= p[0] &&
+           p[1] <= centre[1] + half && centre[1] - half <= p[1];
+}
+
+int SMBPalette::CollidePlatformTile(LevelTile* tile, SceneObject2D* mover, TileContacts* out, const float* centre,
+                                    const float* platformVelocity, const TileContacts* in, int apply)
+{
+    float pos[2] = { mover->m_position[0], mover->m_position[1] };
+    float velocity[2] = { mover->m_velocity[0], mover->m_velocity[1] };
+    float move[2] = { mover->m_moveVelocity[0], mover->m_moveVelocity[1] };
+    float prev[2] = { mover->m_prevPosition[0], mover->m_prevPosition[1] };
+    const float* half = mover->HalfSize();
+    float hw = half[0], hh = half[1];
+    float halfTile = kTileSize * 0.5f;
+    int result = 0;
+    TilePalette* tiles = this;   // the original calls the level palette's slot 8
+
+    // Moving right (or still, with the platform coming from the right),
+    // from left of the tile.
+    if ((0.0f < move[0] || (platformVelocity[0] < 0.0f && move[0] == 0.0f)) && in->xSide == 0 &&
+        prev[0] + hw < (centre[0] - platformVelocity[0]) - halfTile) {
+        float p1[2] = { pos[0] + hw, prev[1] - hh };
+        float p2[2] = { pos[0] + hw, prev[1] + hh };
+        if (InTile(centre, p1) && tiles->CollideTile(tile, pos, prev, velocity, mover, centre, 8, 1) == 1) {
+            out->wallTile = tile;
+            out->xSide = 8;
+            result = 1;
+            goto done;
+        }
+        if (InTile(centre, p2) && tiles->CollideTile(tile, pos, prev, velocity, mover, centre, 8, 1) == 1) {
+            out->wallTile2 = tile;
+            out->xSide = 8;
+            result = 1;
+            goto done;
+        }
+    }
+    // Moving left, from right of the tile.
+    if ((move[0] < 0.0f || (0.0f < platformVelocity[0] && move[0] == 0.0f)) && in->xSide == 0 &&
+        (centre[0] - platformVelocity[0]) + halfTile < prev[0] - hw) {
+        float p1[2] = { pos[0] - hw, prev[1] - hh };
+        float p2[2] = { pos[0] - hw, prev[1] + hh };
+        if (InTile(centre, p1) && tiles->CollideTile(tile, pos, prev, velocity, mover, centre, 4, 1) == 1) {
+            out->wallTile = tile;
+            out->xSide = 4;
+            result = 1;
+            goto done;
+        }
+        if (InTile(centre, p2) && tiles->CollideTile(tile, pos, prev, velocity, mover, centre, 4, 1) == 1) {
+            out->wallTile2 = tile;
+            out->xSide = 4;
+            result = 1;
+            goto done;
+        }
+    }
+    // Moving up.
+    if (0.0f < move[1] && in->ySide == 0) {
+        float p1[2] = { prev[0] + hw, pos[1] + hh };
+        float p2[2] = { prev[0] - hw, pos[1] + hh };
+        if (InTile(centre, p1) && tiles->CollideTile(tile, pos, prev, velocity, mover, centre, 1, 1) == 1) {
+            out->floorTile = tile;
+            out->ySide = 1;
+            result = 1;
+            goto done;
+        }
+        if (InTile(centre, p2) && tiles->CollideTile(tile, pos, prev, velocity, mover, centre, 1, 1) == 1) {
+            out->floorTile2 = tile;
+            out->ySide = 1;
+            result = 1;
+            goto done;
+        }
+    }
+    // Moving down (even onto a floor of tiles, when the platform rises).
+    if (move[1] < 0.0f && (in->ySide == 0 || 0.0f < platformVelocity[1])) {
+        float p1[2] = { prev[0] + hw, pos[1] - hh };
+        float p2[2] = { prev[0] - hw, pos[1] - hh };
+        if (InTile(centre, p1) && tiles->CollideTile(tile, pos, prev, velocity, mover, centre, 2, 1) == 1) {
+            out->floorTile = tile;
+            out->ySide = 2;
+            result = 1;
+            goto done;
+        }
+        if (InTile(centre, p2) && tiles->CollideTile(tile, pos, prev, velocity, mover, centre, 2, 1) == 1) {
+            out->floorTile2 = tile;
+            out->ySide = 2;
+            result = 1;
+            goto done;
+        }
+    }
+done:
+    if (apply == 1) {
+        mover->m_dirty = 1;
+        mover->m_position[0] = pos[0];
+        mover->m_position[1] = pos[1];
+        mover->m_velocity[0] = velocity[0];
+        mover->m_velocity[1] = velocity[1];
+    }
+    return result;
+}
+
+int SMBPalette::CollidePlatforms(SceneObject2D* mover, TileContacts* out, const TileContacts* in)
+{
+    out->floorTile = out->floorTile2 = out->wallTile2 = out->wallTile = nullptr;
+    out->ySide = out->xSide = 0;
+    float moverVelocityX = mover->m_velocity[0];
+    int carried = 0;
+    LevelPaths* paths = LevelPaths::Current();
+    for (Platform& platform : m_platforms) {
+        TileContacts hit;
+        float platformVelocity[2] = { 0.0f, 0.0f };
+        LevelPath* path = paths ? paths->Find(platform.obj) : nullptr;   // 0x00514280
+        if (path) {
+            platformVelocity[0] = path->velocity[0];
+            platformVelocity[1] = path->velocity[1];
+        }
+        for (int i = 0; i < 3; ++i) {
+            float centre[2];
+            PlatformTileCentre(platform.obj, platform.upright, i, centre);
+            int result = CollidePlatformTile(&platform.tiles[i], mover, &hit, centre, platformVelocity, in, 1);
+            if (result == 0 && platformVelocity[1] < 0.0f) {
+                // A platform going down: try again half a tile lower, so
+                // it keeps what stands on it.
+                float saved[2] = { mover->m_position[0], mover->m_position[1] };
+                float lower[2] = { saved[0], saved[1] - kTileSize * 0.5f };
+                mover->m_dirty = 1;
+                mover->m_position[0] = lower[0];
+                mover->m_position[1] = lower[1];
+                result = CollidePlatformTile(&platform.tiles[i], mover, &hit, centre, platformVelocity, in, 1);
+                if (result == 0) {
+                    mover->m_dirty = 1;
+                    mover->m_position[0] = saved[0];
+                    mover->m_position[1] = saved[1];
+                }
+            }
+            if (result != 1)
+                continue;
+            // Carried along the way the platform moves most.
+            if (path) {
+                float vx = path->velocity[0], vy = path->velocity[1];
+                float carryX, carryY;
+                if (fabsf(vx) <= fabsf(vy)) {
+                    carryX = 0.0f;
+                    carryY = vy;
+                } else {
+                    carryX = vx;
+                    carryY = 0.0f;
+                }
+                if (hit.xSide == 0 || (0.0f < carryX && 0.0f < moverVelocityX) ||
+                    (carryX < 0.0f && moverVelocityX < 0.0f))
+                    mover->m_impulse[0] += carryX;
+                mover->m_impulse[1] += carryY;
+                if (0.0f < carryY && hit.ySide != 0)
+                    mover->m_impulse[1] = 0.0f;
+                if (hit.ySide == 1) {
+                    mover->m_impulse[0] = 0.0f;
+                    if (carryY <= 0.0f)
+                        mover->m_velocity[1] = carryY;
+                    else
+                        mover->m_impulse[1] = 0.0f;
+                }
+            }
+            if (hit.wallTile)
+                out->wallTile = hit.wallTile;
+            if (hit.wallTile2)
+                out->wallTile2 = hit.wallTile2;
+            if (hit.floorTile2)
+                out->floorTile2 = hit.floorTile2;
+            if (hit.floorTile)
+                out->floorTile = hit.floorTile;
+            if (hit.xSide)
+                out->xSide = hit.xSide;
+            if (hit.ySide)
+                out->ySide = hit.ySide;
+            carried = 1;
+            break;
+        }
+    }
+    if (carried == 1 && out->ySide == 2) {
+        // Standing on it: its side is not a wall as well.
+        if (out->wallTile && out->wallTile == out->floorTile2) {
+            out->wallTile = nullptr;
+            out->xSide = 0;
+        }
+        if (out->wallTile && out->wallTile == out->floorTile) {
+            out->wallTile = nullptr;
+            out->xSide = 0;
+            return 1;
+        }
+    }
+    return carried;
+}
+
+int SMBPalette::PlatformAt(const float* point, float* centre)
+{
+    for (Platform& platform : m_platforms) {
+        for (int i = 0; i < 3; ++i) {
+            // As the original: a turned platform's middle tile is not
+            // tested.
+            if (!platform.upright && i == 0)
+                continue;
+            float c[2];
+            PlatformTileCentre(platform.obj, platform.upright, i, c);
+            float half = kTileSize * 0.5f;
+            if (point[0] <= half + c[0] && c[0] - half <= point[0] && point[1] <= half + c[1] &&
+                c[1] - half <= point[1]) {
+                centre[0] = c[0];
+                centre[1] = c[1];
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+int SMBPalette::CrushedByPlatform(SceneObject2D* mover, const Bounds2D& hazardBox)
+{
+    TileLevel* level = g_game->m_level;
+    // The meat chunks pass no mover here (the original gives them a scene
+    // object of their own, with a circle whose +0x8c is not a size).
+    if (!level || !mover)
+        return 0;
+    float hw = hazardBox.half[0] * 0.75f, hh = hazardBox.half[1] * 0.75f;   // +0x8c, DAT_00681610
+    float x = mover->m_position[0], y = mover->m_position[1];
+    int fromLeft = 0, fromRight = 0, fromAbove = 0, below = 0;
+    int pushed = 0;
+    LevelPaths* paths = LevelPaths::Current();
+    if (!m_platforms.empty()) {
+        float topLeft[2] = { x - hw, y + hh }, bottomLeft[2] = { x - hw, y - hh };
+        float topRight[2] = { x + hw, y + hh }, bottomRight[2] = { x + hw, y - hh };
+        for (Platform& platform : m_platforms) {
+            TileLevelSetPiece* obj = platform.obj;
+            float along = kTileSize * 3.0f, across = kTileSize;
+            float width, height;
+            if (!platform.upright) {
+                width = along * obj->m_scale[0];
+                height = across * obj->m_scale[1];
+            } else {
+                width = across * obj->m_scale[0];
+                height = along * obj->m_scale[1];
+            }
+            Bounds2D box;
+            float boxHalf[2] = { width * 0.5f, height * 0.5f };
+            box.SetBox(obj->m_position, 0.0f, boxHalf);   // 0x00517c80
+            // Where it was before this step.
+            LevelPath* path = paths ? paths->Find(obj) : nullptr;
+            const float* was = path ? path->prevPosition : obj->m_position;
+            float wasBottom = was[1] - height * 0.5f;
+            float wasRight = width * 0.5f + was[0];
+            float wasLeft = was[0] - width * 0.5f;
+            if (BoxContains(box, topLeft) || BoxContains(box, bottomLeft))
+                fromLeft = wasRight < topLeft[0] ? 1 : 0;
+            if (BoxContains(box, topRight) || BoxContains(box, bottomRight))
+                fromRight = topRight[0] < wasLeft ? 1 : 0;
+            if (BoxContains(box, topLeft) || BoxContains(box, topRight))
+                fromAbove = topLeft[1] < wasBottom ? 1 : 0;
+            if (BoxContains(box, bottomLeft) || BoxContains(box, bottomRight))
+                below = 1;
+        }
+        pushed = (fromLeft || fromRight || below || fromAbove) ? 1 : 0;
+    }
+    // The tiles beside each corner of the box.
+    float corners[4][2] = { { x - hw, y + hh }, { x + hw, y + hh }, { x + hw, y - hh }, { x - hw, y - hh } };
+    for (int i = 0; i < 4; ++i) {
+        float centre[2];
+        int column, row;
+        level->TileAt(corners[i], centre, &column, &row);   // 0x0050c560
+        bool right = (*level->TileAtCell(column + 1, row) & 0xff) != 0;
+        bool left = (*level->TileAtCell(column - 1, row) & 0xff) != 0;
+        bool under = (*level->TileAtCell(column, row - 1) & 0xff) != 0;
+        bool over = (*level->TileAtCell(column, row + 1) & 0xff) != 0;
+        if (pushed == 1) {
+            if ((over && below == 1) || (fromAbove == 1 && under))
+                return 1;
+            if ((right && fromLeft == 1) || (left && fromRight == 1))
+                return 1;
+        }
+    }
+    return 0;
 }
 
 } // namespace SMB_1

@@ -17,6 +17,7 @@
 
 #include <stdint.h>
 #include <string>
+#include <vector>
 
 class File;
 
@@ -54,6 +55,9 @@ public:
     // hit; `pos` and `velocity` are changed.
     virtual int CollideTile(LevelTile* tile, float* pos, const float* prevPos, float* velocity,
                             SceneObject2D* obj, const float* centre, int side, int useTileMask) { return 0; }
+    // Not a slot of the original's table: 0x0048d540, which the paths call
+    // directly. 1 when an object on a path turns with it.
+    virtual int TurnsOnPath(const TileLevelSetPiece* object) const { return 1; }
 };
 
 // One placed object (0x50 bytes; constructor 0x0050a6b0, vtable 0x00693648).
@@ -78,6 +82,49 @@ public:
     int32_t    m_delay = 0;           // +0x44 a shooter's milliseconds before it starts
     int32_t    m_shotSpeed = 0;       // +0x48 a butthole's speed added to its shots
     TileLevel* m_level = nullptr;     // +0x4c
+};
+
+// One point of an object's path (0x20 bytes): where the object is, its
+// size and turn, and the time (seconds from the path's start) it gets there.
+struct PathNode
+{
+    float position[4] = {};          // +0x00 copied to the object's +0x14
+    float scale[2] = { 1.0f, 1.0f }; // +0x10
+    float rotation = 0.0f;           // +0x18
+    float time = 0.0f;               // +0x1c
+};
+
+// An object's path (0x50 bytes): it goes from point to point, and back to
+// the first after the last.
+struct LevelPath
+{
+    TileLevelSetPiece* obj = nullptr;   // +0x00
+    int    node = 0;                    // +0x04 the point it is heading for
+    float  time = 0.0f;                 // +0x08
+    std::vector<PathNode> nodes;        // +0x0c (at most 10; data at +0x34)
+    float  prevPosition[2] = {};        // +0x40 where the object was before this step
+    float  velocity[2] = {};            // +0x48 how fast it moved this step
+};
+
+// The level's moving objects (0x34 bytes, made by each level: 0x00513120;
+// the last made is DAT_0070c248). TODO: the editor's part (0x00513f30,
+// 0x00513ea0 / 0x00514c10 drawing a path, 0x00515150 saving).
+class LevelPaths
+{
+public:
+    static LevelPaths* Current();   // DAT_0070c248
+
+    // 0x00514490: the paths an .smbl file of version 7 or later ends with.
+    // Returns 0 when an object index is out of range.
+    int Load(File& file, TileLevel* level);
+    // 0x00514f40: each object back at its first point.
+    void Reset();
+    // 0x00515500 / 0x00515550: each object moved along its path by `step`.
+    void Update(float step);
+    // 0x00514280
+    LevelPath* Find(const TileLevelSetPiece* obj);
+
+    std::vector<LevelPath> m_paths;   // +0x18 count, +0x28 data
 };
 
 // A render layer of the level (0x390 bytes, vtable 0x00693660).
@@ -176,6 +223,7 @@ public:
     float        m_boundsMin[2] = { -1e8f, -1e8f };  // +0x1d38 what the camera may show
     float        m_boundsMax[2] = { 1e8f, 1e8f };    // +0x1d40
     int          m_loaded = 0;                       // +0x1d48
+    LevelPaths   m_paths;                            // allocated apart in the original (0x00513120)
 };
 
 } // namespace SMB_1

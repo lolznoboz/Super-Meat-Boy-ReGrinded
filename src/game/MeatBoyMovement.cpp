@@ -742,10 +742,11 @@ bool MeatBoyCharactor::Move()
         LevelCamera().Shake(2.0f, 0.5f);   // 0x00462980
         m_flags |= CHARF_DEAD;
     }
-    // TODO: the moving platforms (0x0048f000), which set CHARF_NO_BLOOD
-    // while they carry the character; the special tiles pushing it
-    // (0x00485820).
-    m_flags &= ~CHARF_NO_BLOOD;
+    // The moving platforms; no blood while one carries the character.
+    TileContacts platformContacts;   // 0x00480860
+    platformContacts.skipWallTiles = 1;
+    int carried = palette ? palette->CollidePlatforms(this, &platformContacts, &m_contacts) : 0;   // 0x0048f000
+    m_flags = (m_flags & ~CHARF_NO_BLOOD) | (carried == 1 ? CHARF_NO_BLOOD : 0);
     // Blood on the tiles touched.
     if ((m_flags & (CHARF_NO_BLOOD | 0x8000)) == 0) {
         BloodyTiles& blood = g_game->m_bloodyTiles;
@@ -766,6 +767,20 @@ bool MeatBoyCharactor::Move()
     if (m_flags & CHARF_ON_WALL)
         gravity *= 1.0f - m_props.values[5];
     m_acceleration[1] += gravity;
+
+    // What the platforms hit counts as the tiles' (0x004e0df0). TODO: the
+    // replay's ghost part before it (+0x9e0: 0x00494020, 0x00492110); the
+    // special tiles pushing the character (0x00485820).
+    if (platformContacts.ySide != 0) {
+        m_contacts.ySide = platformContacts.ySide;
+        m_contacts.floorTile2 = platformContacts.floorTile2;
+        m_contacts.floorTile = platformContacts.floorTile;
+    }
+    if (platformContacts.xSide != 0) {
+        m_contacts.xSide = platformContacts.xSide;
+        m_contacts.wallTile = platformContacts.wallTile;
+        m_contacts.wallTile2 = platformContacts.wallTile2;
+    }
 
     // Dead: the clips below are not picked.
     if (m_anim == ANIM_DEATH)
@@ -811,8 +826,29 @@ void MeatBoyCharactor::UpdateAirborne()
         m_anim != ANIM_WALLSLIDE)
         SetAnim(ANIM_FALLSTART);
 
-    // TODO: the moving blocks (0x0048fc00 on the palette's +0x2dd4 list),
-    // which the character holds on to first.
+    // A moving platform just beside the box is held on to first. (The
+    // original passes side 8 for one on the left and 4 for one on the
+    // right, the other way round from the tiles below.)
+    if (SMBPalette* palette = SMBPalette_Current()) {
+        float reach = m_props.values[9];
+        float rightAt[2] = { m_position[0] + (reach + 1.0f), m_position[1] };
+        float leftAt[2] = { m_position[0] - (reach + 1.0f), m_position[1] };
+        float rightCentre[2] = {}, leftCentre[2] = {};
+        int right = palette->PlatformAt(rightAt, rightCentre);   // 0x0048fc00
+        int left = palette->PlatformAt(leftAt, leftCentre);
+        if (left == 1 || right == 1) {
+            SetAnim(ANIM_WALLSLIDE);
+            GrabWall(left == 1 ? 8 : 4);
+            if (left == 1) {
+                m_flags |= CHARF_FACING_LEFT;
+                m_position[0] = reach + 0.1f + kTileSize * 0.5f + leftCentre[0];   // DAT_00681608
+            } else {
+                m_position[0] = (rightCentre[0] - kTileSize * 0.5f) - (reach + 0.1f);
+                m_flags &= ~CHARF_FACING_LEFT;
+            }
+            return;
+        }
+    }
     const LevelTile* wall2 = m_contacts.wallTile2;
     const LevelTile* wall1 = m_contacts.wallTile;
     if (!(m_flags & CHARF_ON_SLOPE) && (wall2 || wall1)) {

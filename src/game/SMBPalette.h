@@ -86,6 +86,9 @@ public:
     // special tiles' part is rebuilt (TODO: the obstacle types' timers,
     // the entities, the switch blocks and the portals).
     void Update();
+    // 0x0048d540: an object on a path turns with it, except a cannon
+    // (which keeps aiming).
+    int  TurnsOnPath(const TileLevelSetPiece* object) const override;
     int  CollideTile(LevelTile* tile, float* pos, const float* prevPos, float* velocity,
                      SceneObject2D* obj, const float* centre, int side, int useTileMask) override;   // 0x004864e0
 
@@ -99,6 +102,14 @@ public:
     // 0x0048e550: whether `mover`'s hazard box `box` is touching
     // something deadly. Reaching Bandage Girl ends the level from here.
     bool CheckHazards(SceneObject2D* mover, const Bounds2D& box);
+    // 0x0048f000: the moving platforms push `mover` out (the way its own
+    // move and their move say) and carry it. `in` is what the level's
+    // tiles did this step; the platforms' hits go to `out`. 1 when one
+    // carries it.
+    int  CollidePlatforms(SceneObject2D* mover, TileContacts* out, const TileContacts* in);
+    // 0x0048fc00: 1 when `point` is in one of the platforms' tiles, whose
+    // centre goes to `centre`.
+    int  PlatformAt(const float* point, float* centre);
     // +0xdb8: Bandage Girl was reached.
     bool LevelEnded() const { return m_levelEnded != 0; }
     // 0x00482b10: Bandage Girl is reached (NULL: the one reached last, as
@@ -313,6 +324,10 @@ private:
     float          m_shooter1ShootTime = 0.0f;   // +0x2f18 the shoot clip's length
     float          m_shooter1ReloadTime = 0.0f;  // +0x2f1c the reload clip's length
     float          m_ammo1Size = 0.0f;           // +0x2f20 the shot's radius at scale 1
+    int            m_cannonClip = -1;            // +0x2f64 "cannon"
+    int            m_launcherShootClip = -1;     // +0x2f68 "launchershoot"
+    int            m_launcherReloadClip = -1;    // +0x2f6c "launcherreload"
+    int            m_platformClip = -1;          // +0x2ffc "platform"
     std::vector<Shooter> m_shooters;             // +0x2c18
 
     // 0x00484600: the shooter's first dead shot leaves from it.
@@ -330,12 +345,30 @@ private:
     void StartLockBreak(TileLevelSetPiece* key, int type);
     // The keys' part of 0x00495760: they fall (550 units/s²) and bounce.
     void UpdateKeys(float step);
+    // 0x004858e0: `mover` against one platform tile at `centre` (the
+    // platform moving at `platformVelocity`); 1 on a hit, with the hit in
+    // `out`; with `apply`, the mover's position and velocity are set.
+    int  CollidePlatformTile(LevelTile* tile, SceneObject2D* mover, TileContacts* out, const float* centre,
+                             const float* platformVelocity, const TileContacts* in, int apply);
+    // 0x0048f550: 1 when a platform pushes `mover` (its hazard box `box`)
+    // into a tile.
+    int  CrushedByPlatform(SceneObject2D* mover, const Bounds2D& box);
     void ResetKey(KeySlot& key);
     // The locks' part of 0x00495760 after the special tiles' timers: the
     // tiles that have gone pass the break on to their neighbours.
     void UpdateLocks();
     KeySlot        m_keys[6];                    // +0x1dd4
     std::vector<LockBreak> m_lockBreaks;         // +0x2374
+    // A moving platform (0x14 bytes, 0x00480520; the list at +0x2dac,
+    // count +0x2dc4, data +0x2dd4): three tiles of its own, in a row or a
+    // column, that collide on their open sides.
+    struct Platform
+    {
+        TileLevelSetPiece* obj = nullptr;   // +0x00
+        LevelTile tiles[3] = {};        // +0x04 the middle, the one after, the one before
+        int   upright = 0;              // +0x10 1: turned a quarter, the tiles in a column; 0: in a row
+    };
+    std::vector<Platform> m_platforms;
 
     // 0x00489d20: the special tile at `tile`, or NULL.
     SpecialTile* FindSpecialTile(const LevelTile* tile);

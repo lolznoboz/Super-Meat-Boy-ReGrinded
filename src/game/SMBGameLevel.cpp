@@ -89,7 +89,8 @@ static void ReadLevelTrailer(File& file, TileLevel* level, int version)
             }
         }
     }
-    // TODO: version 7 and up: 0x00514490 (the level's sound regions?).
+    if (version >= 7)
+        level->m_paths.Load(file, level);   // 0x00514490 on DAT_0070c248
 }
 
 // 0x004665c0
@@ -135,7 +136,7 @@ void GSuperMeatBoy::LoadPlayer(int keepPosition)
 // The GAMESTATE_GAME part of 0x0046ab30. TODO: the warp zone check
 // (DAT_0070a1e4 -> 0x00466870); character 7's unlock message
 // (DAT_0070a1b4 / DAT_0070a1dc); the race countdown (DAT_0070aca8 /
-// DAT_0070acf0); 0x00515500; the
+// DAT_0070acf0); the
 // entities (0x004d8b00, 0x004f1aa0); the HUD (0x00461cd0); the pause key
 // with a pad (0x29 -> 0x004699e0).
 void GSuperMeatBoy::UpdateLevel()
@@ -150,6 +151,8 @@ void GSuperMeatBoy::UpdateLevel()
     // TODO: not while the race mode counts down (DAT_0070aca8).
     if (SMBPalette* palette = SMBPalette_Current())
         palette->Update();   // 0x00495760
+    if (LevelPaths* paths = LevelPaths::Current())
+        paths->Update(g_engine ? g_engine->TimeStepF() : 0.0f);   // 0x00515500
     if (m_player)
         m_player->Update();   // vtable +0x1c
     g_hud->Update();   // 0x00461cd0
