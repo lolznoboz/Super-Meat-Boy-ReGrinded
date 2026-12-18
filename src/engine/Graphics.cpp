@@ -1,6 +1,8 @@
 // Src\Graphics.cpp
 #include "Graphics.h"
 #include "D3DGraphics.h"
+#include "Engine.h"
+#include "GameInterface.h"
 #include "Log.h"
 #include "Texture.h"
 #include "VertexBuffer.h"
@@ -34,9 +36,8 @@ static_assert(sizeof(GPUState) == 0x33c, "GPUState layout");
 // 0x004f2a60. The original's 0x004f27d0 also waits for the worker
 // thread and runs the device-lost callbacks (0x004f3700, 0x00508e70),
 // and 0x004f2730 the device-reset ones (0x004f3a30); with the D3D9Ex
-// device the resources survive the reset (see D3DGraphics.h). It also
-// tells an engine object (DAT_0070bf28 +100, slot 4) of the reset with
-// (1, 1) / (0, 1): TODO.
+// device the resources survive the reset (see D3DGraphics.h). The game
+// is told (slot 4) when the reset fails, (1, 1), and when it worked, (0, 1).
 void Graphics::ResetDevice(const VideoMode& mode)
 {
     if (g_deviceLost == 1 || g_deviceLost == 4) {
@@ -51,8 +52,12 @@ void Graphics::ResetDevice(const VideoMode& mode)
         D3DGraphics::LoadShaderLibraries();   // the reset callback 0x00628050
         m_current.Reset();
         g_deviceLost = 0;
+        if (g_engine && g_engine->Game())
+            g_engine->Game()->OnDeviceLost(0, 1);
     } else {
         g_deviceLost = 2;
+        if (g_engine && g_engine->Game())
+            g_engine->Game()->OnDeviceLost(1, 1);
     }
     m_desired = &m_desiredStorage;
     m_desired->dirty |= DIRTY_RENDERSTATES;

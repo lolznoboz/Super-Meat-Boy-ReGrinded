@@ -21,6 +21,7 @@ enum GameState
 {
     GAMESTATE_GAME = 0,       // playing a level
     GAMESTATE_EDITOR = 1,
+    GAMESTATE_DEVICELOST = 2, // waiting for the graphics device (0x00468160)
     GAMESTATE_INTRO = 3,      // the intro player (save notice, intro movies)
     GAMESTATE_MAINMENU = 0xc,
     GAMESTATE_TITLE = 0xd,    // "press start"
@@ -38,6 +39,9 @@ public:
     // 0x00467060 (vtable slot 3): loads buttonmap.cfg, the characters, the
     // menus and the HUD, then starts the intro player.
     void Init() override;
+    // 0x00468160 (slot 4): while the graphics device is lost the game
+    // waits in state 2 with every sound muted.
+    void OnDeviceLost(int lost, int quiet) override;
 
     // 0x0046ab30 (vtable slot 1). Only the intro and title states are
     // rebuilt.

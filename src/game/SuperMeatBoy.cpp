@@ -468,6 +468,26 @@ static void OnMuteKey(KeyState* key, void*)
     g_soundMuted = g_soundMuted == 0;
 }
 
+// 0x00468160. With `quiet` 0 the original also logs "Pausing....",
+// hides the state's screens and later shows them again (0x0046a5d0);
+// nothing in this build calls it that way, so only the quiet form is here.
+void GSuperMeatBoy::OnDeviceLost(int lost, int quiet)
+{
+    if (quiet != 1)
+        return;
+    if (lost == 1 && m_state != GAMESTATE_DEVICELOST) {
+        m_prevState = m_state;
+        m_state = GAMESTATE_DEVICELOST;
+        Audio_MuteAll();     // 0x00530a40
+        return;
+    }
+    if (m_state == GAMESTATE_DEVICELOST && lost == 0) {
+        m_state = m_prevState;
+        m_prevState = GAMESTATE_DEVICELOST;
+        Audio_UnmuteAll();   // 0x00530db0
+    }
+}
+
 // 0x00466d40
 void GSuperMeatBoy::HideGame()
 {

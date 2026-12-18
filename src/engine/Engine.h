@@ -106,6 +106,9 @@ private:
     int            m_unk60 = 1;                // +0x60
     int            m_noGame = 0;               // +0x5c
     GameInterface* m_game = nullptr;           // +0x64
+public:
+    GameInterface* Game() const { return m_game; }
+private:
     float          m_minFrameTime = 0.0f;      // +0x84
     HWND           m_hwnd = nullptr;           // +0x8c
 
