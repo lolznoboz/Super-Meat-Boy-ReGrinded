@@ -1066,6 +1066,7 @@ void SMBPalette::RemoveTile(SpecialTile& special)
 void SMBPalette::Update()
 {
     float step = g_engine ? (float)g_engine->TimeStep() : 0.0f;   // 0x004f9950
+    UpdateSwitches(step);
     for (SpecialTile& special : m_specialTiles) {
         if (special.id != m_crumbleTile && special.id != m_missileTile) {
             // A lock tile (or another kind the queue spreads to) whose
@@ -1083,7 +1084,17 @@ void SMBPalette::Update()
                 RemoveTile(special);   // 0x0048ded0
                 break;
             }
-            // TODO: the on/off blocks' queue (+0x23a8).
+            // An on/off block that has gone comes back when its turn comes.
+            for (LockBreak& entry : m_appearQueue) {
+                if (entry.tile != special.tile || special.state != SPECIALTILE_GONE)
+                    continue;
+                entry.timer -= step;
+                if (entry.timer > 0.0f)
+                    continue;
+                special.state = SPECIALTILE_RETURNING;
+                special.clipTime = 0.0f;
+                break;
+            }
             continue;
         }
         if (special.state != SPECIALTILE_TOUCHED)
@@ -1095,6 +1106,7 @@ void SMBPalette::Update()
         RemoveTile(special);
     }
     UpdateLocks();
+    UpdateAppear();
     if (m_tilesChanged == 1) {
         if (g_game->m_lighting)
             g_game->m_lighting->MarkDirty();
@@ -1148,6 +1160,93 @@ void SMBPalette::UpdateLocks()
             m_lockBreaks.erase(m_lockBreaks.begin() + i);
         else
             ++i;
+    }
+}
+
+static void SetClip(TileLevelSetPiece* obj, int clip);
+
+// The switches' part of 0x00495760: idle -> in (when pressed, or after
+// its wait unless its start is -1 or less) -> on -> out (unless held)
+// -> idle. Each clip starts from its beginning.
+void SMBPalette::UpdateSwitches(float step)
+{
+    for (Switch& sw : m_switches) {
+        TileLevelSetPiece* obj = sw.obj;
+        if (sw.timer <= 0.0f || sw.pressed == 1) {
+            int clip = obj->m_id & 0xff;
+            if (clip == m_switchClips.idle) {
+                if (sw.start > -1.0f || sw.pressed == 1) {
+                    sw.timer = m_switchClips.inTime;
+                    SetClip(obj, m_switchClips.in);
+                    obj->m_time = 0.0f;
+                    StartLockBreak(obj, m_onOffTile);   // 0x00483bb0
+                    sw.pressed = 0;
+                }
+            } else if (clip == m_switchClips.on && sw.held == 0) {
+                sw.timer = m_switchClips.outTime;
+                SetClip(obj, m_switchClips.out);
+                obj->m_time = 0.0f;
+                StartAppear(obj, m_onOffTile);   // 0x00483ac0
+            } else if (clip == m_switchClips.in) {
+                sw.timer = sw.onTime;
+                SetClip(obj, m_switchClips.on);
+                obj->m_time = 0.0f;
+            } else if (clip == m_switchClips.out) {
+                sw.timer = sw.offTime;
+                SetClip(obj, m_switchClips.idle);
+                obj->m_time = 0.0f;
+            }
+        }
+        sw.timer -= step;
+    }
+}
+
+// The on/off blocks' part of 0x00495760 after the locks': each queued
+// block that has gone queues the special tiles beside it (right, left,
+// below, above) not queued yet, with the same interval; then the blocks
+// back in place leave the queue, one search from the start each.
+void SMBPalette::UpdateAppear()
+{
+    TileLevel* level = g_game->m_level;
+    if (!level)
+        return;
+    auto present = [](const LevelTile* tile) { return (((const uint16_t*)tile)[1] & 0xffc0) != 0; };
+    size_t count = m_appearQueue.size();
+    for (size_t i = 0; i < count; ++i) {
+        LockBreak entry = m_appearQueue[i];
+        if (present(entry.tile))
+            continue;
+        int column = 0, row = 0;
+        level->CellOf(entry.tile, &column, &row);   // 0x0050c4e0
+        LevelTile* neighbours[4] = {
+            level->TileAtCell(column + 1, row, 0), level->TileAtCell(column - 1, row, 0),
+            level->TileAtCell(column, row + 1, 0), level->TileAtCell(column, row - 1, 0),
+        };
+        for (LevelTile* n : neighbours) {
+            if (n == entry.tile || !FindSpecialTile(n))   // 0x0048d3f0
+                continue;
+            bool queued = false;   // 0x004850e0
+            for (const LockBreak& other : m_appearQueue)
+                if (other.tile == n)
+                    queued = true;
+            if (queued)
+                continue;
+            LockBreak next;
+            next.tile = n;
+            next.timer = entry.interval;
+            next.interval = entry.interval;
+            next.type = entry.type;
+            m_appearQueue.push_back(next);
+        }
+    }
+    for (;;) {
+        size_t i = 0;
+        while (i < m_appearQueue.size() && (int)(*m_appearQueue[i].tile & 0xff) != m_onOffTile)
+            ++i;
+        if (i == m_appearQueue.size())
+            break;
+        m_appearQueue.erase(m_appearQueue.begin() + i);   // 0x00490770
+        m_tilesChanged = 1;
     }
 }
 
@@ -1952,6 +2051,14 @@ void SMBPalette::ResetLevel()
         laser.state = LASER_OFF;
         laser.timer = 0.0f;
         SetClip(laser.obj, m_laserClips[laser.type].off);
+    }
+    // The switches idle again, waiting their start time; no blocks coming
+    // back.
+    m_appearQueue.clear();
+    for (Switch& sw : m_switches) {
+        sw.timer = sw.start;
+        sw.pressed = 0;
+        SetClip(sw.obj, m_switchClips.idle);
     }
     // The keys back where they were; no lock breaking.
     for (KeySlot& key : m_keys) {

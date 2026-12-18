@@ -426,6 +426,47 @@ private:
     void UpdateLocks();
     KeySlot        m_keys[6];                    // +0x1dd4
     std::vector<LockBreak> m_lockBreaks;         // +0x2374
+    // The on/off blocks coming back (the list at +0x23a8, data +0x23b8),
+    // spreading to every special tile next to one that has.
+    std::vector<LockBreak> m_appearQueue;
+
+    // A switch (0x1c bytes, the list at +0x1db8, data +0x1dc8). Pressed (or
+    // on its own after `start` seconds, unless that is -1 or less) it plays
+    // its "in" clip and the on/off blocks at its cell (obj->m_delay,
+    // obj->m_shotSpeed) go one by one; after `onTime` seconds on, unless
+    // it is still being touched, it plays its "out" clip, the blocks come
+    // back, and it rests `offTime` seconds.
+    struct Switch
+    {
+        TileLevelSetPiece* obj = nullptr;   // +0x00
+        float timer = 0.0f;                 // +0x04
+        float offTime = 0.0f;               // +0x08 obj->m_speed (+0x34)
+        float onTime = 0.0f;                // +0x0c obj->m_unk40
+        float start = 0.0f;                 // +0x10 obj->m_timeOffset (+0x38)
+        int   pressed = 0;                  // +0x14
+        int   held = 0;                     // +0x18 touched this check
+    };
+    std::vector<Switch> m_switches;
+    struct SwitchClips
+    {
+        int idle = -1;     // +0x2ec8 "switchidle"
+        int in = -1;       // +0x2ecc "switchin"
+        int out = -1;      // +0x2ed0 "switchout"
+        int onTick = -1;   // +0x2ed4 "switchontick"
+        int on = -1;       // +0x2ed8 "switchon"
+        float inTime = 0.0f;    // +0x2edc
+        float outTime = 0.0f;   // +0x2ee0
+    };
+    SwitchClips    m_switchClips;
+    // 0x0048d4f0
+    bool IsSwitchClip(int clip) const;
+    // The switches' part of 0x00495760.
+    void UpdateSwitches(float step);
+    // 0x00483ac0: the on/off blocks at the switch's cell start to come back.
+    void StartAppear(TileLevelSetPiece* sw, int type);
+    // The on/off blocks' part of 0x00495760 after the locks': the queue
+    // spreads, and the blocks back in place leave it (0x00490770).
+    void UpdateAppear();
     // A moving platform (0x14 bytes, 0x00480520; the list at +0x2dac,
     // count +0x2dc4, data +0x2dd4): three tiles of its own, in a row or a
     // column, that collide on their open sides.

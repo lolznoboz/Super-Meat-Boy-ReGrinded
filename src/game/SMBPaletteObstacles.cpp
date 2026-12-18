@@ -112,10 +112,17 @@ void SMBPalette::LoadObstacleTypes()
     if (m_keyClip != -1 && m_keyPickupClip != -1)
         AddObstacleType(m_keyClip, m_keyPickupClip, -1, OBSTACLE_KEY | OBSTACLE_SOLID);
 
-    int switchIdle = lib->FindClipIndex("switchidle");
-    if (switchIdle != -1 && lib->FindClipIndex("switchin") != -1 && lib->FindClipIndex("switchout") != -1 &&
-        lib->FindClipIndex("switchontick") != -1 && lib->FindClipIndex("switchon") != -1)
-        AddObstacleType(switchIdle, switchIdle, -1, OBSTACLE_SWITCH);
+    m_switchClips.idle = lib->FindClipIndex("switchidle");
+    m_switchClips.in = lib->FindClipIndex("switchin");
+    m_switchClips.out = lib->FindClipIndex("switchout");
+    m_switchClips.onTick = lib->FindClipIndex("switchontick");
+    m_switchClips.on = lib->FindClipIndex("switchon");
+    if (m_switchClips.idle != -1 && m_switchClips.in != -1 && m_switchClips.out != -1 &&
+        m_switchClips.onTick != -1 && m_switchClips.on != -1) {
+        AddObstacleType(m_switchClips.idle, m_switchClips.idle, -1, OBSTACLE_SWITCH);
+        m_switchClips.outTime = ClipLength(lib->Entry(m_switchClips.out));
+        m_switchClips.inTime = ClipLength(lib->Entry(m_switchClips.in));
+    }
 
     // Markers placed in the editor and not drawn in the game.
     m_buttholeKillerClip = lib->FindClipIndex("buttholekiller");
@@ -174,6 +181,8 @@ void SMBPalette::BuildObstacles(TileLevel* level)
     m_buttholeKillers.clear();
     m_fragments.clear();
     m_lockBreaks.clear();
+    m_appearQueue.clear();
+    m_switches.clear();
     m_platforms.clear();
     for (KeySlot& key : m_keys)
         key.obj = nullptr;
@@ -221,6 +230,18 @@ void SMBPalette::BuildObstacles(TileLevel* level)
         }
         if (!shooterMade && clip == m_buttholeKillerClip)
             m_buttholeKillers.push_back(obj);   // 0x00482da0
+
+        // A switch starts idle, its first wait its start time.
+        if (!shooterMade && IsSwitchClip(clip)) {
+            Switch sw;
+            sw.obj = obj;
+            sw.timer = obj->m_timeOffset;
+            sw.offTime = obj->m_speed;
+            sw.onTime = obj->m_unk40;
+            sw.start = obj->m_timeOffset;
+            m_switches.push_back(sw);   // 0x00483910
+            obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (m_switchClips.idle & 0xff));
+        }
 
         // A laser starts off, its beam's vertices made (0x00488290).
         for (int type = 0; type < 2 && !shooterMade; ++type) {
@@ -281,6 +302,27 @@ void SMBPalette::BuildObstacles(TileLevel* level)
             }
         }
     }
+}
+
+// 0x0048d4f0
+bool SMBPalette::IsSwitchClip(int clip) const
+{
+    return clip == m_switchClips.in || clip == m_switchClips.out || clip == m_switchClips.on ||
+           clip == m_switchClips.idle || clip == m_switchClips.onTick;
+}
+
+// 0x00483ac0
+void SMBPalette::StartAppear(TileLevelSetPiece* sw, int type)
+{
+    TileLevel* level = g_game->m_level;
+    if (!level)
+        return;
+    LockBreak entry;
+    entry.tile = level->TileAtCell(sw->m_delay, sw->m_shotSpeed, 0);   // 0x0050c370
+    entry.interval = sw->m_interval == 0.0f ? 0.1f : sw->m_interval;
+    entry.timer = entry.interval;
+    entry.type = type;
+    m_appearQueue.push_back(entry);
 }
 
 // The key part of 0x00489e10 and 0x00493270: back where the level put
@@ -362,12 +404,37 @@ bool SMBPalette::CheckHazards(SceneObject2D* mover, const Bounds2D& box)
     if (!hit)
         return false;
 
+    // A switch touched is held (and pressed, when idle); nothing else is
+    // checked then. Its clip is tested from its start, unflipped.
+    if (m_checkMask & PALCHECK_PICKUPS) {
+        for (Switch& sw : m_switches) {
+            TileLevelSetPiece* obj = sw.obj;
+            hit->m_position[0] = obj->m_position[0];
+            hit->m_position[1] = obj->m_position[1];
+            hit->m_position[2] = obj->m_position[2];
+            hit->m_unk30 = obj->m_position[3];
+            hit->m_scale[0] = obj->m_scale[0];
+            hit->m_scale[1] = obj->m_scale[1];
+            hit->m_skew[0] = obj->m_rotation;
+            hit->m_skew[1] = obj->m_rotation;
+            hit->m_entry = obj->m_id & 0xff;
+            hit->m_time = 0.0f;
+            hit->m_speed = obj->m_speed;
+            if (hit->HitTest(box)) {   // 0x00502120
+                if ((obj->m_id & 0xff) == m_switchClips.idle)
+                    sw.pressed = 1;
+                sw.held = 1;
+                return false;
+            }
+            sw.held = 0;
+        }
+    }
+
     for (size_t i = 0; i < m_obstacles.size(); ++i) {
         TileLevelSetPiece* obj = m_obstacles[i];
         int clip = obj->m_id & 0xff;
-        // The platforms are not hazards. TODO: the switches' clips skipped
-        // here too (DAT_0070a3b4 +0x34 .. +0x44).
-        if (clip == m_platformClip)
+        // The platforms and switches are not hazards.
+        if (clip == m_platformClip || IsSwitchClip(clip))
             continue;
         if (BandageCollected(clip))
             continue;
