@@ -300,6 +300,22 @@ private:
     int            m_quakeClip = -1;             // +0x3008 "quake"
     int            m_portalEnterClip = -1;       // +0x2fe8 "portalenter"
     int            m_portalExitClip = -1;        // +0x2fec "portalexit"
+    float          m_portalEnterTime = 0.0f;     // +0x2ff0 the enter clip's length
+    float          m_portalExitTime = 0.0f;      // +0x2ff4 the exit clip's length
+    // Two portals that lead to each other (0x10 bytes; the list at
+    // +0x2de0, count +0x2df8, data +0x2e08), paired in the level's order.
+    // Each plays its enter or exit clip once (state 1 / 2) then idles.
+    struct PortalPair
+    {
+        TileLevelSetPiece* obj[2] = {};   // +0x00, +0x04
+        int state[2] = {};                // +0x08, +0x0c
+    };
+    std::vector<PortalPair> m_portals;
+    // 0x0048fe40: `mover` touched portal `obj`: it comes out of the other
+    // one. Returns false when `obj` is in no pair.
+    bool EnterPortal(SceneObject2D* mover, TileLevelSetPiece* obj);
+    // 0x0049a8c0 for each pair.
+    void UpdatePortals();
 
     // The special tiles: the tile sheet's last five cells (0x0047dc00).
     int            m_crumbleTile = -1;           // +0x2e98 numtiles: breaks half a second after a touch

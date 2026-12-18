@@ -1115,6 +1115,7 @@ void SMBPalette::Update()
     UpdateShooters(step);
     UpdateLasers(step);
     UpdateKeys(step);
+    UpdatePortals();
 }
 
 // The rest of the locks' part of 0x00495760: each queued tile that has
@@ -2051,6 +2052,13 @@ void SMBPalette::ResetLevel()
         laser.state = LASER_OFF;
         laser.timer = 0.0f;
         SetClip(laser.obj, m_laserClips[laser.type].off);
+    }
+    // The portals idle.
+    for (PortalPair& pair : m_portals) {
+        for (int i = 0; i < 2; ++i) {
+            pair.state[i] = 0;
+            SetClip(pair.obj[i], m_portalIdleClip);
+        }
     }
     // The switches idle again, waiting their start time; no blocks coming
     // back.

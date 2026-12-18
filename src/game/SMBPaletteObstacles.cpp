@@ -16,6 +16,11 @@
 
 namespace SMB_1 {
 
+static void SetObjectClip(TileLevelSetPiece* obj, int clip)
+{
+    obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (clip & 0xff));
+}
+
 uint32_t g_levelPickups = 0;   // DAT_006f6ac0: 1 the bandage was collected, 8 ...
 
 void SMBPalette::AddObstacleType(int clip, int next, int base, uint32_t flags)
@@ -137,6 +142,10 @@ void SMBPalette::LoadObstacleTypes()
     m_portalEnterClip = lib->FindClipIndex("portalenter");
     m_portalExitClip = lib->FindClipIndex("portalexit");
     m_portalIdleClip = lib->FindClipIndex("portalidle");
+    if (m_portalEnterClip != -1)
+        m_portalEnterTime = ClipLength(lib->Entry(m_portalEnterClip));
+    if (m_portalExitClip != -1)
+        m_portalExitTime = ClipLength(lib->Entry(m_portalExitClip));
     m_platformClip = lib->FindClipIndex("platform");
 
     // A hazard drawn in frames: "<name>alt1", "<name>alt2" ... each kill
@@ -183,11 +192,13 @@ void SMBPalette::BuildObstacles(TileLevel* level)
     m_lockBreaks.clear();
     m_appearQueue.clear();
     m_switches.clear();
+    m_portals.clear();
     m_platforms.clear();
     for (KeySlot& key : m_keys)
         key.obj = nullptr;
     if (!level)
         return;
+    TileLevelSetPiece* unpairedPortal = nullptr;
     for (int i = 0; i < level->m_numObjects; ++i) {
         TileLevelSetPiece* obj = &level->m_objects[i];
         if ((obj->m_id & 0x3000) != 0x3000)
@@ -230,6 +241,21 @@ void SMBPalette::BuildObstacles(TileLevel* level)
         }
         if (!shooterMade && clip == m_buttholeKillerClip)
             m_buttholeKillers.push_back(obj);   // 0x00482da0
+
+        // Portals pair up in the level's order; both idle (0x00483790).
+        if (clip == m_portalIdleClip || clip == m_portalEnterClip || clip == m_portalExitClip) {
+            if (!unpairedPortal) {
+                unpairedPortal = obj;
+            } else {
+                SetObjectClip(unpairedPortal, m_portalIdleClip);
+                SetObjectClip(obj, m_portalIdleClip);
+                PortalPair pair;
+                pair.obj[0] = unpairedPortal;
+                pair.obj[1] = obj;
+                m_portals.push_back(pair);
+                unpairedPortal = nullptr;
+            }
+        }
 
         // A switch starts idle, its first wait its start time.
         if (!shooterMade && IsSwitchClip(clip)) {
@@ -299,6 +325,51 @@ void SMBPalette::BuildObstacles(TileLevel* level)
                 slot->start[0] = obj->m_position[0];
                 slot->start[1] = obj->m_position[1];
                 ResetKey(*slot);
+            }
+        }
+    }
+}
+
+// 0x0048fe40: the portal entered plays its enter clip, the other its exit
+// clip, both from the start, and the mover is put at the other.
+bool SMBPalette::EnterPortal(SceneObject2D* mover, TileLevelSetPiece* obj)
+{
+    for (PortalPair& pair : m_portals) {
+        int in;
+        if (pair.obj[1] == obj)
+            in = 1;
+        else if (pair.obj[0] == obj)
+            in = 0;
+        else
+            continue;
+        int out = 1 - in;
+        SetObjectClip(pair.obj[in], m_portalEnterClip);
+        SetObjectClip(pair.obj[out], m_portalExitClip);
+        pair.state[in] = 1;
+        pair.state[out] = 2;
+        mover->m_dirty = 1;
+        mover->m_position[0] = mover->m_prevPosition[0] = pair.obj[out]->m_position[0];   // 0x004555e0
+        mover->m_position[1] = mover->m_prevPosition[1] = pair.obj[out]->m_position[1];
+        for (TileLevelSetPiece* o : pair.obj) {
+            o->m_time = 0.0f;
+            o->m_timeOffset = 0.0f;
+        }
+        return true;
+    }
+    return false;
+}
+
+// 0x0049a8c0: a portal whose enter or exit clip has played idles.
+void SMBPalette::UpdatePortals()
+{
+    for (PortalPair& pair : m_portals) {
+        for (int i = 0; i < 2; ++i) {
+            TileLevelSetPiece* obj = pair.obj[i];
+            if ((pair.state[i] == 1 && m_portalEnterTime <= obj->m_time) ||
+                (pair.state[i] == 2 && m_portalExitTime <= obj->m_time)) {
+                obj->m_time = 0.0f;
+                SetObjectClip(obj, m_portalIdleClip);
+                pair.state[i] = 0;
             }
         }
     }
@@ -462,7 +533,10 @@ bool SMBPalette::CheckHazards(SceneObject2D* mover, const Bounds2D& box)
             continue;
 
         if (clip == m_portalIdleClip) {
-            // TODO: entering a portal (0x0048fe40); +0x50 = 4.
+            if (((m_checkMask & PALCHECK_PORTALS) || replay == 1) && mover && EnterPortal(mover, obj)) {
+                m_lastHit = 4;
+                return false;
+            }
             continue;
         }
         if (clip == m_portalEnterClip || clip == m_portalExitClip || replay == 1)
