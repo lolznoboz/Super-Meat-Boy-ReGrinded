@@ -200,6 +200,7 @@ SMBPalette::SMBPalette(const char* name)
 // 0x00481010 (the parts rebuilt)
 SMBPalette::~SMBPalette()
 {
+    FreeLasers();
     if (g_audio)
         g_audio->StopSounds(1);   // 0x004fb090: the level's positioned sounds
     Flash_SetSoundPosition(nullptr);   // 0x00502d70(0)
@@ -528,6 +529,15 @@ void SMBPalette::DrawClip(TileLevelSetPiece* obj)
             end->Render();
         }
         return;
+    }
+    if (obj->m_id & 0x2000) {
+        for (const LaserClips& clips : m_laserClips) {
+            if (index == clips.on || index == clips.off || index == clips.wait) {
+                DrawLaser(obj);
+                index = obj->m_id & 0xff;   // it may have turned on
+                break;
+            }
+        }
     }
     if ((obj->m_id & 0x2000) && g_game->m_state != GAMESTATE_EDITOR) {
         // The editor's markers: the boss's positions (0x0048ceb0), the
@@ -1091,6 +1101,7 @@ void SMBPalette::Update()
         m_tilesChanged = 0;
     }
     UpdateShooters(step);
+    UpdateLasers(step);
     UpdateKeys(step);
 }
 
@@ -1392,6 +1403,187 @@ void SMBPalette::UpdateShooters(float step)
         }
     }
     UpdateFragments(step);
+}
+
+// ---------------------------------------------------------------------------
+// The lasers
+
+void SMBPalette::FreeLasers()
+{
+    for (Laser& laser : m_lasers) {
+        if (!laser.beam)
+            continue;
+        delete laser.beam->streams[0];
+        delete laser.beam;   // 0x00508e30
+    }
+    m_lasers.clear();
+}
+
+// Where the beam of a laser starts and stops: from the laser, along its
+// turn (backwards when flipped across), as far as the level's diagonal,
+// cut short by the first solid tile (0x0050eb00).
+static void AimBeam(TileLevelSetPiece* obj, float* start, float* end, TileLevel* level)
+{
+    const float tile = 20.0f;   // DAT_006f94c4
+    float w = (float)level->Width() * tile, h = (float)level->Height() * tile;
+    float length = (float)sqrt((double)(w * w + h * h));
+    unsigned bits = (obj->m_id >> 10) & 3;
+    if (bits == 1 || bits == 3)
+        length *= -1.0f;
+    float c = cosf(obj->m_rotation), s = sinf(obj->m_rotation);   // 0x00451a40 / 0x00452520
+    start[0] = obj->m_position[0];
+    start[1] = obj->m_position[1];
+    float target[2] = { length * c + start[0], length * s + start[1] };   // 0x004553c0
+    level->LineOfSight(start, target, end);
+}
+
+// The lasers' part of 0x00495760. A homing laser turns a share of the way
+// to the player each frame (1 / obj->m_shotSpeed, or a tenth), the way
+// whose cosine (rounded up to thousandths) matches the player's.
+void SMBPalette::UpdateLasers(float step)
+{
+    TileLevel* level = g_game->m_level;
+    if (!level)
+        return;
+    MeatBoyCharactor* player = g_game->m_player;   // 0x0046b3a0
+    for (Laser& laser : m_lasers) {
+        TileLevelSetPiece* obj = laser.obj;
+        laser.timer += step;
+        if (laser.type == 1 && player) {
+            float rot = obj->m_rotation;
+            float toPlayer[2] = { player->m_position[0] - obj->m_position[0],
+                                  player->m_position[1] - obj->m_position[1] };
+            Normalize(toPlayer);
+            float facing[2] = { cosf(rot), sinf(rot) };
+            float dot = toPlayer[0] * facing[0] + toPlayer[1] * facing[1];
+            float angle = (float)acos((double)dot);   // 0x005cffe0
+            float plus = (float)(ceil((double)((float)cos((double)(angle + rot)) * 1000.0f)) / 1000.0);   // 0x005d06c0, 0x005cfdf0
+            float minus = (float)(ceil((double)((float)cos((double)(rot - angle)) * 1000.0f)) / 1000.0);
+            float aim = (float)atan2((double)toPlayer[1], (double)toPlayer[0]);   // 0x005cffca
+            float want = (float)(ceil((double)((float)cos((double)aim) * 1000.0f)) / 1000.0);
+            float share = 0.1f;
+            if (obj->m_shotSpeed != 0)
+                share = 1.0f / (float)obj->m_shotSpeed;
+            if (plus == want)
+                obj->m_rotation = share * angle + obj->m_rotation;
+            else if (minus == want)
+                obj->m_rotation = obj->m_rotation - share * angle;
+        }
+        const LaserClips& clips = m_laserClips[laser.type];
+        if (laser.state == LASER_OFF) {
+            if (laser.timer > obj->m_interval) {
+                laser.state = LASER_WAIT;
+                laser.timer = 0.0f;
+                obj->m_time = 0.0f;
+                SetClip(obj, clips.wait);
+            }
+            if (laser.type == 1)
+                AimBeam(obj, laser.start, laser.end, level);
+        } else if (laser.state == LASER_ON || laser.state == LASER_WAIT) {
+            AimBeam(obj, laser.start, laser.end, level);
+            if (laser.state == LASER_ON && laser.timer > obj->m_unk40) {
+                laser.state = LASER_OFF;
+                laser.timer = 0.0f;
+                SetClip(obj, clips.off);
+            }
+        }
+    }
+}
+
+// A colour as the beam's D3DCOLOR (each channel * 255, truncated; 0x0046bfd0).
+static uint32_t PackBeamColour(float r, float g, float b, float a)
+{
+    uint32_t ir = (uint32_t)(int)(r * 255.0f), ig = (uint32_t)(int)(g * 255.0f);
+    uint32_t ib = (uint32_t)(int)(b * 255.0f), ia = (uint32_t)(int)(a * 255.0f);
+    return (ia & 0xff) << 24 | (ir & 0xff) << 16 | (ig & 0xff) << 8 | (ib & 0xff);
+}
+
+// The lasers' part of 0x00490b70. A beam that is on is 2.5 units wide
+// (1.5 homing) plus up to one more at random, 225/255 opaque at its
+// middle; warming up (or a homing laser off) it is 1 wide and 100/255.
+// Its colour takes turns: red and pink for a laser, red, yellow and white
+// for a homing laser.
+void SMBPalette::DrawLaser(TileLevelSetPiece* obj)
+{
+    Laser* found = nullptr;
+    for (Laser& laser : m_lasers) {
+        if (laser.obj == obj) {
+            found = &laser;
+            break;
+        }
+    }
+    if (!found)
+        return;
+    Laser& laser = *found;
+    if (laser.state == LASER_WAIT && m_laserWaitTime * obj->m_speed <= obj->m_time) {
+        laser.state = LASER_ON;
+        obj->m_time = 0.0f;
+        laser.timer = 0.0f;
+        SetClip(obj, m_laserClips[laser.type].on);
+    }
+    if (!(laser.state == LASER_ON || laser.state == LASER_WAIT || laser.type == 1) || !laser.beam)
+        return;
+    VertexBuffer* buffer = laser.beam->streams[0];
+    float* v = (float*)VertexBuffer_Lock(buffer);   // 0x00515e60
+    if (!v)
+        return;
+    float dir[2] = { laser.end[0] - laser.start[0], laser.end[1] - laser.start[1] };
+    float length = sqrtf(dir[0] * dir[0] + dir[1] * dir[1]);
+    if (length > 0.0f) {
+        dir[0] *= 1.0f / length;
+        dir[1] *= 1.0f / length;
+    }
+    float width = laser.type == 1 ? 1.5f : 2.5f;
+    uint8_t alpha = 0xe1;
+    if (laser.state == LASER_ON) {
+        width = (float)RandomInt(0, 100) / 100.0f + width;   // 0x00452f00
+    } else {
+        width = 1.0f;
+        alpha = 100;
+    }
+    float across[2] = { -(dir[1] * width), dir[0] * width };
+    uint32_t edge = PackBeamColour(1.0f, 1.0f, 1.0f, 0.0f);
+    uint32_t middle = PackBeamColour(1.0f, 1.0f, 1.0f, (float)alpha / 255.0f);
+    const float points[6][2] = {
+        { laser.start[0] + across[0], laser.start[1] + across[1] },
+        { laser.end[0] + across[0], laser.end[1] + across[1] },
+        { laser.start[0], laser.start[1] },
+        { laser.end[0], laser.end[1] },
+        { laser.start[0] - across[0], laser.start[1] - across[1] },
+        { laser.end[0] - across[0], laser.end[1] - across[1] },
+    };
+    for (int i = 0; i < 6; ++i) {
+        v[i * 3 + 0] = points[i][0];
+        v[i * 3 + 1] = points[i][1];
+        uint32_t colour = (i == 2 || i == 3) ? middle : edge;
+        memcpy(&v[i * 3 + 2], &colour, 4);
+    }
+    VertexBuffer_Unlock(buffer);   // 0x00515f50
+    g_graphics->EditMatrix(0).SetIdentity();   // 0x004f2690, 0x00450920
+    g_graphics->ClearPixelStages();
+    g_graphics->SetPixelStage(4, 0, 1, 0, 3, 3);
+    static const float kRed[4] = { 1.0f, 0.0f, 0.0f, 1.0f };      // DAT_006f6bec
+    static const float kYellow[4] = { 1.0f, 1.0f, 0.0f, 1.0f };   // DAT_006f6bdc
+    static const float kWhite[4] = { 1.0f, 1.0f, 1.0f, 1.0f };    // DAT_006f6bac
+    static const float kPink[4] = { 1.0f, 0.2f, 0.2f, 1.0f };
+    if (laser.type == 0) {
+        if (laser.colourStep == 0)
+            g_graphics->SetPixelConstant(0, kPink);
+        else if (laser.colourStep == 1)
+            g_graphics->SetPixelConstant(0, kRed);
+        if (++laser.colourStep > 1)
+            laser.colourStep = 0;
+    } else {
+        if (laser.colourStep == 0)
+            g_graphics->SetPixelConstant(0, kRed);
+        else if (laser.colourStep == 1)
+            g_graphics->SetPixelConstant(0, kYellow);
+        else if (laser.colourStep == 2)
+            g_graphics->SetPixelConstant(0, kWhite);
+        uint32_t next = laser.colourStep + 1;
+        laser.colourStep = next > 2 ? 0 : next;
+    }
+    g_graphics->Draw(laser.beam, nullptr);   // 0x004f2390
 }
 
 // 0x004942b0: away from the side the missile hit (up off a floor, down
@@ -1754,6 +1946,12 @@ void SMBPalette::ResetLevel()
             shot.state = SHOT_DEAD;
             shot.clipTime = 0.0f;
         }
+    }
+    // The lasers off, their clips too.
+    for (Laser& laser : m_lasers) {
+        laser.state = LASER_OFF;
+        laser.timer = 0.0f;
+        SetClip(laser.obj, m_laserClips[laser.type].off);
     }
     // The keys back where they were; no lock breaking.
     for (KeySlot& key : m_keys) {

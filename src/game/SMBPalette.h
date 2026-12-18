@@ -372,6 +372,41 @@ private:
     // 0x00489050: whether a little demon touches `box`.
     bool FragmentHits(const Bounds2D& box);
 
+    // A laser (0x24 bytes; the list at +0x2d00, data +0x2d10) and its beam
+    // (six vertices, a strip of four triangles: the list at +0x2d34). It
+    // is off for obj->m_interval seconds, warms up for its wait clip, then
+    // is on for obj->m_unk40 seconds. A homing laser always shows its beam
+    // and turns towards the player.
+    enum LaserState { LASER_OFF = 0, LASER_ON = 1, LASER_WAIT = 2 };
+    struct Laser
+    {
+        TileLevelSetPiece* obj = nullptr;   // +0x00
+        float    timer = 0.0f;              // +0x04
+        int      state = LASER_OFF;         // +0x08
+        int      type = 0;                  // +0x0c 0 laser, 1 homing laser
+        uint32_t colourStep = 0;            // +0x10 the beam's colour, turn by turn
+        float    start[2] = {};             // +0x14 the laser
+        float    end[2] = {};               // +0x1c where the beam stops
+        VertexStream* beam = nullptr;       // +0x2d34 list
+    };
+    struct LaserClips
+    {
+        int on = -1;     // +0x2fc4 "lazeron" / +0x2fd4 "hominglazeron"
+        int off = -1;    // +0x2fc8 "lazeroff" / +0x2fd8 "hominglazeroff"
+        int wait = -1;   // +0x2fcc "lazerwait" / +0x2fdc "hominglazerwait"
+    };
+    LaserClips     m_laserClips[2];
+    float          m_laserWaitTime = 0.0f;       // +0x2fd0 (the homing wait clip's when both are found)
+    std::vector<Laser> m_lasers;
+    // The lasers' part of 0x00495760.
+    void UpdateLasers(float step);
+    // The lasers' part of 0x00490b70: a laser warmed up turns on; its beam
+    // is drawn under it.
+    void DrawLaser(TileLevelSetPiece* obj);
+    // 0x0048cf40: whether `mover` (its box `box`) crosses the beam.
+    static bool LaserHits(const SceneObject2D* mover, const Bounds2D& box, const Laser& laser);
+    void FreeLasers();
+
     // 0x00483bb0: the lock at the key's cell starts to break, one tile
     // every key->m_interval seconds (0.1 when 0).
     void StartLockBreak(TileLevelSetPiece* key, int type);

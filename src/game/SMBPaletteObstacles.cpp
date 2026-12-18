@@ -8,6 +8,7 @@
 #include "engine/Bounds.h"
 #include "engine/Engine.h"
 #include "engine/Log.h"
+#include "engine/VertexBuffer.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -89,6 +90,21 @@ void SMBPalette::LoadObstacleTypes()
         }
     }
     m_littleDemonClip = lib->FindClipIndex("littledemon");
+
+    // The lasers: the wait clip's length is kept when all three of a kind
+    // are found, the homing laser's over the laser's.
+    static const char* const kLaserClipNames[2][3] = {
+        { "lazeron", "lazeroff", "lazerwait" },
+        { "hominglazeron", "hominglazeroff", "hominglazerwait" },
+    };
+    for (int type = 0; type < 2; ++type) {
+        LaserClips& clips = m_laserClips[type];
+        clips.on = lib->FindClipIndex(kLaserClipNames[type][0]);
+        clips.off = lib->FindClipIndex(kLaserClipNames[type][1]);
+        clips.wait = lib->FindClipIndex(kLaserClipNames[type][2]);
+        if (clips.on != -1 && clips.off != -1 && clips.wait != -1)
+            m_laserWaitTime = ClipLength(lib->Entry(clips.wait));
+    }
     // TODO: shooter2, turret1, the launchers and the butthole's clips.
 
     m_keyClip = lib->FindClipIndex("key");     // DAT_006810c8
@@ -154,6 +170,7 @@ void SMBPalette::BuildObstacles(TileLevel* level)
     m_obstacles.clear();
     m_obstacleRotations.clear();
     m_shooters.clear();
+    FreeLasers();
     m_buttholeKillers.clear();
     m_fragments.clear();
     m_lockBreaks.clear();
@@ -204,6 +221,26 @@ void SMBPalette::BuildObstacles(TileLevel* level)
         }
         if (!shooterMade && clip == m_buttholeKillerClip)
             m_buttholeKillers.push_back(obj);   // 0x00482da0
+
+        // A laser starts off, its beam's vertices made (0x00488290).
+        for (int type = 0; type < 2 && !shooterMade; ++type) {
+            const LaserClips& clips = m_laserClips[type];
+            if (clip != clips.on && clip != clips.off && clip != clips.wait)
+                continue;
+            obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (clips.off & 0xff));
+            Laser laser;
+            laser.obj = obj;
+            laser.type = type;
+            VertexBufferDesc desc = {};
+            desc.size = 6 * 12;   // float2 position, D3DCOLOR
+            desc.stride = 12;
+            desc.usage = 5;
+            desc.frequency = 1;
+            VertexBuffer* buffer = VertexBuffer_Create(desc);   // 0x00515d70
+            laser.beam = VertexStream_Create(1, 4, 6, PRIM_TRIANGLESTRIP, &buffer, g_declPos2Color);   // 0x00515fb0
+            m_lasers.push_back(laser);
+            break;
+        }
 
         // A platform: three tiles in a row, or (turned a quarter) a column. Each
         // tile's open sides are in its second word (bits 6-9: up, down,
@@ -311,7 +348,12 @@ bool SMBPalette::CheckHazards(SceneObject2D* mover, const Bounds2D& box)
         m_lastHit = 8;
         return true;
     }
-    // TODO: the lasers (+0x2d00, 0x0048cf40) when not replaying.
+    // A laser that is on, outside a replay (a box given or the mover's).
+    if (replay == 0 && mover) {
+        for (const Laser& laser : m_lasers)
+            if (laser.state == LASER_ON && LaserHits(mover, box, laser))
+                return true;
+    }
     if ((m_checkMask & PALCHECK_HAZARDS) && FragmentHits(box)) {   // 0x00489050
         m_lastHit = 2;
         return true;
@@ -462,6 +504,66 @@ bool SMBPalette::ShotHits(const Bounds2D& box)
 
 // 0x00489050: each little demon is a point (a circle of radius 0,
 // DAT_006f6c1c).
+// 0x0048cf40: the mover's move this step (from m_prevPosition to
+// m_position), pushed out by its half size the way it is going, and the
+// box's middle lines, against the beam's line. The mover must be no further
+// from the laser than the beam is long, and in front of it.
+bool SMBPalette::LaserHits(const SceneObject2D* mover, const Bounds2D& box, const Laser& laser)
+{
+    float halfWidth = 0.0f, halfHeight = 0.0f;
+    if (box.type == BOUNDS_BOX) {
+        halfWidth = box.half[0];
+        halfHeight = box.half[1];
+    } else if (box.type == BOUNDS_CIRCLE) {
+        halfWidth = halfHeight = box.radius;
+    }
+    const float* start = laser.start;
+    float dir[2] = { laser.end[0] - start[0], laser.end[1] - start[1] };   // 0x004553f0
+    float side[2] = { dir[1], -dir[0] };   // 0x00455200(.., 1)
+    float beamLength = sqrtf(side[0] * side[0] + side[1] * side[1]);   // 0x00455260
+    const float* pos = mover->m_position;
+    float rel[2] = { pos[0] - start[0], pos[1] - start[1] };
+    if (beamLength < sqrtf(rel[0] * rel[0] + rel[1] * rel[1]))
+        return false;
+    if (rel[0] * dir[0] + rel[1] * dir[1] < 0.0f)   // 0x004551e0
+        return false;
+    // Whether a and b are on opposite sides of the beam (neither on it).
+    auto crosses = [&](const float* a, const float* b) {
+        float sa = side[0] * (a[0] - start[0]) + side[1] * (a[1] - start[1]);
+        float sb = side[0] * (b[0] - start[0]) + side[1] * (b[1] - start[1]);
+        return (sa > 0.0f && sb < 0.0f) || (sa < 0.0f && sb > 0.0f);
+    };
+    float now[2] = { pos[0], pos[1] };
+    float before[2] = { mover->m_prevPosition[0], mover->m_prevPosition[1] };
+    if (mover->m_velocity[0] > 0.0f) {
+        now[0] += halfWidth;
+        before[0] += halfWidth;
+    } else if (mover->m_velocity[0] < 0.0f) {
+        now[0] -= halfWidth;
+        before[0] -= halfWidth;
+    }
+    if (crosses(before, now))
+        return true;
+    now[0] = pos[0];
+    now[1] = pos[1];
+    before[0] = mover->m_prevPosition[0];
+    before[1] = mover->m_prevPosition[1];
+    if (mover->m_velocity[1] > 0.0f) {
+        now[1] += halfHeight;
+        before[1] += halfHeight;
+    } else if (mover->m_velocity[1] < 0.0f) {
+        now[1] -= halfHeight;
+        before[1] -= halfHeight;
+    }
+    if (crosses(before, now))
+        return true;
+    float a[2] = { pos[0] + halfWidth, pos[1] }, b[2] = { pos[0] - halfWidth, pos[1] };
+    if (crosses(a, b))
+        return true;
+    float c[2] = { pos[0], pos[1] + halfHeight }, d[2] = { pos[0], pos[1] - halfHeight };
+    return crosses(c, d);
+}
+
 bool SMBPalette::FragmentHits(const Bounds2D& box)
 {
     for (const Fragment& fragment : m_fragments) {
