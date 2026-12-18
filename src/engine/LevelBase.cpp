@@ -309,6 +309,35 @@ int TileLevel::TileAt(const float* pos, float* centre, int* column, int* row) co
     return index;
 }
 
+// 0x0050eb00
+int TileLevel::LineOfSight(const float* from, const float* to, float* hit) const
+{
+    hit[0] = to[0];
+    hit[1] = to[1];
+    float dir[2] = { to[0] - from[0], to[1] - from[1] };   // 0x004553f0
+    float length = sqrtf(dir[0] * dir[0] + dir[1] * dir[1]);   // 0x00455260
+    if (length <= 0.0f)
+        return 1;
+    float inverse = 1.0f / length;   // 0x00455550
+    dir[0] *= inverse;
+    dir[1] *= inverse;
+    int steps = (int)(float)ceil((double)(length / (kTileSize * 0.5f)));
+    float stepLength = length / (float)steps;
+    float at[2] = { from[0], from[1] };
+    for (int i = 0; i < steps; ++i) {
+        int column, row;
+        TileAt(at, &column, &row);
+        if ((m_tileData[0][m_width * row + column] & 0xff) != 0) {
+            hit[0] = at[0];
+            hit[1] = at[1];
+            return 0;
+        }
+        at[0] += dir[0] * stepLength;
+        at[1] += dir[1] * stepLength;
+    }
+    return 1;
+}
+
 // 0x0050c9d0
 bool TileLevel::Contains(const float* pos) const
 {

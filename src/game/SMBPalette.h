@@ -162,11 +162,11 @@ public:
     enum
     {
         SHOOTER_SHOOTER1 = 0,   // "shooter1": straight shots
-        SHOOTER_SHOOTER2 = 1,   // "shooter2": turns to the player, homing shots
+        SHOOTER_SHOOTER2 = 1,   // "shooter2": turns to the player it sees, straight shots
         SHOOTER_TURRET = 2,     // "turret1"
-        SHOOTER_LAUNCHER = 3,   // "cannon": four homing missiles
+        SHOOTER_LAUNCHER = 3,   // "cannon": homing missiles, every way it faces
         SHOOTER_BUTTHOLE = 4,   // shots that fall and bounce
-        SHOOTER_LAUNCHER2 = 5,  // "launcher2": homing missiles
+        SHOOTER_LAUNCHER2 = 5,  // "launcher2": homing missiles that burst into little demons
     };
 
     // A shooter's shot (0xf8 bytes, constructor 0x00480640): a mover with
@@ -315,18 +315,38 @@ private:
     std::vector<SpecialTile> m_specialTiles;     // +0x2be4
     int            m_tilesChanged = 0;           // +0x58 a special tile went or came back
 
-    // The shooters (0x0047dc00 finds their clips).
-    int            m_shooter1Clip = -1;          // +0x2f04 "shooter1"
-    int            m_shooter1ShootClip = -1;     // +0x2f08 "shooter1shoot"
-    int            m_shooter1ReloadClip = -1;    // +0x2f0c "shooter1reload"
-    int            m_ammo1Clip = -1;             // +0x2f10 "ammo1"
-    int            m_ammo1BreakClip = -1;        // +0x2f14 "ammo1break"
-    float          m_shooter1ShootTime = 0.0f;   // +0x2f18 the shoot clip's length
-    float          m_shooter1ReloadTime = 0.0f;  // +0x2f1c the reload clip's length
-    float          m_ammo1Size = 0.0f;           // +0x2f20 the shot's radius at scale 1
-    int            m_cannonClip = -1;            // +0x2f64 "cannon"
-    int            m_launcherShootClip = -1;     // +0x2f68 "launchershoot"
-    int            m_launcherReloadClip = -1;    // +0x2f6c "launcherreload"
+    // One shooter type's clips (0x0047dc00 finds them): idle, shoot and
+    // reload, its shot flying and breaking, the lengths of the shoot and
+    // reload clips and the shot's size at scale 1 (not kept for the two
+    // launchers). Indexed by SHOOTER_*: shooter1 at +0x2f04, shooter2
+    // +0x2f24, turret1 +0x2f44, the cannon +0x2f64, the butthole +0x2f9c
+    // (eight fields each), launcher2 +0x2f80 (seven).
+    struct ShooterClips
+    {
+        int   idle = -1;
+        int   shoot = -1;
+        int   reload = -1;
+        int   ammo = -1;
+        int   ammoBreak = -1;
+        float shootTime = 0.0f;
+        float reloadTime = 0.0f;
+        float ammoSize = 0.0f;
+    };
+    ShooterClips   m_shooterClips[6];
+    int            m_littleDemonClip = -1;       // +0x300c "littledemon"
+    std::vector<TileLevelSetPiece*> m_buttholeKillers;   // +0x2c64 the "buttholekiller" objects
+    // A little demon (0xe0 bytes; the list at +0x2c98, data +0x2ca8): one
+    // of the six a launcher2 missile bursts into. It flies straight until
+    // it touches a tile. Every field the original does not set is zero,
+    // its box too.
+    struct Fragment : public SceneObject2D
+    {
+        Fragment() { m_halfSize[0] = m_halfSize[1] = 0.0f; }
+        float rotation = 0.0f;              // +0xbc
+        float clipTime = 0.0f;              // +0xd8
+        TileLevelSetPiece* owner = nullptr; // +0xdc the launcher (its layer draws it)
+    };
+    std::vector<Fragment> m_fragments;
     int            m_platformClip = -1;          // +0x2ffc "platform"
     std::vector<Shooter> m_shooters;             // +0x2c18
 
@@ -339,6 +359,18 @@ private:
     void DrawShots(LevelRenderLayer* layer);
     // The shooters' part of 0x0048e550: whether a flying shot touches `box`.
     bool ShotHits(const Bounds2D& box);
+    // The part of 0x00495760 before a shot moves: whether it is over a
+    // "buttholekiller" object.
+    bool InButtholeKiller(const Shot& shot);
+    // 0x004942b0: six little demons fly out from `pos`, away from the tile
+    // the missile hit.
+    void SpawnFragments(const float* pos, const TileContacts& contacts, TileLevelSetPiece* owner);
+    // 0x0049a970
+    void UpdateFragments(float step);
+    // 0x00490970: the little demons of the launchers on `layer`.
+    void DrawFragments(LevelRenderLayer* layer);
+    // 0x00489050: whether a little demon touches `box`.
+    bool FragmentHits(const Bounds2D& box);
 
     // 0x00483bb0: the lock at the key's cell starts to break, one tile
     // every key->m_interval seconds (0.1 when 0).

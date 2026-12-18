@@ -4,6 +4,7 @@
 #include "SMBChapterData.h"
 #include "SMBGameCamera.h"
 #include "MeatHUD.h"
+#include "MeatBoyCharactor.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Audio.h"
@@ -1190,44 +1191,164 @@ void SMBPalette::Fire(Shooter& shooter, int type)
     }
 }
 
+static void SetClip(TileLevelSetPiece* obj, int clip)
+{
+    obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (clip & 0xff));
+}
+
+// 0x00455260 then 0x00455550: `v` made one long (left alone when 0).
+static void Normalize(float* v)
+{
+    float length = sqrtf(v[0] * v[0] + v[1] * v[1]);
+    if (0.0f < length) {
+        float inverse = 1.0f / length;
+        v[0] *= inverse;
+        v[1] *= inverse;
+    }
+}
+
+// The part of 0x00495760 before a shot moves: the "buttholekiller" clip
+// is placed at each such object and tested against a circle of radius 10
+// at the shot (0x00502120).
+bool SMBPalette::InButtholeKiller(const Shot& shot)
+{
+    FlashLibraryInstance* clip = m_obstacle;
+    if (!clip)
+        return false;
+    Bounds2D circle;
+    circle.SetCircle(shot.m_position, 10.0f);
+    for (TileLevelSetPiece* killer : m_buttholeKillers) {
+        clip->m_position[0] = killer->m_position[0];
+        clip->m_position[1] = killer->m_position[1];
+        clip->m_position[2] = killer->m_position[2];
+        clip->m_unk30 = killer->m_position[3];
+        clip->m_scale[0] = killer->m_scale[0];
+        clip->m_scale[1] = killer->m_scale[1];
+        clip->m_skew[0] = clip->m_skew[1] = killer->m_rotation;
+        clip->m_entry = m_buttholeKillerClip;
+        clip->m_time = 0.0f;
+        clip->m_speed = 1.0f;
+        if (clip->HitTest(circle))
+            return true;
+    }
+    return false;
+}
+
 // The shooters' part of 0x00495760. Once a shooter's start delay has run
-// out its shots fly straight and break on the first tile they hit (or
-// die off the level), and it goes idle -> shoot (the shot leaves when the
-// clip ends) -> reload -> idle, waiting its interval (one second when 0)
-// between shots. TODO: the other types' shots (homing missiles, falling
-// butthole shots), turning to the player, the trail emitters and the
-// "buttholekiller" objects that stop shots (+0x2c64).
+// out its shots move each step:
+//  - shooter1, shooter2 and turret shots fly straight and break on the
+//    first tile they hit;
+//  - a butthole's shots fall (550 a second, from the step after they
+//    leave), bounce off tiles and platforms at half speed and spin, and
+//    only go when they leave the level or reach a "buttholekiller";
+//  - the launchers' missiles steer to the player (harder the further they
+//    face from it) and break on a tile with a shake, a launcher2's into
+//    six little demons. They touch tiles as the player does, so they
+//    crumble the crumbling and missile blocks.
+// A shot over a "buttholekiller" or off the level is gone.
+// The shooter goes idle -> shoot (the shot leaves when the clip ends) ->
+// reload -> idle, waiting its interval (one second when 0) between shots.
+// A shooter2 or launcher only shoots when it has seen the player on two
+// checks in a row, and turns to it while it has a shot to spare; a turret
+// turns an eighth of a round while it reloads.
+// TODO: the shots' trail emitters (+0xf4) and lights (+0xe0); a butthole
+// shot's check against the portals (0x0048e550 with the check mask 0x40).
 void SMBPalette::UpdateShooters(float step)
 {
+    const float kHalfPi = 1.5707964f;
     TileLevel* level = g_game->m_level;
     if (!level)
         return;
+    MeatBoyCharactor* player = g_game->m_player;   // 0x0046b3a0
     for (Shooter& shooter : m_shooters) {
+        TileLevelSetPiece* obj = shooter.obj;
+        const ShooterClips& clips = m_shooterClips[shooter.type];
         shooter.delay -= step;
         if (shooter.delay > 0.0f)
             continue;
         for (Shot& shot : shooter.shots) {
-            if (shot.state != SHOT_FLYING)
+            if (shot.state != SHOT_FLYING) {
+                if ((shooter.type == SHOOTER_LAUNCHER || shooter.type == SHOOTER_LAUNCHER2 ||
+                     shooter.type == SHOOTER_SHOOTER2) && shooter.canSee == 1 && player) {
+                    float toPlayer[2] = { player->m_position[0] - obj->m_position[0],
+                                          player->m_position[1] - obj->m_position[1] };
+                    Normalize(toPlayer);
+                    float aim = (float)atan2((double)toPlayer[1], (double)toPlayer[0]);   // 0x005cffca
+                    obj->m_rotation = shooter.type == SHOOTER_SHOOTER2 ? aim : aim - kHalfPi;
+                }
                 continue;
-            // TODO: +0x104, where the shot's light is drawn from.
+            }
             if (!level->Contains(shot.m_position)) {   // 0x0050c9d0
                 shot.state = SHOT_DEAD;
                 continue;
             }
-            if (shooter.type != SHOOTER_SHOOTER1 && shooter.type != SHOOTER_SHOOTER2 &&
-                shooter.type != SHOOTER_TURRET)
+            if (InButtholeKiller(shot)) {
+                shot.state = SHOT_DEAD;
                 continue;
-            shot.Integrate(step);   // 0x005177b0
+            }
             TileContacts contacts;
             contacts.skipWallTiles = 1;
-            level->Collide(&shot, &contacts);   // 0x0050e230
-            if (contacts.ySide != 0 || contacts.xSide != 0) {
+            switch (shooter.type) {
+            case SHOOTER_SHOOTER1:
+            case SHOOTER_SHOOTER2:
+            case SHOOTER_TURRET:
+                shot.Integrate(step);   // 0x005177b0
+                level->Collide(&shot, &contacts);   // 0x0050e230
+                if (contacts.ySide != 0 || contacts.xSide != 0) {
+                    shot.state = SHOT_BREAKING;
+                    shot.clipTime = 0.0f;
+                }
+                break;
+            case SHOOTER_BUTTHOLE: {
+                shot.Integrate(step);
+                shot.m_acceleration[1] = -550.0f;
+                shot.m_restitution = 0.5f;
+                shot.m_halfSize[0] = clips.ammoSize * obj->m_scale[0];   // 0x004554b0
+                shot.m_halfSize[1] = clips.ammoSize * obj->m_scale[1];
+                shot.m_dirty = 1;
+                level->Collide(&shot, &contacts);
+                TileContacts none;
+                none.skipWallTiles = 1;
+                CollidePlatforms(&shot, &contacts, &none);   // 0x0048f000
+                shot.m_dirty = 1;
+                shot.rotation += shot.m_velocity[0] <= 0.0f ? 0.05f : -0.05f;
+                break;
+            }
+            case SHOOTER_LAUNCHER:
+            case SHOOTER_LAUNCHER2: {
+                if (!player)
+                    break;
+                float toPlayer[2] = { player->m_position[0] - shot.m_position[0],
+                                      player->m_position[1] - shot.m_position[1] };
+                Normalize(toPlayer);
+                shot.m_drag = 0.0f;   // +0x78 (and +0x74)
+                float heading[2] = { shot.m_velocity[0], shot.m_velocity[1] };
+                Normalize(heading);
+                float facing = heading[0] * toPlayer[0] + heading[1] * toPlayer[1];   // 0x004551e0
+                float push = (float)fabs((double)facing - 1.0) + 1.0f;
+                float pull[2] = { toPlayer[0] * 750.0f, toPlayer[1] * 750.0f };   // 0x00455450
+                shot.m_acceleration[0] = pull[0] * push;
+                shot.m_acceleration[1] = pull[1] * push;
+                shot.m_dirty = 1;
+                shot.rotation = (float)atan2((double)heading[1], (double)heading[0]) - kHalfPi;
+                shot.Integrate(step);
+                m_checkMask |= 0x81;
+                level->Collide(&shot, &contacts);
+                m_checkMask &= ~0x80u;
+                if (contacts.ySide == 0 && contacts.xSide == 0)
+                    break;
                 shot.state = SHOT_BREAKING;
                 shot.clipTime = 0.0f;
+                shot.m_dirty = 1;
+                shot.rotation = (float)RandomInt(0, 314) / 100.0f;   // 0x00452f00
+                LevelCamera().Shake(5.0f, 0.2f);   // 0x00462980
+                if (shooter.type == SHOOTER_LAUNCHER2)
+                    SpawnFragments(shot.m_position, contacts, obj);
+                break;
+            }
             }
         }
 
-        TileLevelSetPiece* obj = shooter.obj;
         shooter.timer -= step;
         if (shooter.state == SHOOTER_IDLE) {
             if (shooter.timer > 0.0f)
@@ -1238,57 +1359,121 @@ void SMBPalette::UpdateShooters(float step)
                 sawBefore = 1;
                 shooter.canSee = 1;
             } else {
-                // TODO: the line of sight to the player (0x0050eb00).
-                shooter.canSee = 0;
+                float blocked[2];
+                shooter.canSee = player ? level->LineOfSight(obj->m_position, player->m_position, blocked) : 0;   // 0x0050eb00
             }
             if (shooter.canSee == 1 && sawBefore == 1) {
                 shooter.state = SHOOTER_SHOOTING;
-                if (shooter.type == SHOOTER_SHOOTER1)
-                    obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (m_shooter1ShootClip & 0xff));
-                obj->m_time = 0.0f;
-                // The original sets the cannon's shoot length (+0x2f78)
-                // here; the timer is not read again before the reload
-                // sets it.
-                shooter.timer = 0.0f;
+                SetClip(obj, clips.shoot);
             }
+            // Looked again after the cannon's shoot length (+0x2f78),
+            // whatever the type and whether or not it shot.
+            obj->m_time = 0.0f;
+            shooter.timer = m_shooterClips[SHOOTER_LAUNCHER].shootTime;
         } else if (shooter.state == SHOOTER_SHOOTING) {
-            float length = shooter.type == SHOOTER_SHOOTER1 ? m_shooter1ShootTime : 0.0f;
-            if (length <= obj->m_time) {
+            if (clips.shootTime <= obj->m_time) {
                 shooter.state = SHOOTER_RELOADING;
                 obj->m_time = 0.0f;
-                if (shooter.type == SHOOTER_SHOOTER1) {
-                    obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (m_shooter1ReloadClip & 0xff));
-                    Fire(shooter, shooter.type);
-                }
+                SetClip(obj, clips.reload);
+                Fire(shooter, shooter.type);
             }
         } else if (shooter.state == SHOOTER_RELOADING) {
-            float length = shooter.type == SHOOTER_SHOOTER1 ? m_shooter1ReloadTime : 0.0f;
-            if (obj->m_time < length)
+            if (shooter.type == SHOOTER_TURRET)
+                obj->m_rotation += 0.7853982f / (clips.reloadTime / (step * obj->m_speed));
+            if (obj->m_time < clips.reloadTime)
                 continue;
-            if (shooter.type == SHOOTER_SHOOTER1)
-                obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (m_shooter1Clip & 0xff));
+            SetClip(obj, clips.idle);
+            if (shooter.type == SHOOTER_TURRET) {
+                obj->m_rotation = shooter.unk0c;
+                shooter.unk0c += 0.7853982f;
+            }
             shooter.timer = obj->m_interval == 0.0f ? 1.0f : obj->m_interval;
             shooter.state = SHOOTER_IDLE;
         }
+    }
+    UpdateFragments(step);
+}
+
+// 0x004942b0: away from the side the missile hit (up off a floor, down
+// off a ceiling, sideways off a wall), the six fanned over half a round.
+void SMBPalette::SpawnFragments(const float* pos, const TileContacts& contacts, TileLevelSetPiece* owner)
+{
+    float angle = 0.0f;
+    if (contacts.ySide == 1)
+        angle = 3.1415927f;
+    if (contacts.xSide == 4)
+        angle = -1.5707964f;
+    else if (contacts.xSide == 8)
+        angle = 1.5707964f;
+    for (int i = 0; i < 6; ++i) {
+        Fragment fragment;
+        fragment.owner = owner;
+        fragment.m_dirty = 1;
+        fragment.m_position[0] = pos[0];
+        fragment.m_position[1] = pos[1];
+        fragment.m_velocity[0] = (float)cos((double)angle) * 300.0f;   // 0x005d0500
+        fragment.m_velocity[1] = (float)sin((double)angle) * 300.0f;   // 0x005d06c0
+        fragment.rotation = angle;
+        m_fragments.push_back(fragment);
+        angle += 0.62831855f;
+    }
+}
+
+// 0x0049a970: each little demon flies on; one that touches a tile goes.
+// The original keeps one contacts record for the whole list, so once one
+// has hit, every one after it goes too, and after taking one out it goes
+// on from the second (the first when it took out the first), moving those
+// again. Both are kept.
+void SMBPalette::UpdateFragments(float step)
+{
+    TileLevel* level = g_game->m_level;
+    if (!level)
+        return;
+    TileContacts contacts;
+    contacts.skipWallTiles = 1;
+    for (int i = 0; i < (int)m_fragments.size(); ++i) {
+        Fragment& fragment = m_fragments[i];
+        fragment.Integrate(step);
+        level->Collide(&fragment, &contacts);
+        if (contacts.xSide != 0 || contacts.ySide != 0) {
+            m_fragments.erase(m_fragments.begin() + i);   // 0x00490840
+            i = i - 1 < 0 ? i - 1 : 0;
+        }
+    }
+}
+
+// 0x00490970: each little demon of a launcher on `layer`, at scale 1,
+// turned the way it flies.
+void SMBPalette::DrawFragments(LevelRenderLayer* layer)
+{
+    FlashLibraryInstance* clip = m_obstacle;
+    if (!clip)
+        return;
+    for (Fragment& fragment : m_fragments) {
+        if ((LevelRenderLayer*)fragment.owner->m_layer != layer)
+            continue;
+        clip->m_position[0] = fragment.m_position[0];
+        clip->m_position[1] = fragment.m_position[1];
+        clip->m_scale[0] = clip->m_scale[1] = 1.0f;
+        clip->m_skew[0] = clip->m_skew[1] = fragment.rotation;
+        clip->m_entry = m_littleDemonClip;
+        clip->m_time = fragment.clipTime;
+        clip->Render();
+        fragment.clipTime = clip->m_time;
     }
 }
 
 // The shooters' part of 0x00494500, on every layer: each shot of the
 // shooters placed on `layer`, flying (turned as it flies) or breaking
-// (its break clip once, then it is dead).
+// (its break clip once, then it is dead), then the little demons.
 void SMBPalette::DrawShots(LevelRenderLayer* layer)
 {
     for (Shooter& shooter : m_shooters) {
         TileLevelSetPiece* obj = shooter.obj;
         if ((LevelRenderLayer*)obj->m_layer != layer)
             continue;
-        int flyClip = -1, breakClip = -1;
-        if (shooter.type == SHOOTER_SHOOTER1) {
-            flyClip = m_ammo1Clip;
-            breakClip = m_ammo1BreakClip;
-        } else {
-            continue;   // TODO: the other types' shots
-        }
+        int flyClip = m_shooterClips[shooter.type].ammo;
+        int breakClip = m_shooterClips[shooter.type].ammoBreak;
         for (Shot& shot : shooter.shots) {
             if (shot.state == SHOT_DEAD)
                 continue;
@@ -1302,8 +1487,8 @@ void SMBPalette::DrawShots(LevelRenderLayer* layer)
                 clip->m_entry = flyClip;
             } else {
                 // A straight shot breaks upright.
-                float turn = (shot.type == SHOOTER_SHOOTER1 || shot.type == SHOOTER_SHOOTER2 ||
-                              shot.type == SHOOTER_TURRET) ? 0.0f : shot.rotation;
+                float turn = (shooter.type == SHOOTER_SHOOTER1 || shooter.type == SHOOTER_SHOOTER2 ||
+                              shooter.type == SHOOTER_TURRET) ? 0.0f : shot.rotation;
                 clip->m_skew[0] = clip->m_skew[1] = turn;
                 clip->m_entry = breakClip;
             }
@@ -1322,6 +1507,7 @@ void SMBPalette::DrawShots(LevelRenderLayer* layer)
                 shot.state = SHOT_DEAD;
         }
     }
+    DrawFragments(layer);
 }
 
 // 0x00494500: the special tiles' part, on layer 0 outside the editor. A
@@ -1550,13 +1736,15 @@ void SMBPalette::ResetLevel()
         special.timer = 0.5f;
         special.clipTime = 0.0f;
     }
-    // The shooters idle and their shots gone. TODO: the other types'
-    // idle clips (and a turret's next angle).
+    // The shooters idle and their shots gone, no little demons; a turret
+    // turns next an eighth of a round on from where it is.
+    m_fragments.clear();
     for (Shooter& shooter : m_shooters) {
         shooter.state = SHOOTER_IDLE;
         TileLevelSetPiece* obj = shooter.obj;
-        if (shooter.type == SHOOTER_SHOOTER1)
-            obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (m_shooter1Clip & 0xff));
+        SetClip(obj, m_shooterClips[shooter.type].idle);
+        if (shooter.type == SHOOTER_TURRET)
+            shooter.unk0c = obj->m_rotation + 0.7853982f;
         shooter.timer = obj->m_interval == 0.0f ? 1.0f : obj->m_interval;
         shooter.delay = (float)obj->m_delay / 1000.0f;
         for (Shot& shot : shooter.shots) {

@@ -2,9 +2,11 @@
 // (saws, needles, Bandage Girl, bandages ...) and touching them.
 #include "SMBPalette.h"
 #include "MeatBoyCharactor.h"
+#include "SMBGameCamera.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Bounds.h"
+#include "engine/Engine.h"
 #include "engine/Log.h"
 
 #include <stdio.h>
@@ -57,24 +59,36 @@ void SMBPalette::LoadObstacleTypes()
     m_onOffDisappearClip = lib->FindClipIndex("onoffdisappear");
 
     // The shooters: the length of their shoot and reload clips, and the
-    // size of their shot.
-    m_shooter1Clip = lib->FindClipIndex("shooter1");
-    m_shooter1ShootClip = lib->FindClipIndex("shooter1shoot");
-    m_shooter1ReloadClip = lib->FindClipIndex("shooter1reload");
-    m_ammo1Clip = lib->FindClipIndex("ammo1");
-    m_ammo1BreakClip = lib->FindClipIndex("ammo1break");
-    if (m_shooter1ShootClip != -1)
-        m_shooter1ShootTime = ClipLength(lib->Entry(m_shooter1ShootClip));
-    if (m_shooter1ReloadClip != -1)
-        m_shooter1ReloadTime = ClipLength(lib->Entry(m_shooter1ReloadClip));
-    if (m_ammo1Clip != -1) {
-        if (FlashLibraryInstance* ammo = lib->CreateInstance(m_ammo1Clip)) {
-            float halfWidth = 0.0f, halfHeight = 0.0f, centre[2];
-            ammo->GetExtents(&halfWidth, &halfHeight, centre);
-            m_ammo1Size = halfHeight > halfWidth ? halfHeight : halfWidth;
-            delete ammo;
+    // size of their shot (the launchers' missiles are not measured).
+    static const char* const kShooterClipNames[6][5] = {
+        { "shooter1", "shooter1shoot", "shooter1reload", "ammo1", "ammo1break" },
+        { "shooter2", "shooter2shoot", "shooter2reload", "ammo2", "ammo2break" },
+        { "turret1idle", "turret1shoot", "turret1reload", "bullet", "bulletbreak" },
+        { "cannon", "launchershoot", "launcherreload", "missile", "missileexplosion" },
+        { "buttholeidle", "buttholeshoot", "buttholereload", "buttholeammo", "missileexplosion" },
+        { "launcher2", "launcher2shoot", "launcher2reload", "missile2", "missile2explosion" },
+    };
+    for (int type = 0; type < 6; ++type) {
+        ShooterClips& clips = m_shooterClips[type];
+        clips.idle = lib->FindClipIndex(kShooterClipNames[type][0]);
+        clips.shoot = lib->FindClipIndex(kShooterClipNames[type][1]);
+        clips.reload = lib->FindClipIndex(kShooterClipNames[type][2]);
+        clips.ammo = lib->FindClipIndex(kShooterClipNames[type][3]);
+        clips.ammoBreak = lib->FindClipIndex(kShooterClipNames[type][4]);
+        if (clips.shoot != -1)
+            clips.shootTime = ClipLength(lib->Entry(clips.shoot));
+        if (clips.reload != -1)
+            clips.reloadTime = ClipLength(lib->Entry(clips.reload));
+        if (clips.ammo != -1 && type != SHOOTER_LAUNCHER && type != SHOOTER_LAUNCHER2) {
+            if (FlashLibraryInstance* ammo = lib->CreateInstance(clips.ammo)) {
+                float halfWidth = 0.0f, halfHeight = 0.0f, centre[2];
+                ammo->GetExtents(&halfWidth, &halfHeight, centre);   // 0x005014b0
+                clips.ammoSize = halfHeight > halfWidth ? halfHeight : halfWidth;
+                delete ammo;
+            }
         }
     }
+    m_littleDemonClip = lib->FindClipIndex("littledemon");
     // TODO: shooter2, turret1, the launchers and the butthole's clips.
 
     m_keyClip = lib->FindClipIndex("key");     // DAT_006810c8
@@ -100,9 +114,6 @@ void SMBPalette::LoadObstacleTypes()
     m_portalEnterClip = lib->FindClipIndex("portalenter");
     m_portalExitClip = lib->FindClipIndex("portalexit");
     m_portalIdleClip = lib->FindClipIndex("portalidle");
-    m_cannonClip = lib->FindClipIndex("cannon");
-    m_launcherShootClip = lib->FindClipIndex("launchershoot");
-    m_launcherReloadClip = lib->FindClipIndex("launcherreload");
     m_platformClip = lib->FindClipIndex("platform");
 
     // A hazard drawn in frames: "<name>alt1", "<name>alt2" ... each kill
@@ -129,7 +140,8 @@ void SMBPalette::LoadObstacleTypes()
 int SMBPalette::TurnsOnPath(const TileLevelSetPiece* object) const
 {
     int clip = object->m_id & 0xff;
-    if (clip == m_cannonClip || clip == m_launcherReloadClip || clip == m_launcherShootClip)
+    const ShooterClips& cannon = m_shooterClips[SHOOTER_LAUNCHER];
+    if (clip == cannon.idle || clip == cannon.reload || clip == cannon.shoot)
         return 0;
     return 1;
 }
@@ -142,6 +154,8 @@ void SMBPalette::BuildObstacles(TileLevel* level)
     m_obstacles.clear();
     m_obstacleRotations.clear();
     m_shooters.clear();
+    m_buttholeKillers.clear();
+    m_fragments.clear();
     m_lockBreaks.clear();
     m_platforms.clear();
     for (KeySlot& key : m_keys)
@@ -162,18 +176,34 @@ void SMBPalette::BuildObstacles(TileLevel* level)
         m_obstacleRotations.push_back(obj->m_rotation);
 
         // A shooter starts idle, at the start of its clip, and gets its
-        // list of shots. TODO: the trail emitters at detail 1 and 2
-        // (0x0051c8e0) and the other shooters' types.
+        // list of shots; a turret's first turn takes it an eighth round
+        // from where it was placed. The types are tried in the original's
+        // order. TODO: the shots' trail emitters at detail 1 and 2
+        // (0x0051c8e0, 0x0051c130).
         int clip = obj->m_id & 0xff;
-        if (clip == m_shooter1Clip || clip == m_shooter1ReloadClip || clip == m_shooter1ShootClip) {
+        static const int kShooterOrder[6] = {
+            SHOOTER_SHOOTER1, SHOOTER_LAUNCHER, SHOOTER_BUTTHOLE,
+            SHOOTER_LAUNCHER2, SHOOTER_SHOOTER2, SHOOTER_TURRET,
+        };
+        bool shooterMade = false;
+        for (int type : kShooterOrder) {
+            const ShooterClips& clips = m_shooterClips[type];
+            if (clip != clips.idle && clip != clips.reload && clip != clips.shoot)
+                continue;
             obj->m_timeOffset = 0.0f;
-            obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (m_shooter1Clip & 0xff));
+            obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (clips.idle & 0xff));
             Shooter shooter;
             shooter.obj = obj;
-            shooter.type = SHOOTER_SHOOTER1;
+            shooter.type = type;
             shooter.delay = (float)obj->m_delay / 1000.0f;
+            if (type == SHOOTER_TURRET)
+                shooter.unk0c = m_obstacleRotations.back() + 0.7853982f;
             m_shooters.push_back(shooter);
+            shooterMade = true;
+            break;
         }
+        if (!shooterMade && clip == m_buttholeKillerClip)
+            m_buttholeKillers.push_back(obj);   // 0x00482da0
 
         // A platform: three tiles in a row, or (turned a quarter) a column. Each
         // tile's open sides are in its second word (bits 6-9: up, down,
@@ -281,6 +311,11 @@ bool SMBPalette::CheckHazards(SceneObject2D* mover, const Bounds2D& box)
         m_lastHit = 8;
         return true;
     }
+    // TODO: the lasers (+0x2d00, 0x0048cf40) when not replaying.
+    if ((m_checkMask & PALCHECK_HAZARDS) && FragmentHits(box)) {   // 0x00489050
+        m_lastHit = 2;
+        return true;
+    }
     FlashLibraryInstance* hit = m_obstacle2;   // +0x70
     if (!hit)
         return false;
@@ -385,8 +420,9 @@ bool SMBPalette::CheckHazards(SceneObject2D* mover, const Bounds2D& box)
 }
 
 // The shooters' part of 0x0048e550: a flying shot is a circle as big as
-// its clip, scaled like its shooter. TODO: a launcher's missile breaks
-// on the player with a shake (0x00462980).
+// its type's shot, scaled like its shooter (a cannon's missile measures
+// as a shooter1 shot, a launcher2's as 1). A cannon's missile that hits
+// breaks with a shake.
 bool SMBPalette::ShotHits(const Bounds2D& box)
 {
     for (Shooter& shooter : m_shooters) {
@@ -396,16 +432,43 @@ bool SMBPalette::ShotHits(const Bounds2D& box)
             float size = 1.0f;
             switch (shooter.type) {
             case SHOOTER_SHOOTER1:
-                size = m_ammo1Size;
+            case SHOOTER_LAUNCHER:
+                size = m_shooterClips[SHOOTER_SHOOTER1].ammoSize;   // +0x2f20
+                break;
+            case SHOOTER_SHOOTER2:
+            case SHOOTER_TURRET:
+            case SHOOTER_BUTTHOLE:
+                size = m_shooterClips[shooter.type].ammoSize;
                 break;
             default:
-                break;   // TODO: +0x2f40, +0x2f60, +0x2fb8
+                break;
             }
             Bounds2D circle;
             circle.SetCircle(shot.m_position, shooter.obj->m_scale[0] * size);
-            if (BoundsIntersect(box, circle))   // 0x005197d0
-                return true;
+            if (!BoundsIntersect(box, circle))   // 0x005197d0
+                continue;
+            if (shooter.type == SHOOTER_LAUNCHER) {
+                shot.state = SHOT_BREAKING;
+                shot.clipTime = 0.0f;
+                shot.m_dirty = 1;
+                shot.rotation = (float)RandomInt(0, 314) / 100.0f;   // 0x00452f00
+                LevelCamera().Shake(5.0f, 0.2f);   // 0x00462980
+            }
+            return true;
         }
+    }
+    return false;
+}
+
+// 0x00489050: each little demon is a point (a circle of radius 0,
+// DAT_006f6c1c).
+bool SMBPalette::FragmentHits(const Bounds2D& box)
+{
+    for (const Fragment& fragment : m_fragments) {
+        Bounds2D point;
+        point.SetCircle(fragment.m_position, 0.0f);
+        if (BoundsIntersect(point, box))
+            return true;
     }
     return false;
 }

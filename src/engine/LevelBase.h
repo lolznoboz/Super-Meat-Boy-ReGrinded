@@ -196,6 +196,10 @@ public:
     // 0x0050e440: one step: the tiles in front of the box's corners.
     int CollideStep(SceneObject2D* obj, const float* prevPos, TileContacts* contacts);
 
+    // 0x0050eb00: whether the line from `from` to `to` crosses no tile,
+    // tested every half tile from `from` (`to` itself is not). `hit` gets
+    // the first point over a tile, or `to`.
+    int LineOfSight(const float* from, const float* to, float* hit) const;
     // 0x0050c9d0: whether `pos` is over one of the level's cells.
     bool Contains(const float* pos) const;
     uint16_t Width() const  { return m_width; }
