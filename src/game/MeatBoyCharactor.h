@@ -244,6 +244,9 @@ public:
     FlashLibraryInstance* SplatClip() const { return m_clips->effects[7]; }
     int  Anim() const       { return m_anim; }
     int  Deaths() const     { return m_deaths; }
+    // 0x004e2870 (part): this level's deaths and time alive back to 0. TODO:
+    // the statistic (0x00505030 / 0x00456f50) and 0x004a0740.
+    void ResetDeaths()      { m_deaths = 0; m_timeAlive = 0.0f; }
     uint32_t m_flags = 0x50081;   // +0x7b4 bit 28: second player's slot
 
     enum { NUM_CLONES = 40 };

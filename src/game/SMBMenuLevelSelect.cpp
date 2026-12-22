@@ -1114,9 +1114,13 @@ void GSMBMenu::StartLevel()
     m_returnItem = nullptr;
     uint32_t flags = m_selectedItem->flags;
     if (flags & (LEVELITEM_WARP | LEVELITEM_GLITCH)) {
-        // TODO: a warp zone or the glitch level: 0x00476f40, the warp
-        // zone's chapter (0x00470010) and 0x00477180.
-        Log_Printf(g_engineLog, "TODO: start warp zone %d", m_selectedItem->level);
+        // A warp zone (or the glitch level, warp 4) found earlier: straight
+        // in, with no record kept, and the menu music stops.
+        m_returnItem = m_selectedItem;   // +0x8d4
+        g_chapter->m_currentLevel = m_selectedLevel;   // 0x00476f40
+        g_chapter->StartWarpFromMenu((flags & LEVELITEM_GLITCH) ? 4 : m_selectedItem->level);   // 0x00470010
+        g_chapter->StopMusic();   // 0x00477180
+        UnbindMenuKeys();         // 0x004c69b0
         return;
     }
     if (!(flags & LEVELITEM_BOSS)) {

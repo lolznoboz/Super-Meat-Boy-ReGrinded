@@ -539,6 +539,10 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
     g_replayRecorder->Clear();           // 0x004bb590
     g_replayRecorder->SetRecording(1);   // 0x004bb5e0
     g_replayRecorder->ClearAttempt();    // 0x004bb610
+    // 0x004e2870: the player's deaths start over (a warp zone's three
+    // lives are each level's).
+    if (m_player)
+        m_player->ResetDeaths();
     // TODO: the palette's +0xdb0 = 0 (0x00494030).
     g_recordPending = 1;
 }
