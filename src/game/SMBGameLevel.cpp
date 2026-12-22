@@ -10,6 +10,8 @@
 #include "SMBMenu.h"
 #include "SMBPalette.h"
 #include "SMBChapterData.h"
+#include "SMBEditor.h"
+#include "engine/GameLocalizedText.h"
 #include "Lighting2D.h"
 #include "engine/Animation.h"
 #include "engine/Camera.h"
@@ -218,6 +220,56 @@ static void OnNextLevelKey(KeyState* key, void*)
         g_game->NextLevel();
 }
 
+// 0x00468c10: W plays the level again, as the next level after this
+// one's place.
+static void OnReplayLevelKey(KeyState* key, void*)
+{
+    if (key->state != KEYSTATE_PRESSED)
+        return;
+    g_levelIndex = g_levelIndex - 1 > 0 ? g_levelIndex - 1 : 0;   // 0x00477160
+    g_game->m_chapter.m_replayLevel = 1;
+    g_game->NextLevel();                                        // 0x0046a770
+    g_game->m_chapter.m_replayLevel = 0;                        // 0x004707b0
+}
+
+static void ShowReplayPopup(int title, int text)
+{
+    PopupMessageDesc desc;   // 0x00454930
+    desc.flags = 0x0e;
+    desc.title = LocalizedText_Get(title);
+    desc.text = LocalizedText_Get(text);
+    desc.okText = LocalizedText_Get(4);
+    desc.onAccept = PopupMessage_Close;   // 0x00454e50
+    PopupMessage_Show(desc);              // 0x00454a20
+}
+
+// 0x0046a250: the replay has been saved already.
+static void OnReplaySavedKey(KeyState* key, void*)
+{
+    if (key->state == KEYSTATE_PRESSED)
+        ShowReplayPopup(0xc2, 0xc3);
+}
+
+// 0x0046a2c0: shift saves the replay. The storage is always ready on the
+// PC, and the demo (0x004539c0) is not rebuilt. TODO: the failed save's
+// close callback (0x0046a2b0).
+static void OnSaveReplayKey(KeyState* key, void*)
+{
+    if (key->state != KEYSTATE_PRESSED)
+        return;
+    g_cutSceneManager->ShowLoading();   // 0x00464730: the saving icon
+    bool saved = g_replayRecorder->Save(g_editor ? g_editor->m_levelName.c_str() : "",
+                                        g_game->m_player ? g_game->m_player->Type() : 0);   // 0x004bb660
+    g_cutSceneManager->HideLoading();   // the end of the writer (0x004bb8c0)
+    if (!saved) {
+        ShowReplayPopup(0xd4, 0xda);
+        return;
+    }
+    // As in the original, W (not shift) is the key that then says so.
+    if (g_keyboard)
+        g_keyboard->SetCallback(0x83, OnReplaySavedKey, nullptr);
+}
+
 // 0x00466250. TODO: the warp zone's end (`warp` 1: the leaderboard,
 // 0x00465260 / 0x0046b200, and 0x0046fc70(0, 1)); the race mode
 // (DAT_0070aca8); the pads; the last layer's +0x388 = 2.0; 0x004d4720
@@ -285,10 +337,9 @@ void GSuperMeatBoy::PickupDone()
 
 // 0x00469600: the replay of every attempt, played again each time the
 // winning ghost reaches Bandage Girl. TODO: the rest of the level reset
-// (0x0050da60, 0x004d69b0); the pads; shift
-// saves the replay (0x0046a250 / 0x0046a2c0), left / right (0x004665a0 /
-// 0x00467040) and W the leaderboard (0x00468c10); rich presence
-// (0x00456f40); Super Meat World's own keys.
+// (0x0050da60, 0x004d69b0); the pads; left / right, the replay's speed
+// (0x004665a0 / 0x00467040); rich presence (0x00456f40); Super Meat
+// World's own keys.
 void GSuperMeatBoy::StartReplay(int force)
 {
     if (force == 0 && (m_devMode == 1 || g_levelLeaving == 1))
@@ -309,6 +360,13 @@ void GSuperMeatBoy::StartReplay(int force)
         g_keyboard->SetCallback(0x76, OnNextLevelKey, nullptr);
         g_keyboard->SetCallback(0x6c, OnNextLevelKey, nullptr);
         g_keyboard->SetCallback(0x23, OnLevelQuitKey, nullptr);
+        // Shift saves the replay (game +0x375 is never set on the PC, so
+        // never "saved already" here); W plays the level again.
+        if (m_chapter.m_chapter != 9) {
+            g_keyboard->SetCallback(0x43, OnSaveReplayKey, nullptr);
+            g_keyboard->SetCallback(0x6f, OnSaveReplayKey, nullptr);
+        }
+        g_keyboard->SetCallback(0x83, OnReplayLevelKey, nullptr);
     }
 }
 
@@ -375,7 +433,7 @@ void GSuperMeatBoy::NextLevel()
         OnLevelQuitKey(nullptr, nullptr);   // 0x00469ee0
         return;
     }
-    if (g_chapterData->CurrentLevel() + 1 >= m_chapter.NumLevelsOnSide()) {
+    if (m_chapter.m_replayLevel == 0 && g_chapterData->CurrentLevel() + 1 >= m_chapter.NumLevelsOnSide()) {
         if (m_chapter.m_side < 2) {
             OnLevelQuitKey(nullptr, nullptr);
             g_levelLeaving = 0;
@@ -485,6 +543,8 @@ void GSuperMeatBoy::LoadSMBLevel(const char* name)
     if (level)
         SetLevel(level);
     // TODO: in the editor its layers are re-added (0x004f4550 / 0x004f3f50).
+    if (g_editor)
+        g_editor->m_levelName = name;   // +0xac
     Log::Unindent(g_engineLog);
 }
 

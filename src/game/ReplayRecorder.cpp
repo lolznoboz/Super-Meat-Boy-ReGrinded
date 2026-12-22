@@ -2,6 +2,11 @@
 #include "ReplayRecorder.h"
 
 #include <string.h>
+#include <stdio.h>
+#include <string>
+#include <vector>
+#include "engine/Engine.h"
+#include "engine/Win32/File.h"
 
 namespace SMB_1 {
 
@@ -114,6 +119,68 @@ const ReplayFrame* ReplayRecorder::Next(int slotIndex, int* time, int* index) co
         return frame->Hold() != 0 ? frame : nullptr;
     }
     return nullptr;
+}
+
+static void PutU32(std::vector<uint8_t>& out, uint32_t v)
+{
+    out.push_back((uint8_t)v);
+    out.push_back((uint8_t)(v >> 8));
+    out.push_back((uint8_t)(v >> 16));
+    out.push_back((uint8_t)(v >> 24));
+}
+
+static void PutF32(std::vector<uint8_t>& out, float f)
+{
+    uint32_t v;
+    memcpy(&v, &f, 4);
+    PutU32(out, v);
+}
+
+// 0x004bb660 / 0x004bb8c0
+bool ReplayRecorder::Save(const char* levelName, int character) const
+{
+    // The header: the name, cut to 15 characters.
+    uint8_t name[16] = {};
+    size_t length = levelName ? strlen(levelName) : 0;
+    memcpy(name, levelName ? levelName : "", length + 1 < 16 ? length + 1 : 16);
+    name[15] = 0;
+    uint8_t attempts = (uint8_t)m_numAttempts;
+    uint8_t icon = (uint8_t)character;
+
+    // "%s_%i_%i_%i.rpl": the name, the character, a random number and the
+    // first attempt's keyframes.
+    int high = RandomInt(200000, 500000);
+    int low = RandomInt(10000, 100000);
+    char file[0x40];
+    snprintf(file, sizeof(file), "%s_%i_%i_%i.rpl", (const char*)name, (int)icon,
+             RandomInt(low, high), m_slots[0].count);
+    std::string path = std::string("UserData/") + file;
+
+    std::vector<uint8_t> out;
+    out.insert(out.end(), name, name + 16);
+    out.push_back(attempts);
+    out.push_back(icon);
+    out.push_back(0xff);
+    out.push_back(0xff);
+    PutU32(out, (uint32_t)m_lastAttempt);
+    for (int i = 0; i < attempts; ++i)
+        PutU32(out, (uint32_t)m_slots[i].count);
+    for (int i = 0; i < attempts; ++i) {
+        for (int k = 0; k < m_slots[i].count; ++k) {
+            const ReplayFrame& frame = m_slots[i].frames[k];
+            PutU32(out, frame.bits);
+            PutF32(out, frame.position[0]);
+            PutF32(out, frame.position[1]);
+        }
+    }
+    CreateDirectoryA("UserData", nullptr);
+    FileDesc desc;
+    desc.path = path.c_str();
+    desc.mode = "wb";
+    desc.noPackage = 1;
+    File f(desc);
+    f.Write(out.data(), (uint32_t)out.size());
+    return true;
 }
 
 } // namespace SMB_1

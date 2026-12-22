@@ -297,6 +297,8 @@ int SMBChapter::NumLevelsOnSide() const
 // one.
 bool SMBChapter::HasNextLevel() const
 {
+    if (m_replayLevel == 1)
+        return true;
     int next = g_chapterData->CurrentLevel() + 1;
     if (NumLevelsOnSide() <= next)
         return false;

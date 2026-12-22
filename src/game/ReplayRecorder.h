@@ -58,6 +58,13 @@ public:
     // `*time` of keyframe `*index` (both moved on); NULL at the end.
     const ReplayFrame* Next(int slot, int* time, int* index) const;
 
+    // 0x004bb660 (with its writer 0x004bb8c0, run on a thread there):
+    // every attempt to "UserData/<level>_<character>_<n>_<n>.rpl". The file:
+    // the level's name (16 bytes), the number of attempts and the character
+    // (a byte each), 0xffff, the last attempt, each attempt's keyframe count,
+    // then the keyframes (3 values each), all little-endian.
+    bool Save(const char* levelName, int character) const;
+
     int NumAttempts() const { return m_numAttempts; }
     int LastAttempt() const { return m_lastAttempt; }
 

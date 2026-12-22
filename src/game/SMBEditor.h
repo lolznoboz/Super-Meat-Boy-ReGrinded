@@ -2,6 +2,8 @@
 // bytes, created at startup. Only its asset loading is rebuilt so far.
 #pragma once
 
+#include <string>
+
 namespace SMB_1 {
 
 class Texture;
@@ -20,6 +22,7 @@ public:
     void CreateDeviceResources();
 
     Texture* m_icons[4] = {};   // +0x98 icons 0, 1, 2, 3
+    std::string m_levelName;    // +0xac the level last loaded (LoadSMBLevel), named in saved replays
     int      m_unkC8 = 0;       // +0xc8 set by Init (dev mode and DAT_0070a208)
 };
 

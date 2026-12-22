@@ -181,6 +181,7 @@ public:
     std::string m_bossOutro;              // +0x2dc
     int m_overrideChar = -1;              // +0x308 "overridechar" - 1
     int m_currentLevel = 0;               // +0x00 a copy of g_levelIndex
+    int16_t m_replayLevel = 0;            // +0x18 1 while W plays the level again: always a next level
     int16_t m_warpFromMenu = 0;           // +0x1a 1: the menu started the warp zone
     int m_returnSide = 0;                 // +0x25c the side the warp zone was found on
     int m_returnLevel = 0;                // +0x260 and its level
