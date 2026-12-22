@@ -2,6 +2,7 @@
 // (saws, needles, Bandage Girl, bandages ...) and touching them.
 #include "SMBPalette.h"
 #include "MeatBoyCharactor.h"
+#include "SMBChapter.h"
 #include "SMBGameCamera.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
@@ -1008,8 +1009,7 @@ bool SMBPalette::CheckHazards(SceneObject2D* mover, const Bounds2D& box)
                     handled = true;
                     if (m_checkMask & PALCHECK_WARPS) {
                         obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (type.next & 0xff));
-                        // TODO: into the warp zone (0x00466190).
-                        Log_Printf(g_engineLog, "TODO: enter the warp zone");
+                        g_chapter->ActivateWarp(nullptr, 0);   // 0x00466190
                     }
                 }
                 if (flags & OBSTACLE_BANDAGE) {

@@ -39,7 +39,10 @@ struct WarpZone
     char intro[0x20] = {};          // +0x00
     int  index = 0;                 // +0x20 "id" - 1
     int  character = 0;             // +0x24 "char": the retro character it unlocks
-    int  unk28 = 0, unk2c = 0;
+    FlashLibrary*         introLibrary = nullptr;   // +0x28 "<art>/LevelPalettes/<intro>"
+    FlashLibraryInstance* introClip = nullptr;      // +0x2c its first clip, played on the way in
+    FlashLibrary*         livesLibrary = nullptr;   // +0x30 the palette's transition library
+    FlashLibraryInstance* livesClip = nullptr;      // +0x34 lives left / game over / outro
     char name[0x20] = {};           // +0x38 "Warp" unless named
     std::vector<ChapterLevel> levels;   // +0x58 "warp%ilevel" blocks
 };
@@ -74,6 +77,33 @@ public:
     const ChapterLevel* Level(int index, int side, int raw = 0) const;
     // 0x0046fba0
     const WarpZone* Warp(int index) const;
+    WarpZone* Warp(int index) { return const_cast<WarpZone*>(static_cast<const SMBChapter*>(this)->Warp(index)); }
+
+    // The warp zones (SMBChapter.cpp). 0x00475350: loads the warp
+    // transitions ("warptrans") if they are not loaded.
+    void LoadWarpTransitions();
+    // 0x0046fc70: into warp zone `warp`; NULL: the one of the level being
+    // played (`glitch` 1: the chapter's glitch level, warp 4). The level is
+    // recorded as having its warp found, the screen covered by a warp
+    // transition and the zone's intro loaded.
+    void ActivateWarp(WarpZone* warp, int glitch);
+    // 0x00470010: the menu starts warp zone `index` (no record is kept).
+    void StartWarpFromMenu(int index);
+    // 0x00475fb0: covered: the zone's intro plays.
+    void StartWarpIntro();
+    // 0x004753e0: the intro is over: the zone's first level, its character
+    // and music.
+    void BeginWarp();
+    // 0x00477060: the lives left after `deaths` deaths ("life<level>-<n>").
+    void ShowWarpLives(int deaths);
+    // 0x00476f70: no lives left: "gameover", then out of the zone.
+    void WarpGameOver();
+    // 0x00476100: the zone's last level was beaten: an outro, and the
+    // zone's character unlocked.
+    void FinishWarp();
+    // 0x004707f0: back to the level the zone was found in, on the level
+    // menu.
+    void LeaveWarp();
     // 0x00470c90: the light and dark levels together.
     int NumLevels() const { return m_total; }
 
@@ -150,6 +180,13 @@ public:
     std::string m_bossIntro;              // +0x2bc
     std::string m_bossOutro;              // +0x2dc
     int m_overrideChar = -1;              // +0x308 "overridechar" - 1
+    int m_currentLevel = 0;               // +0x00 a copy of g_levelIndex
+    int16_t m_warpFromMenu = 0;           // +0x1a 1: the menu started the warp zone
+    int m_returnSide = 0;                 // +0x25c the side the warp zone was found on
+    int m_returnLevel = 0;                // +0x260 and its level
+    FlashLibrary*         m_warpTransLibrary = nullptr;   // +0x294 from m_warpTrans
+    FlashLibraryInstance* m_warpTransClip = nullptr;      // +0x298
+    WarpZone* m_warp = nullptr;           // +0x304 the warp zone entered
 
     // 0x004768a0: after the soundtrack changed, the chapter's music cues
     // are made again.

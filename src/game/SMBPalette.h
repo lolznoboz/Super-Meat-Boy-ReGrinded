@@ -232,6 +232,9 @@ public:
     const Transition* StartTransition();
     // 0x0048b9c0: the transition picked (one at random if none was).
     const Transition* CurrentTransition();
+    // +0xe8: the transition library (the warp zones' lives, game over
+    // and outro clips are in it too).
+    FlashLibrary* TransitionLibrary() const { return m_transLibrary; }
 
     // 0x0048cee0: whether a tile index is one of the special tiles.
     bool IsSpecialTile(int id) const;

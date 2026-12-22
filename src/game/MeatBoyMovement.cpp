@@ -5,6 +5,7 @@
 // The level's y axis points up: gravity (props value 7) is negative, a
 // floor is hit moving down (side 2) and a ceiling moving up (side 1).
 #include "MeatBoyCharactor.h"
+#include "SMBChapter.h"
 #include "MeatChunks.h"
 #include "MeatHUD.h"
 #include "ReplayRecorder.h"
@@ -307,7 +308,7 @@ void MeatBoyCharactor::Appear()
 // the replay recorder's record of the death (0x0046a000); the rest of the
 // level reset after a death (0x00462830, 0x0050da60, 0x004d69b0,
 // 0x004f1a70); the light (0x004693f0); the death achievements
-// (0x004cbc70 at 20, 0x00477060).
+// (0x004cbc70 at 20).
 void MeatBoyCharactor::Reset()
 {
     TileLevel* level = g_game ? g_game->m_level : nullptr;
@@ -336,6 +337,15 @@ void MeatBoyCharactor::Reset()
         g_hud->ResetTime();
         g_hud->StopTimer(1);
         ++m_deaths;
+        // In a warp zone: the lives left, or after the third death the
+        // game over.
+        int side = g_chapter->m_side;
+        if (side > 1 && side != 10 && side != 3) {
+            if ((uint32_t)m_deaths < 3)
+                g_chapter->ShowWarpLives(m_deaths);   // 0x00477060
+            else
+                g_chapter->WarpGameOver();   // 0x00476f70
+        }
     }
     if (!m_isClone && m_recorder && m_recorder->Recording()) {
         // The camera back at the start.

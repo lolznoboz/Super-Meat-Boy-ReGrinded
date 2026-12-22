@@ -3,6 +3,9 @@
 #include "CutSceneManager.h"
 #include "SMBChapterData.h"
 #include "SMBMenu.h"
+#include "MeatBoyCharactor.h"
+#include "MeatHUD.h"
+#include "SMBPalette.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Audio.h"
@@ -212,7 +215,8 @@ void SMBChapter::Load(int chapter)
         }
         WarpZone& warp = m_warps[warpId - 1];
         warp.index = warpId - 1;
-        warp.unk28 = warp.unk2c = 0;
+        warp.introLibrary = nullptr;
+        warp.introClip = nullptr;
         warp.levels.clear();
         warp.character = character ? atoi(character->value) : 0;
         if (intro)
@@ -579,6 +583,326 @@ bool SMBChapter::CanSwitchCharacter(int* forced) const
     }
     *forced = 0;
     return false;
+}
+
+// ---------------------------------------------------------------------------
+// The warp zones
+
+// 0x00476ec0 / 0x00476f00: any key or the pad's A button skips.
+static int WarpSkipPressed(void*)
+{
+    // TODO: the first pad (0x00505010(0)) button state.
+    return g_keyboard && g_keyboard->m_anyDown == 1 ? 1 : 0;
+}
+
+static void OnWarpCovered(void* arg, int, int)   // 0x00476e90
+{
+    static_cast<SMBChapter*>(arg)->StartWarpIntro();
+}
+
+static void OnWarpIntroDone(void* arg, int, int)   // 0x00476e80
+{
+    static_cast<SMBChapter*>(arg)->BeginWarp();
+}
+
+static void OnWarpLivesDone(void*, int, int)   // 0x00476eb0
+{
+    g_game->m_levelStarting = 0;   // 0x00466960(0)
+}
+
+static void OnWarpLeft(void* arg, int, int)   // 0x00476ea0 / 0x00476ef0
+{
+    static_cast<SMBChapter*>(arg)->LeaveWarp();
+}
+
+// 0x00475350
+void SMBChapter::LoadWarpTransitions()
+{
+    if (!m_warpTransLibrary && !m_warpTrans.empty())
+        m_warpTransLibrary = new FlashLibrary(m_warpTrans.c_str());   // 0x004fd200
+}
+
+// 0x00470010
+void SMBChapter::StartWarpFromMenu(int index)
+{
+    m_warpFromMenu = 1;
+    ActivateWarp(Warp(index), 0);
+}
+
+// 0x0046fc70. TODO: the race mode (DAT_0070aca8) does nothing; the
+// static zone at DAT_00680228 (no intro) is never entered here; the warp
+// achievement (0x00505030 / 0x00456c70 / 0x004cb2d0(1)).
+void SMBChapter::ActivateWarp(WarpZone* warp, int glitch)
+{
+    Log_Printf(g_engineLog, "Activating Warp Zone");
+    Log::Indent(g_engineLog);
+    // 0x0047af40: no warp zone bandages yet.
+    g_chapterData->m_warpBandageCount = 0;
+    g_chapterData->m_warpBandages[0] = -1;
+    g_chapterData->m_warpBandages[1] = -1;
+    if (!warp) {
+        if (glitch != 0) {
+            warp = Warp(4);
+        } else if (const ChapterLevel* level = Level(-1, 0xb)) {   // 0x00470a90(0xb), 0x004606c0
+            if (level->warpId != -1)
+                warp = Warp(level->warpId - 1);
+        }
+    }
+    m_warp = warp;
+    if (m_warp) {
+        bool glitchZone = m_warp->index == 4;
+        m_warp->livesClip = nullptr;
+        m_warp->livesLibrary = nullptr;
+        if (m_warpFromMenu == 0) {
+            // The level counts its warp zone as found (the glitch level
+            // marks the chapter instead, 0x0047b9b0), with the time so far
+            // for the glitch level and none for a warp.
+            LevelResult result;
+            if (glitchZone) {
+                g_chapterData->Chapter(g_chapterData->m_currentChapter).flags |= 1;
+                result.time = g_hud->m_time;
+            } else {
+                g_levelPickups |= LEVEL_FLAG8;
+            }
+            result.flags = g_levelPickups & (LEVEL_BANDAGE | LEVEL_FLAG8);
+            result.character = g_game->m_character;
+            g_chapterData->RecordLevel(&result);   // 0x0047b340
+        }
+        // The warp transition: by the zone (the glitch level 4/5, the
+        // character zone 2/3, others 0/1) and, while playing, the player's
+        // look.
+        int retro = (g_game->m_player && g_game->m_player->Type() != 0) ? 1 : 0;   // 0x0046b3a0(1) +0x9f4
+        int transition = 0;
+        if (g_game->m_state == GAMESTATE_GAME) {
+            if (glitchZone)
+                transition = retro ? 5 : 4;
+            else if (m_warp->index == 1)
+                transition = retro ? 3 : 2;
+            else
+                transition = retro ? 1 : 0;
+        } else if (glitchZone) {
+            transition = 4;
+        } else if (m_warp->index == 1) {
+            transition = 2;
+        }
+        delete m_warpTransClip;
+        m_warpTransClip = m_warpTransLibrary ? m_warpTransLibrary->CreateInstance(transition) : nullptr;   // 0x00501760
+        CutSceneDesc desc;   // 0x00460390
+        desc.width = 640.0f;
+        desc.height = 480.0f;
+        desc.fullSize = 1;
+        desc.clip = m_warpTransClip;
+        desc.onFinished = OnWarpCovered;
+        desc.arg = this;
+        desc.loadingText = 1;
+        desc.clearScreen = 0;
+        g_cutSceneManager->Play(desc);   // 0x00463f40
+        // The zone's intro, loaded while the transition plays.
+        std::string path = PlatformPath((std::string("/LevelPalettes/") + m_warp->intro).c_str());   // 0x00453d80
+        delete m_warp->introLibrary;
+        m_warp->introLibrary = new FlashLibrary(path.c_str());   // 0x004fd200
+        // TODO: 0x00511180.
+        g_engine->StopLoadingThread();   // 0x004f8470
+    }
+    g_game->m_levelStarting = 1;   // 0x00466960(1)
+    Log::Unindent(g_engineLog);
+    Log_Printf(g_engineLog, "End Activating Warp Zone");
+}
+
+// 0x00475fb0. TODO: rich presence (0x00456f40, 5).
+void SMBChapter::StartWarpIntro()
+{
+    Log_Printf(g_engineLog, "Starting Warp Intro");
+    Log::Indent(g_engineLog);
+    delete m_warpTransClip;
+    m_warpTransClip = nullptr;
+    if (m_warp) {
+        delete m_warp->introClip;
+        m_warp->introClip = m_warp->introLibrary ? m_warp->introLibrary->CreateInstance(0) : nullptr;
+        CutSceneDesc desc;
+        desc.width = 640.0f;
+        desc.height = 480.0f;
+        desc.fullSize = 1;
+        desc.clip = m_warp->introClip;
+        desc.onFinished = OnWarpIntroDone;
+        desc.arg = this;
+        desc.skipPressed = WarpSkipPressed;
+        desc.loadingText = 1;
+        g_cutSceneManager->Play(desc);
+        StopLevelMusic();   // 0x004771b0
+        m_side = m_warp->index + 2;
+        g_chapterData->m_side = m_side;   // 0x0047b920
+        // TODO: 0x00476440(1, 0) preloads the zone's first level; 0x00511180.
+        g_engine->StopLoadingThread();   // 0x004f8470
+    }
+    Log::Unindent(g_engineLog);
+    Log_Printf(g_engineLog, "Finished Starting Warp Intro");
+}
+
+// 0x004753e0. TODO: 0x004ccc60 (the menu's selected pad).
+void SMBChapter::BeginWarp()
+{
+    m_returnLevel = m_warpFromMenu != 1 ? g_levelIndex - 1 : g_levelIndex;
+    m_returnSide = m_side;
+    if (!m_warp)
+        return;
+    if (m_warp->character != 0)
+        g_game->SetCharacter(m_warp->character - 1);   // 0x004665c0
+    delete m_warp->introClip;
+    m_warp->introClip = nullptr;
+    delete m_warp->introLibrary;   // 0x004ff110
+    m_warp->introLibrary = nullptr;
+    StopLevelMusic();   // inlined 0x004771b0
+    m_side = m_warp->index + 2;
+    g_chapterData->m_side = m_side;   // 0x0047b920
+    PlayLevelMusic();   // 0x00475d30
+    // 0x00476bf0: from the zone's first level.
+    g_levelIndex = 0;
+    g_chapterData->SetCurrentLevel(0);   // 0x0047b8d0
+    m_currentLevel = g_levelIndex;
+    g_game->SetLevel(nullptr);   // 0x00469070
+    g_game->ChangeState(GAMESTATE_GAME);   // 0x0046a5d0
+    g_game->m_levelStarting = 0;   // 0x00466960(0)
+    if (m_side != 3)
+        ShowWarpLives(0);   // 0x00477060
+}
+
+// 0x00477060
+void SMBChapter::ShowWarpLives(int deaths)
+{
+    if (!m_warp)
+        return;
+    delete m_warp->livesClip;
+    m_warp->livesClip = nullptr;
+    SMBPalette* palette = SMBPalette_Current();   // DAT_0070a22c
+    m_warp->livesLibrary = palette ? palette->TransitionLibrary() : nullptr;
+    if (!m_warp->livesLibrary)
+        return;
+    char name[32];
+    snprintf(name, sizeof(name), "life%i-%i", g_levelIndex, 3 - deaths);
+    m_warp->livesClip = m_warp->livesLibrary->FindMovieClip(name);   // 0x00501800
+    if (!m_warp->livesClip)
+        return;
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    desc.clip = m_warp->livesClip;
+    desc.onFinished = OnWarpLivesDone;
+    desc.arg = this;
+    g_cutSceneManager->Play(desc);
+    g_game->m_levelStarting = 1;   // 0x00466960(1)
+}
+
+// 0x00476f70
+void SMBChapter::WarpGameOver()
+{
+    if (!m_warp)
+        return;
+    delete m_warp->livesClip;
+    m_warp->livesClip = nullptr;
+    if (!m_warp->livesLibrary) {
+        SMBPalette* palette = SMBPalette_Current();
+        m_warp->livesLibrary = palette ? palette->TransitionLibrary() : nullptr;
+    }
+    m_warp->livesClip = m_warp->livesLibrary ? m_warp->livesLibrary->FindMovieClip("gameover") : nullptr;
+    g_game->m_levelStarting = 1;
+    if (!m_warp->livesClip) {
+        LeaveWarp();
+        return;
+    }
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    desc.clip = m_warp->livesClip;
+    desc.onFinished = OnWarpLeft;
+    desc.arg = this;
+    desc.skipPressed = WarpSkipPressed;
+    desc.skipArg = nullptr;
+    desc.loadingText = 1;
+    desc.showLayers = 1;
+    desc.clearScreen = 1;
+    g_cutSceneManager->Play(desc);
+    g_menu->LoadLevelMenu(m_chapter);   // 0x004c2be0
+    // TODO: 0x00511180.
+    g_engine->StopLoadingThread();   // 0x004f8470
+}
+
+// 0x00476100. TODO: the unlock achievements (0x00505030 / 0x00456c70).
+void SMBChapter::FinishWarp()
+{
+    if (!m_warp)
+        return;
+    delete m_warp->livesClip;
+    m_warp->livesClip = nullptr;
+    if (!m_warp->livesLibrary) {
+        SMBPalette* palette = SMBPalette_Current();
+        m_warp->livesLibrary = palette ? palette->TransitionLibrary() : nullptr;
+    }
+    // One of the outros at random ("outro1" .. "outro20"), else "outro".
+    for (int tries = 0; !m_warp->livesClip && m_warp->livesLibrary; ) {
+        char name[32];
+        snprintf(name, sizeof(name), "outro%i", RandomInt(1, 20));   // 0x00452f00
+        m_warp->livesClip = m_warp->livesLibrary->FindMovieClip(name);
+        if (++tries == 20) {
+            m_warp->livesClip = m_warp->livesLibrary->FindMovieClip("outro");
+            break;
+        }
+    }
+    StopLevelMusic();   // inlined 0x004771b0
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    desc.clip = m_warp->livesClip;
+    desc.onFinished = OnWarpLeft;
+    desc.arg = this;
+    desc.skipPressed = WarpSkipPressed;
+    desc.skipArg = nullptr;
+    desc.loadingText = 1;
+    desc.showLayers = 1;
+    desc.clearScreen = 1;
+    g_cutSceneManager->Play(desc);
+    if (m_warp->index == 1) {
+        // The character zone's character, the first time.
+        struct Unlock { int character, flag; };
+        static const Unlock kUnlocks[5] = {
+            { 0x0c, 0x0b }, { 0x11, 0x10 }, { 0x13, 0x12 }, { 0x17, 0x16 }, { 0x19, 0x18 },
+        };
+        for (const Unlock& unlock : kUnlocks) {
+            if (m_warp->character != unlock.character)
+                continue;
+            if (!g_chapterData->IsFlagSet(unlock.flag)) {   // 0x004798d0
+                g_chapterData->m_flags |= 1u << unlock.flag;   // 0x0047b990
+                // TODO: the unlock popup (0x00460900: 5, 0xd, 0xb, 0xc, 10)
+                // and achievement (0x1d, 0x20, 0x1e, 0x21, 0x1f).
+                g_chapterData->Save(1);   // 0x0047b250
+            }
+            break;
+        }
+    }
+    g_menu->LoadLevelMenu(m_chapter);   // 0x004c2be0
+    // TODO: 0x00511180.
+    g_engine->StopLoadingThread();   // 0x004f8470
+}
+
+// 0x004707f0
+void SMBChapter::LeaveWarp()
+{
+    StopLevelMusic();   // inlined 0x004771b0
+    if (m_warp) {
+        delete m_warp->livesClip;
+        m_warp->livesClip = nullptr;
+    }
+    m_side = m_returnSide;
+    g_chapterData->m_side = m_side;   // 0x0047b920
+    m_currentLevel = m_returnLevel;
+    g_levelIndex = m_returnLevel;
+    g_menu->SelectLevel(m_returnLevel, 1);   // 0x004cace0
+    g_game->ChangeState(GAMESTATE_CHAPTERMAP);   // 0x0046a5d0(9)
+    m_warpFromMenu = 0;
+    g_game->m_levelStarting = 0;   // 0x00466960(0)
 }
 
 } // namespace SMB_1

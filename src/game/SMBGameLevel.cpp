@@ -326,8 +326,7 @@ static void UncoverNextLevel(void*, int, int)
     // DAT_0070a1dc = 0
 }
 
-// 0x004667e0: the screen is covered: the next level. TODO: in a warp zone
-// (side 2, 4 ...) its death count (0x00477060) and no uncovering clip.
+// 0x004667e0: the screen is covered: the next level.
 static void OnNextLevelCovered(void*, int, int)
 {
     g_levelLeaving = 0;
@@ -338,6 +337,8 @@ static void OnNextLevelCovered(void*, int, int)
         g_hud->AfterUnlocks(UncoverNextLevel);   // 0x004614a0
         return;
     }
+    // A warp zone's level: the lives left instead of an uncovering clip.
+    g_chapter->ShowWarpLives(g_game->m_player ? g_game->m_player->Deaths() : 0);   // 0x00477060
     g_game->m_state = GAMESTATE_GAME;
     g_hud->ShowLevelName();
     if (g_game->m_player)
@@ -365,7 +366,9 @@ void GSuperMeatBoy::NextLevel()
             g_levelLeaving = 0;
             return;
         }
-        // TODO: a warp zone's end: 0x0047b710 and 0x00476100.
+        // A warp zone's end: its record, then its outro.
+        g_chapterData->FinishWarpZone();   // 0x0047b710
+        g_chapter->FinishWarp();           // 0x00476100
         g_levelLeaving = 0;
         return;
     }

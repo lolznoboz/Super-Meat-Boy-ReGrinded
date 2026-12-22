@@ -253,8 +253,10 @@ static void LinkItems(LevelMenuItem* item, LevelMenuItem* other, int side)
 // 0x004c2be0
 void GSMBMenu::LoadLevelMenu(int chapter)
 {
-    if (chapter == m_levelMenuChapter)
-        return;   // TODO: 0x00475350
+    if (chapter == m_levelMenuChapter) {
+        g_chapter->LoadWarpTransitions();   // 0x00475350
+        return;
+    }
     UnloadLevelMenu();
     // TODO: 0x00470630 drops the chapter's preloaded boss intro.
 
@@ -487,6 +489,7 @@ void GSMBMenu::LoadLevelMenu(int chapter)
     }
     LoadCharacterMenu();   // 0x004c4a30
     // TODO: the warp zone's warp.am.
+    g_chapter->LoadWarpTransitions();   // 0x00475350
 }
 
 // 0x004cd900
