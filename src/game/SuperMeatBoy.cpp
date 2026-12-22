@@ -2,6 +2,7 @@
 #include "SuperMeatBoy.h"
 #include "engine/Joystick.h"
 #include "SMBAnimal.h"
+#include "SMBBoss.h"
 #include "CutSceneManager.h"
 #include "MeatBoyCharactor.h"
 #include "MeatHUD.h"
@@ -132,14 +133,19 @@ void LoadButtonMap()
 GSuperMeatBoy* g_game = nullptr;   // DAT_0070a1a0
 bool g_consoleCharacters = false;
 
-// The game's own render layers. Each has its own Render, all TODO; until
-// then they draw nothing.
-class GameLayer : public RenderLayer
+// LastLayer
+class LastLayer : public RenderLayer
 {
 public:
     // 0x00468590: the screen fade. TODO: the hazard shapes drawn for
     // debugging (DAT_0070b6c0 +0x574 == 2).
     void Render() override { g_screenFade.Draw(); }
+};
+
+class ResolutionLayer : public RenderLayer
+{
+public:
+    void Render() override {}   // 0x00468a70
 };
 
 ScreenFade g_screenFade;
@@ -154,6 +160,17 @@ void ScreenFade::Start(float holdTime, float fadeLength, const float* fadeColour
     colour[2] = fadeColour[2];
     colour[3] = 0.0f;
     clearing = 1;
+}
+
+// 0x004693c0
+void ScreenFade::Cover(float fadeLength, const float* fadeColour)
+{
+    length = fadeLength;
+    colour[0] = fadeColour[0];
+    colour[1] = fadeColour[1];
+    colour[2] = fadeColour[2];
+    colour[3] = 0.0f;
+    clearing = 0;
 }
 
 // 0x00468a80
@@ -241,6 +258,23 @@ public:
         if (SMBAnimals* animals = Animals_Current())
             animals->DrawAll();   // 0x004d6700
         g_graphics->DisableFog();   // 0x004f2320
+    }
+};
+
+// BossLayer (0x004684d0): the current boss, not tinted.
+class BossLayer : public RenderLayer
+{
+public:
+    void Render() override
+    {
+        g_graphics->SetRenderState(RS_ALPHABLENDENABLE, 1);
+        g_graphics->SetRenderState(RS_SRCBLEND, 4);
+        g_graphics->SetRenderState(RS_DESTBLEND, 5);
+        g_graphics->SetRenderState(RS_CULLMODE, 0);
+        g_graphics->SetRenderState(RS_ZWRITEENABLE, 0);
+        g_graphics->SetRenderState(RS_ZFUNC, 7);
+        GameCamera().Apply(1);   // 0x00504750
+        Boss_Render();           // 0x004f19e0
     }
 };
 
@@ -391,9 +425,9 @@ void GSuperMeatBoy::Init()
     m_gameLayer = new CharacterLayer;   // the game itself (0x004f4010 adds it as a layer)
     g_renderSetupLayer = new RenderSetupLayer;
     g_lightLayer = new LightLayer;
-    g_bossLayer = new GameLayer;
+    g_bossLayer = new BossLayer;
     g_animalLayer = new AnimalLayer;
-    g_resolutionLayer = new GameLayer;
+    g_resolutionLayer = new ResolutionLayer;
     RenderLayer_Add(g_renderSetupLayer);
     RenderLayer_Add(m_gameLayer);
     LevelCamera();   // 0x00462360 (0xd08 bytes, +0x20)
@@ -405,7 +439,7 @@ void GSuperMeatBoy::Init()
     new GMeatHUD();
     new GSMBMenu();
     new SMBInstructions();
-    g_lastLayer = new GameLayer;   // colour DAT_006f6778, alpha 1
+    g_lastLayer = new LastLayer;   // colour DAT_006f6778, alpha 1
     // TODO: in dev mode 0x004ab470 creates an empty 50 x 50 level.
     g_graphics->SetViewportMode(m_devMode == 1 ? 0 : 1);
     new SMBPortal();
@@ -478,6 +512,29 @@ void GSuperMeatBoy::InsertLightLayer()
 {
     if (m_level)
         RenderLayer_InsertAfter(g_lightLayer, m_level->Layer(1));   // 0x004f4100 / 0x0050fb80
+}
+
+void GSuperMeatBoy::InsertBossLayer()
+{
+    if (!m_level)
+        return;
+    if (g_boss && g_boss->DrawnBehindLevel())
+        RenderLayer_InsertBefore(g_bossLayer, m_level->Layer(0));   // 0x004f41e0
+    else
+        RenderLayer_InsertAfter(g_bossLayer, g_lightLayer);         // 0x004f4100
+}
+
+void GSuperMeatBoy::InsertTopLayers()
+{
+    RenderLayer_Remove(g_hud);
+    RenderLayer_Remove(g_lastLayer);
+    if (m_state == GAMESTATE_GAME && m_devMode == 0 && RenderLayer_IsAdded(g_cutSceneManager)) {   // 0x004f4420
+        RenderLayer_InsertBefore(g_hud, g_cutSceneManager);
+        RenderLayer_InsertBefore(g_lastLayer, g_cutSceneManager);
+    } else {
+        RenderLayer_Add(g_hud);
+        RenderLayer_Add(g_lastLayer);
+    }
 }
 
 void GSuperMeatBoy::InsertAnimalLayer()

@@ -42,6 +42,8 @@ enum MenuState
     MENU_PAUSE = 0x11,          // the pause menu ("idle1" and an overlay)
     MENU_PAUSE_IN = 0x12,       // "pausein"
     MENU_PAUSE_OUT = 0x13,      // "pauseout", then the menu goes
+    MENU_LEVELS_BOSS_OPENS = 0x16,   // the level select, "bossbreak" playing on the boss pad
+    MENU_LEVELS_BOSS_BEATEN = 0x17,  // the level select, "bossbeat" playing on it
 };
 
 // One character on the character select (0x2c bytes at +0x834, count
@@ -287,6 +289,19 @@ public:
     // 0x004c17e0: "1-1 Hello World", "1-1x oh, hello".
     const char* LevelTitle() const;
     void RenderLevelMenu();
+    // Part of 0x004c6c30: the boss pad opening or the boss beaten.
+    void RenderBossPad();
+    // 0x004c63f0: from the boss's pad: its intro, then its level.
+    void StartBoss();
+
+    // The chapter end screen, shown after a boss (SMBMenuChapterEnd.cpp).
+    // 0x004c26e0: loads chapterend.am and fills in the chapter's totals.
+    void LoadChapterEnd();
+    void UnloadChapterEnd();   // the start of 0x004c26e0, and in 0x004cd900
+    // 0x004cb480: it slides in, waits for a key (0x004c8a60) and
+    // slides out over the level select (0x004c1be0).
+    void ShowChapterEnd();
+    void HideChapterEnd();
 
     // The character select (SMBMenu.cpp; SMBMenuCharacters.cpp here).
     // 0x004c4a30: loads chartrans.am and charactermenu.am the first time,
@@ -490,6 +505,10 @@ public:
     MainMenuItem          m_onlinePauseItems[4];            // +0x7ac the pause menu's first four
     FlashElement*         m_mainMenuButtonB = nullptr;      // +0x7fc "buttonb" in mainmenu1
     int                   m_mainMenuButtonBClip = -1;       // +0x804 its clip
+    FlashLibrary*         m_chapterEndLibrary = nullptr;    // +0xafc Menus/chapterend.am
+    FlashLibraryInstance* m_chapterEndIdle = nullptr;       // +0xb00 "idle"
+    FlashLibraryInstance* m_chapterEndIn = nullptr;         // +0xb04 "in"
+    FlashLibraryInstance* m_chapterEndOut = nullptr;        // +0xb08 "out"
     SMBCreditMenu         m_credits;                        // +0xb0c
     SMBHowToPlayMenu      m_howToPlay;                      // +0xb58
     SMBSettingsMenu       m_settings;                       // +0xba4
@@ -519,6 +538,8 @@ extern int g_menuInputLock;          // DAT_0070ad00 1 while a menu transition p
 extern int g_levelInputLock;         // DAT_0070ad04 1 while the level menu waits for the HUD
 extern int g_fromChapterIntro;       // DAT_0070ad14 the level menu opens after the chapter intro
 extern int g_chapterIntroPlaying;    // DAT_0070ad18
+extern int g_bossPadOpened;          // DAT_0070ad08 1: the boss pad breaks open the next time the level select shows
+extern int g_bossPadBeaten;          // DAT_0070ad0c 1: the same for the boss just beaten; then on to the next chapter
 extern int g_darkUnlockAll;          // DAT_0070ad10 dark levels open without the A+
 
 } // namespace SMB_1

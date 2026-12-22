@@ -1,6 +1,7 @@
 // The level camera (SuperMeatBoy\Src\SuperMeatBoy.cpp)
 #include "SMBGameCamera.h"
 #include "MeatBoyCharactor.h"
+#include "SMBBoss.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Camera.h"
@@ -119,9 +120,11 @@ void SMBGameCamera::Update()
         float t = 0.0f;
         if (m_first && m_first->next == nullptr) {
             from[0] = m_eye[0]; from[1] = m_eye[1]; from[2] = m_eye[2]; from[3] = m_eye[3];
-            // Meat Boy's position (0x00466c60); the level start without
-            // him. TODO: the replay ghost's (DAT_0070b3e4).
-            if (g_game->m_player) {
+            // 0x00466c60: what the boss wants shown, else Meat Boy's
+            // position; the level start without him.
+            if (g_boss) {
+                g_boss->CameraTarget(to);
+            } else if (g_game->m_player) {
                 to[0] = g_game->m_player->CameraTarget()[0];
                 to[1] = g_game->m_player->CameraTarget()[1];
             } else {

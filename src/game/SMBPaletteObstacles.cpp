@@ -1,6 +1,7 @@
 // SuperMeatBoy\Src\SMBPalette.cpp: the obstacle clips placed in a level
 // (saws, needles, Bandage Girl, bandages ...) and touching them.
 #include "SMBPalette.h"
+#include "SMBBoss.h"
 #include "MeatBoyCharactor.h"
 #include "SMBChapter.h"
 #include "SMBGameCamera.h"
@@ -594,6 +595,26 @@ int SMBPalette::TurnsOnPath(const TileLevelSetPiece* object) const
     return 1;
 }
 
+// The part of 0x00489e10 at 0x0048a010: marker `index`'s box is that of its
+// clip as placed (0x0048ba60), halved and (as in the original) scaled once
+// more, at the object.
+void SMBPalette::AddBossMarker(TileLevelSetPiece* obj, int index)
+{
+    FlashLibraryInstance clip(m_obstacleLibrary, m_bossPosClips[index]);
+    float half[2] = { 0.0f, 0.0f };
+    float centre[2] = { 0.0f, 0.0f };
+    clip.m_scale[0] = obj->m_scale[0];
+    clip.m_scale[1] = obj->m_scale[1];
+    clip.m_time = obj->m_time;
+    clip.GetExtents(&half[0], &half[1], centre);   // 0x005014b0
+    half[0] *= obj->m_scale[0] * 0.5f;
+    half[1] *= obj->m_scale[1] * 0.5f;
+    centre[0] += obj->m_position[0];
+    centre[1] += obj->m_position[1];
+    Boss_AddMarker(centre, half, index, obj);   // 0x004f1590
+}
+
+// 0x00489e10
 void SMBPalette::BuildObstacles(TileLevel* level)
 {
     if (LevelPaths* paths = LevelPaths::Current())
@@ -622,8 +643,23 @@ void SMBPalette::BuildObstacles(TileLevel* level)
         TileLevelSetPiece* obj = &level->m_objects[i];
         if ((obj->m_id & 0x3000) != 0x3000)
             continue;
-        // TODO: the entities: the clips matched against +0x2d50 (moving
-        // saws and the like, 0x004f1590), the boss's (state 2, 4, 5),
+        // On layers 2, 4 and 5 an obstacle is only scenery; just the
+        // effects' markers count there.
+        if ((obj->m_layer == level->Layer(2) || obj->m_layer == level->Layer(4) || obj->m_layer == level->Layer(5)) &&
+            (obj->m_id & 0xff) != m_smokeClip && (obj->m_id & 0xff) != m_particleClip)
+            continue;
+        // A boss's marker: only the boss knows about it.
+        {
+            int marker = 0;
+            while (marker < 10 && (m_bossPosClips[marker] == -1 ||
+                                   (m_bossPosClips[marker] & 0xff) != (obj->m_id & 0xff)))
+                ++marker;
+            if (marker < 10) {
+                AddBossMarker(obj, marker);
+                continue;
+            }
+        }
+        // TODO: the entities: the boss's (state 2, 4, 5),
         // the signpost swapped for the pad's (+0x2ef0 / +0x2ef4) and the
         // other shooters' types (shooter2, turrets, launchers, buttholes).
         if (m_obstacles.size() >= 399)

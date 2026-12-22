@@ -97,6 +97,7 @@ public:
     // 0x00489e10: collects the level's obstacle clips. TODO: the entities
     // it builds from the other objects (saws on rails, shooters, ...).
     void BuildObstacles(TileLevel* level);
+    void AddBossMarker(TileLevelSetPiece* obj, int index);
     // 0x00489d10
     void AddChecks(uint32_t mask) { m_checkMask |= mask; }
     // 0x00489cf0

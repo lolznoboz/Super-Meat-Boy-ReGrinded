@@ -418,8 +418,8 @@ void GSMBMenu::Update()
     case MENU_LEVELS:
     case MENU_LEVELS_FALL:
     case MENU_LEVELS_START:
-    case 0x16:
-    case 0x17:
+    case MENU_LEVELS_BOSS_OPENS:
+    case MENU_LEVELS_BOSS_BEATEN:
         m_boyTween.Update(g_engine ? (float)g_engine->TimeStep() : 0.0f);   // 0x004f9950
         if (m_state == MENU_LEVELS_START)
             UpdateLevelStart();
@@ -895,7 +895,8 @@ void GSMBMenu::UnbindWorldMapKeys()
 void GSMBMenu::ShowWorldMap(int keepState)
 {
     if (keepState == 0) {
-        // TODO: DAT_0070ad0c = DAT_0070ad08 = 0.
+        g_bossPadBeaten = 0;
+        g_bossPadOpened = 0;
         if (!m_worldLibrary)
             LoadWorldMap(m_worldChapter);
         RenderLayer_Add(this);

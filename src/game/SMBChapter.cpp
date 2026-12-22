@@ -2,6 +2,7 @@
 #include "SMBChapter.h"
 #include "engine/Joystick.h"
 #include "CutSceneManager.h"
+#include "SMBBoss.h"
 #include "SMBChapterData.h"
 #include "SMBMenu.h"
 #include "MeatBoyCharactor.h"
@@ -587,6 +588,123 @@ bool SMBChapter::CanSwitchCharacter(int* forced) const
     }
     *forced = 0;
     return false;
+}
+
+// ---------------------------------------------------------------------------
+// The bosses
+
+// 0x00476e20: any key or the pad's A button skips.
+static int BossCutSceneSkipPressed(void*)
+{
+    if (g_keyboard && g_keyboard->m_anyDown == 1)
+        return 1;
+    return PlayerPad()->m_anyPressed == 1 ? 1 : 0;
+}
+
+// 0x00475660
+void SMBChapter::PlayBossIntro(CutSceneDone onFinished)
+{
+    DropBossIntro();
+    if (!m_bossIntro.empty()) {
+        m_bossIntroLibrary = new FlashLibrary(m_bossIntro.c_str());   // 0x004fd200
+        m_bossIntroClip = m_bossIntroLibrary->CreateInstance(0);      // 0x00501760
+    }
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    desc.clip = m_bossIntroClip;
+    desc.onFinished = onFinished;
+    desc.arg = this;
+    desc.skipPressed = BossCutSceneSkipPressed;
+    desc.loadingText = 1;
+    desc.showLayers = 1;
+    desc.clearScreen = 1;
+    g_cutSceneManager->Play(desc);   // 0x00463f40
+    StopMusic();                     // the menu loops, unless +0x2fc
+    m_darkBoss = m_side != 0;
+    m_side = 10;
+    Boss_Create(-1);                 // 0x004f1600
+    g_game->SetCharacter(0);         // 0x004665c0: always Meat Boy
+    g_game->LoadPlayer(1);           // 0x00467db0
+    // TODO: 0x00511180.
+    g_engine->StopLoadingThread();   // 0x004f8470
+    PlayLevelMusic();                // 0x00475d30
+}
+
+// 0x00470630
+void SMBChapter::DropBossIntro()
+{
+    delete m_bossIntroClip;
+    m_bossIntroClip = nullptr;
+    delete m_bossIntroLibrary;   // 0x004ff110
+    m_bossIntroLibrary = nullptr;
+}
+
+// 0x00471040
+void SMBChapter::StartBossLevel()
+{
+    if (m_boss.valid != 1)
+        return;
+    const char* file = m_darkBoss != 0 ? m_boss.altFile : m_boss.file;
+    m_side = 10;
+    Boss_Create(-1);             // 0x004f1600
+    g_game->LoadSMBLevel(file);  // 0x004aab80
+}
+
+// 0x00475840(.., 1)
+void SMBChapter::LoadBossOutro()
+{
+    delete m_bossOutroClip;
+    m_bossOutroClip = nullptr;
+    delete m_bossOutroLibrary;
+    m_bossOutroLibrary = nullptr;
+    if (m_bossOutro.empty())
+        return;
+    m_bossOutroLibrary = new FlashLibrary(m_bossOutro.c_str());
+    m_bossOutroClip = m_bossOutroLibrary->CreateInstance(0);
+}
+
+// 0x00475840(.., 0)
+void SMBChapter::PlayBossOutro(CutSceneDone onFinished)
+{
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    desc.clip = m_bossOutroClip;
+    desc.onFinished = onFinished;
+    desc.arg = this;
+    desc.skipPressed = BossCutSceneSkipPressed;
+    desc.loadingText = 1;
+    desc.showLayers = 0;
+    desc.clearScreen = 1;
+    StopLevelMusic();   // inlined 0x004771b0
+    m_side = 10;
+    g_game->m_levelStarting = 1;     // 0x00466960(1)
+    g_game->SetLevel(nullptr);       // 0x00469070
+    g_cutSceneManager->Play(desc);   // 0x00463f40
+    g_menu->LoadLevelMenu(m_chapter);   // 0x004c2be0
+    g_menu->LoadChapterEnd();           // 0x004c26e0
+    if (m_chapter == 6) {
+        // Dr. Fetus's end leaves Bandage Girl to play the way out.
+        g_game->SetCharacter(0x1a);
+        g_game->LoadPlayer(1);
+    }
+    // TODO: 0x00511180.
+    g_engine->StopLoadingThread();   // 0x004f8470
+}
+
+// 0x004706a0
+void SMBChapter::FinishBossOutro(int dropBoss)
+{
+    delete m_bossOutroClip;
+    m_bossOutroClip = nullptr;
+    delete m_bossOutroLibrary;
+    m_bossOutroLibrary = nullptr;
+    if (dropBoss == 1)
+        Boss_Delete();           // 0x004f19c0
+    g_game->HideGameLayers();    // 0x00467ed0
 }
 
 // ---------------------------------------------------------------------------

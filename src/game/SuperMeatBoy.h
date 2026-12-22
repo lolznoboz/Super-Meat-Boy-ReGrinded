@@ -73,6 +73,12 @@ public:
     void SetLevel(TileLevel* level);
     // The light layer goes just after tile layer 1 (part of 0x00469070).
     void InsertLightLayer();
+    // 0x00468360: the boss layer over the lights, or under the level for
+    // the bosses drawn there.
+    void InsertBossLayer();
+    // The HUD, and the screen fade over it: on top, but under a cutscene
+    // that plays over the level (part of 0x00469070).
+    void InsertTopLayers();
     // The animal layer after layer 1 (0x004f4100), under the lights.
     void InsertAnimalLayer();
     // 0x00467db0: replaces the player with the character m_character and,
@@ -157,11 +163,13 @@ struct ScreenFade
 {
     float hold = 0.0f;         // +0x00
     float length = 0.0f;       // +0x04
-    float colour[4] = {};      // +0x08 its alpha is how far the fade is
+    float colour[4] = { 1.0f, 1.0f, 1.0f, 1.0f };   // +0x08 its alpha is how far the fade is
     int   clearing = 0;        // +0x18 1: from the colour to the game
 
     // 0x004693f0: the screen in `colour` for `hold` seconds, then clearing.
     void Start(float hold, float length, const float* colour);
+    // 0x004693c0: covers the screen with `colour` in `length` seconds.
+    void Cover(float length, const float* colour);
     // 0x00468a80: one step and the colour drawn; false when nothing is
     // drawn.
     bool Draw();

@@ -629,7 +629,8 @@ bool SMBPalette::ObstacleOnScreen(TileLevelSetPiece* obj, FlashLibraryInstance* 
     float eye[2] = { camera.m_eye[0], camera.m_eye[1] };
     Bounds2D view;
     view.SetBox(eye, 0.0f, camera.m_viewHalfSize);   // +0x144 (0x00518370)
-    return BoundsIntersect(view, box);   // 0x005197d0
+    bool seen = BoundsIntersect(view, box);   // 0x005197d0
+    return seen;
 }
 
 // 0x00490b70, anything else: a set piece, a sprite of the set piece atlas.

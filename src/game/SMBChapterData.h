@@ -40,7 +40,7 @@ struct ChapterRecord
     uint8_t  warpLevels;    // +0x03 warp zone levels beaten (3 a zone)
     uint16_t flags;         // +0x04 4: the boss is beaten; 0x20: counted by the
                             //       percentage with bonus (0x004795b0(1))
-    uint8_t  unk06;
+    uint8_t  warps;         // +0x06 warp zones found
     uint8_t  unk07;
     uint32_t unk08;
 };
@@ -110,6 +110,13 @@ public:
     // 0x00479860 / 0x00479820: the light boss can be fought / was beaten.
     bool IsBossUnlocked() const;
     bool IsBossBeaten() const { return (m_chapters[m_currentChapter].flags & 4) != 0; }
+    // 0x00479fe0: chapter `chapter`'s light boss was beaten: its pad says so
+    // on the level select.
+    void SetBossBeaten(int chapter);
+    // 0x004794f0 / 0x004794b0: the light / dark levels chapter `chapter` has
+    // (0 = current; as many of each). 0x00479520: its warp zones.
+    int MaxLevels(int chapter) const;
+    static int MaxWarps(int chapter);
     // 0x00479790 / 0x00479750: the same for the dark boss (chapter 6).
     bool IsDarkBossUnlocked() const;
     bool IsDarkBossBeaten() const { return (m_chapters[m_currentChapter].flags & 8) != 0; }

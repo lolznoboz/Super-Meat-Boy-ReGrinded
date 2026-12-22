@@ -151,6 +151,25 @@ public:
     // stops it (unless +0x2fc).
     void StopLevelMusic();
 
+    // The bosses (SMBChapter.cpp). The original loads both cutscenes ahead
+    // of time on threads of their own (0x00477200 when the level select
+    // opens, 0x00477250 when the boss is made); here the intro is loaded
+    // when it is asked for.
+    // 0x00475660: plays the chapter's boss intro and, behind it, makes the
+    // boss and starts its music.
+    void PlayBossIntro(CutSceneDone onFinished);
+    // 0x00470630: frees the boss intro.
+    void DropBossIntro();
+    // 0x00471040: the boss's level.
+    void StartBossLevel();
+    // 0x00475840: with `preload` 1 it only loads the boss outro, else it
+    // plays it: the level goes, and the level select and the chapter end
+    // screen are loaded behind it.
+    void LoadBossOutro();
+    void PlayBossOutro(CutSceneDone onFinished);
+    // 0x004706a0: frees the boss outro and (`dropBoss` 1) the boss.
+    void FinishBossOutro(int dropBoss);
+
     int m_normCount = 0;                  // +0x08 "normlevel" blocks
     int m_altCount = 0;                   // +0x0c "altlevel" blocks
     int m_warpCount = 0;                  // +0x10 "warp" blocks
@@ -178,7 +197,12 @@ public:
     FlashLibrary*         m_introLibrary = nullptr;   // +0x2b4
     FlashLibraryInstance* m_introClip = nullptr;      // +0x2b8
     std::string m_bossIntro;              // +0x2bc
+    FlashLibrary*         m_bossIntroLibrary = nullptr;   // +0x2d4
+    FlashLibraryInstance* m_bossIntroClip = nullptr;      // +0x2d8
     std::string m_bossOutro;              // +0x2dc
+    FlashLibrary*         m_bossOutroLibrary = nullptr;   // +0x2f4
+    FlashLibraryInstance* m_bossOutroClip = nullptr;      // +0x2f8
+    int16_t m_darkBoss = 0;               // +0x302 1: the boss was entered from the dark world ("altfile")
     int m_overrideChar = -1;              // +0x308 "overridechar" - 1
     int m_currentLevel = 0;               // +0x00 a copy of g_levelIndex
     int16_t m_replayLevel = 0;            // +0x18 1 while W plays the level again: always a next level

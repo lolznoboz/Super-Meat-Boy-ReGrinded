@@ -46,6 +46,12 @@ add_executable(SuperMeatBoy WIN32
     src/game/MeatBoyCharactor.cpp
     src/game/MeatBoyMovement.cpp
     src/game/SMBAnimal.cpp
+    src/game/SMBBoss.cpp
+    src/game/ForestBoss.cpp
+    src/game/HospitalBoss.cpp
+    src/game/RaptureBoss.cpp
+    src/game/FactoryBoss.cpp
+    src/game/HellBoss.cpp
     src/game/SMBPaletteObstacles.cpp
     src/game/SMBMenuCharacters.cpp
     src/game/MeatHUD.cpp
@@ -53,6 +59,7 @@ add_executable(SuperMeatBoy WIN32
     src/game/SMBMenu.cpp
     src/game/SMBMenuLevelSelect.cpp
     src/game/SMBMenuPause.cpp
+    src/game/SMBMenuChapterEnd.cpp
     src/game/SMBPopupMenu.cpp
     src/game/SMBSelectionMenu.cpp
     src/game/SMBSettingsMenu.cpp

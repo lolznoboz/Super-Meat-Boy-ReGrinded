@@ -308,3 +308,26 @@ disassembly when a function seems to stop early.
 - The export has no addresses for functions Ghidra named (library code).
   `tools/ghidra/ExportFunctions.java` writes a full address/name/size list
   from the Ghidra project if we need it.
+
+## Bosses
+
+A boss is made with its level (or its intro) by `Boss_Create` (`0x004f1600`),
+drawn from its own layer, and told where things are by the level's
+`bosspos0` .. `bosspos9` markers. When it is beaten the chapter's outro plays,
+then the "Chapter complete" screen, and the next chapter opens.
+
+| Original | What | File |
+|---|---|---|
+| `0x004f13c0` .. `0x004f1b00` | base class, markers, the current boss | `SMBBoss.cpp` |
+| `0x004ed6f0` | chapter 1: Lil' Slugger | `ForestBoss.cpp` |
+| `0x004eee10` | chapter 2: C.H.A.D. | `HospitalBoss.cpp` |
+| `0x004ec680` | chapter 3: Brownie, playing `Bosses/brownie.rpl` | `FactoryBoss.cpp` |
+| `0x004ee0c0` | chapter 4: Little Horn; `0x004d8720` his little Meat Boys | `HellBoss.cpp`, `SMBAnimal.cpp` |
+| `0x004efb20` | chapter 5: the maggots | `RaptureBoss.cpp` |
+| `0x004ecba0` | chapter 6: Dr. Fetus | TODO |
+| `0x004c26e0` / `0x004cb480` | the chapter complete screen | `SMBMenuChapterEnd.cpp` |
+| `0x00477250` / `0x00475840` / `0x004706a0` | outro: load / play / end | `SMBChapter.cpp` |
+| `0x004bb2a0` | a run from an `.rpl` file | `ReplayRecorder.cpp` |
+
+Obstacles on level layers 2, 4 and 5 are scenery and never touch anything
+(`0x00489e10`), apart from the smoke and particle markers.

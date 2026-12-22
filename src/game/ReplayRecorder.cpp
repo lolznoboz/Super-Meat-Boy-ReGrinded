@@ -121,6 +121,41 @@ const ReplayFrame* ReplayRecorder::Next(int slotIndex, int* time, int* index) co
     return nullptr;
 }
 
+// 0x004bb2a0
+bool ReplayRecorder::Load(const char* path)
+{
+    FileDesc desc;
+    desc.path = path;
+    File f(desc);
+    // 0x004bb080: the header.
+    uint8_t name[16], attempts = 0, character = 0;
+    uint16_t unk = 0;
+    uint32_t last = 0;
+    f.Read(name, 16);
+    f.Read(&attempts, 1);
+    f.Read(&character, 1);
+    f.ReadU16LE(unk);
+    if (!f.ReadU32LE(last))
+        return false;
+    // (The original trusts the counts.)
+    m_numAttempts = attempts < kNumSlots ? attempts : kNumSlots;
+    m_lastAttempt = (int)last;
+    for (int i = 0; i < m_numAttempts; ++i) {
+        uint32_t count = 0;
+        f.ReadU32LE(count);
+        m_slots[i].count = count < (uint32_t)kFramesPerSlot ? (int)count : kFramesPerSlot;
+    }
+    for (int i = 0; i < m_numAttempts; ++i) {
+        for (int k = 0; k < m_slots[i].count; ++k) {
+            ReplayFrame& frame = m_slots[i].frames[k];
+            f.ReadU32LE(frame.bits);
+            f.ReadF32LE(frame.position[0]);
+            f.ReadF32LE(frame.position[1]);
+        }
+    }
+    return true;
+}
+
 static void PutU32(std::vector<uint8_t>& out, uint32_t v)
 {
     out.push_back((uint8_t)v);

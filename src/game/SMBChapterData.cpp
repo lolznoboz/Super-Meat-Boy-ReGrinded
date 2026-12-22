@@ -306,7 +306,7 @@ void SMBChapterData::ReadSave()
         profile->Read(file, &rec.bandages, 1);
         profile->Read(file, &rec.warpLevels, 1);
         profile->Read(file, &rec.flags, 2);
-        profile->Read(file, &rec.unk06, 1);
+        profile->Read(file, &rec.warps, 1);
         profile->Read(file, &rec.unk07, 1);
         profile->Read(file, &rec.unk08, 4);
     }
@@ -517,6 +517,27 @@ int SMBChapterData::MaxBandages(int chapter) const
     return chapter == 8 ? 13 : 20;
 }
 
+// 0x004794f0 / 0x004794b0
+int SMBChapterData::MaxLevels(int chapter) const
+{
+    if (chapter == 0)
+        chapter = m_currentChapter;
+    return chapter == 6 ? 5 : 20;
+}
+
+// 0x00479520
+int SMBChapterData::MaxWarps(int chapter)
+{
+    return chapter == 6 || chapter == 9 || chapter == 7 ? 0 : 4;
+}
+
+// 0x00479fe0
+void SMBChapterData::SetBossBeaten(int chapter)
+{
+    g_bossPadBeaten = 1;   // 0x004cb460
+    m_chapters[chapter].flags |= 4;
+}
+
 // 0x00479860
 bool SMBChapterData::IsBossUnlocked() const
 {
@@ -590,7 +611,7 @@ static DWORD WINAPI WriteSave(void* param)
                 profile->Write(file, &rec.bandages, 1);
                 profile->Write(file, &rec.warpLevels, 1);
                 profile->Write(file, &rec.flags, 2);
-                profile->Write(file, &rec.unk06, 1);
+                profile->Write(file, &rec.warps, 1);
                 profile->Write(file, &rec.unk07, 1);
                 profile->Write(file, &rec.unk08, 4);
             }
@@ -669,8 +690,8 @@ void SMBChapterData::RecordLevel(LevelResult* result)
             }
             record->flags |= LEVEL_BEATEN;
             if (!wasOpen && IsDarkBossUnlocked() && m_currentChapter == 6 && IsBossUnlocked()) {
-                // TODO: 0x004cb470 (the boss pad breaks open on the menu)
-                // and the "boss unlocked" message (0x004c0690, row 0x4e).
+                g_bossPadOpened = 1;   // 0x004cb470
+                // TODO: the "boss unlocked" message (0x004c0690, row 0x4e).
             }
         } else if (m_side == 0) {
             bool wasOpen = IsBossUnlocked();
@@ -679,7 +700,8 @@ void SMBChapterData::RecordLevel(LevelResult* result)
                 ++chapter.lightBeaten;
             }
             if (!wasOpen && IsBossUnlocked()) {
-                // TODO: 0x004cb470 and the message (0x004c0690, row 0x4e).
+                g_bossPadOpened = 1;   // 0x004cb470
+                // TODO: the message (0x004c0690, row 0x4e).
             }
             record->flags |= LEVEL_BEATEN;
         }
@@ -718,7 +740,7 @@ void SMBChapterData::RecordLevel(LevelResult* result)
         }
         if ((record->flags & LEVEL_FLAG8) == 0 && (got & LEVEL_FLAG8)) {
             if (g_menuStartsLevel == 0)
-                ++chapter.unk06;
+                ++chapter.warps;
             // TODO: the message (0x004c0690, row 0x4f).
             record->flags |= LEVEL_FLAG8;
         }

@@ -7,6 +7,7 @@
 #include "MeatBoyCharactor.h"
 #include "engine/Joystick.h"
 #include "SMBAnimal.h"
+#include "SMBBoss.h"
 #include "SMBChapter.h"
 #include "MeatChunks.h"
 #include "MeatHUD.h"
@@ -326,8 +327,7 @@ void MeatBoyCharactor::Appear()
     g_hud->StopTimer(1);   // 0x004609f0
 }
 
-// 0x004e2420. TODO: the second player's start (CHARF_SECOND_PLAYER);
-// the replay recorder's record of the death (0x0046a000); the rest of the
+// 0x004e2420. TODO: the replay recorder's record of the death (0x0046a000); the rest of the
 // level reset after a death (0x00462830, 0x0050da60, 0x004d69b0,
 // 0x004f1a70); the light (0x004693f0); the death achievements
 // (0x004cbc70 at 20).
@@ -340,6 +340,13 @@ void MeatBoyCharactor::Reset()
     m_dirty = 1;
     m_position[0] = level->m_start[0];
     m_position[1] = level->m_start[1];
+    if (m_flags & CHARF_SECOND_PLAYER) {
+        // Only put at the start: the level is the first player's.
+        float size[2] = { m_props.values[10], m_props.values[10] };
+        m_hazardBox.SetBox(m_position, 0.0f, size);
+        m_contacts = TileContacts();
+        return;
+    }
     m_acceleration[0] = m_acceleration[1] = 0.0f;
     float half[2] = { m_props.values[10], m_props.values[10] };
     m_hazardBox.SetBox(m_position, 0.0f, half);
@@ -378,6 +385,7 @@ void MeatBoyCharactor::Reset()
         // The animals back where they started.
         if (SMBAnimals* animals = Animals_Current())
             animals->ResetAll();     // 0x004d69b0
+        Boss_Reset();                // 0x004f1a70
     }
     if (!m_isClone && m_recorder) {
         // TODO: not in Super Meat World (0x004c25b0).
@@ -768,13 +776,13 @@ bool MeatBoyCharactor::Move()
         float half[2] = { m_props.values[10], m_props.values[10] };
         m_hazardBox.SetBox(m_position, 0.0f, half);
     }
-    // The palette's hazards, then the animals (0x004d5470). TODO: the boss
-    // (0x004f1a80); the debug switch DAT_0070a19c (no deaths); the replay's
+    // The palette's hazards, then the animals (0x004d5470) and the boss
+    // (0x004f1a80). TODO: the debug switch DAT_0070a19c (no deaths); the replay's
     // own rules (+0x9e0 / +0x9dc +0x34).
     SMBPalette* palette = SMBPalette_Current();
     SMBAnimals* animals = Animals_Current();
     bool hit = (palette && palette->CheckHazards(this, m_hazardBox)) ||
-               (animals && animals->HitsPlayer(m_hazardBox));
+               (animals && animals->HitsPlayer(m_hazardBox)) || Boss_HitTest(m_hazardBox);
     if (hit && CanDie()) {
         SetAnim(ANIM_DEATH);
         if (FlashLibraryInstance* clip = CurrentClip())

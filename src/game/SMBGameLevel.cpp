@@ -12,6 +12,7 @@
 #include "SMBPalette.h"
 #include "SMBChapterData.h"
 #include "SMBAnimal.h"
+#include "SMBBoss.h"
 #include "SMBEditor.h"
 #include "engine/GameLocalizedText.h"
 #include "Lighting2D.h"
@@ -25,6 +26,7 @@
 #include "engine/PopupMessage.h"
 #include "engine/Win32/File.h"
 
+#include <stdlib.h>
 #include <string>
 
 namespace SMB_1 {
@@ -131,8 +133,9 @@ void GSuperMeatBoy::LoadPlayer(int keepPosition)
     m_player = LoadCharacterSlot(m_character, 0, 0);
     // TODO: 0x00511180.
     if (keepPosition != 1) {
-        // TODO: character 7 sets DAT_0070a1b4; 0x004f1a70; with a level:
+        // TODO: character 7 sets DAT_0070a1b4; with a level:
         // 0x004d69b0, 0x0050da60, 0x00493270 (with a palette).
+        Boss_Reset();   // 0x004f1a70
         if (m_level) {
             m_bloodyTiles.Setup();   // 0x0046bea0
             m_player->Reset();   // vtable +0x30
@@ -147,8 +150,7 @@ void GSuperMeatBoy::LoadPlayer(int keepPosition)
 // (DAT_0070a1e4 -> 0x00466870); character 7's unlock message
 // (DAT_0070a1b4 / DAT_0070a1dc); the race countdown (DAT_0070aca8 /
 // DAT_0070acf0); the
-// entities (0x004d8b00, 0x004f1aa0); the HUD (0x00461cd0); the pause key
-// with a pad (0x29 -> 0x004699e0).
+// pause key with a pad (0x29 -> 0x004699e0).
 void GSuperMeatBoy::UpdateLevel()
 {
     if (g_menu)
@@ -180,11 +182,12 @@ void GSuperMeatBoy::UpdateLevel()
         m_player->Update();   // vtable +0x1c
     if (SMBAnimals* animals = Animals_Current())
         animals->UpdateAll();   // 0x004d8b00
+    Boss_Update();              // 0x004f1aa0
     g_hud->Update();   // 0x00461cd0
     ++g_levelFrames;
 }
 
-// 0x00466600. TODO: 0x004f19c0, the palette's release (0x00508e30(0) on
+// 0x00466600. TODO: the palette's release (0x00508e30(0) on
 // DAT_0070a22c, kept loaded here), 0x0048e530 and 0x0046cb00.
 void GSuperMeatBoy::UnloadLevel()
 {
@@ -196,6 +199,7 @@ void GSuperMeatBoy::UnloadLevel()
     if (m_player)
         RemoveCharacter(m_player);   // 0x004e9cd0
     m_player = nullptr;
+    Boss_Delete();   // 0x004f19c0
     m_characterChanged = 1;
 }
 
@@ -511,10 +515,12 @@ void GSuperMeatBoy::ShowGame()
             LoadNextLevel();
     } else {
         // A level is already loaded: its layers go back around the game
-        // layer. TODO: the boss, animal and last layers.
+        // layer.
         m_level->InsertLayers(m_gameLayer);   // 0x0050b3c0
         InsertLightLayer();
-        // TODO: 0x00468360
+        InsertAnimalLayer();
+        InsertTopLayers();
+        InsertBossLayer();   // 0x00468360
     }
     if (m_characterChanged == 1)
         LoadPlayer(0);
@@ -546,7 +552,7 @@ void GSuperMeatBoy::ShowGame()
 bool GSuperMeatBoy::LoadNextLevel()
 {
     if (g_levelIndex == 99)
-        return false;   // the boss (TODO)
+        return false;   // the boss (SMBChapter::StartBossLevel)
     const ChapterLevel* level = m_chapter.Level(g_levelIndex, 0xb);
     if (!level) {
         // TODO: past the chapter's last level: 0x0047b710 / 0x00476100
@@ -609,16 +615,12 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
     if (m_lighting)
         m_lighting->MarkDirty();   // 0x0046f080
     // TODO: 0x0050b460, 0x0050b450, 0x00489e10 (the entities from the
-    // objects, partly), outside dev mode 0x00493270; the boss, animal and
-    // last layers.
+    // objects, partly), outside dev mode 0x00493270.
     if (m_characterChanged == 1)
         LoadPlayer(0);   // 0x00467db0
     g_hud->ResetTime();   // 0x00461560
-    RenderLayer_Remove(g_hud);   // 0x004f4550
     level->InsertLayers(m_gameLayer);   // 0x0050b3c0
-    // The HUD goes on top. TODO: after the pause layer (DAT_0070999c) when
-    // it is up.
-    RenderLayer_Add(g_hud);   // 0x004f3f50
+    InsertTopLayers();   // the HUD and the screen fade
     // The blood goes under layer 0's objects.
     {
         RenderLayer* layer0 = level->Layer(0);   // 0x0050fb80
@@ -628,7 +630,8 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
     if (m_lighting)
         m_lighting->SetLevel(level);   // 0x0046cd90
     InsertAnimalLayer();   // after layer 1, before the lights
-    // TODO: the lighting's +0x21c (the camera, unused here), 0x004f1a70.
+    InsertBossLayer();
+    // TODO: the lighting's +0x21c (the camera, unused here).
     m_bloodyTiles.Setup();   // 0x0046bea0
     if (m_player) {
         m_player->Reset();    // vtable +0x30
@@ -636,6 +639,7 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
     }
     if (SMBAnimals* animals = Animals_Current())
         animals->ResetAll();   // 0x004d69b0
+    Boss_Reset();   // 0x004f1a70
     LevelCamera().Snap();
     // The game and animal layers take layer 0's colour.
     RenderLayer* layer0 = level->Layer(0);

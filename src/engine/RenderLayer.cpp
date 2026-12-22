@@ -179,6 +179,16 @@ void RenderLayer_Remove(RenderLayer* layer)
     }
 }
 
+// 0x004f4420
+bool RenderLayer_IsAdded(const RenderLayer* layer)
+{
+    ScopedLock lock(ListLock());
+    for (RenderLayer* l = g_firstLayer; l; l = l->m_nextLayer)
+        if (l == layer)
+            return true;
+    return false;
+}
+
 RenderLayer* RenderLayer_First()
 {
     return g_firstLayer;

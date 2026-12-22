@@ -65,6 +65,10 @@ public:
     // then the keyframes (3 values each), all little-endian.
     bool Save(const char* levelName, int character) const;
 
+    // 0x004bb2a0 (with 0x004bb080, which reads the header): the attempts of
+    // such a file, from the packages too.
+    bool Load(const char* path);
+
     int NumAttempts() const { return m_numAttempts; }
     int LastAttempt() const { return m_lastAttempt; }
 

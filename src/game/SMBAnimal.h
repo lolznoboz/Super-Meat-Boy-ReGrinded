@@ -30,7 +30,7 @@ enum AnimalType
     ANIMAL_AIRCRITTER1 = 4,      // 4..7: sit, then fly away from him
     ANIMAL_GROUNDENEMY1 = 8,     // 8..11: crawl round the tiles they hold on to
     ANIMAL_AIRENEMY1 = 12,       // 12..15: fly straight, bouncing off the tiles
-    ANIMAL_BOSSCRITTER1 = 16,
+    ANIMAL_BOSSCRITTER1 = 16,    // the forest's critters that throw themselves at the first boss
     ANIMAL_CHARGER = 17,
     ANIMAL_BOO = 18,             // the Oob
     ANIMAL_HELLBOSSBOY = 19,
@@ -88,6 +88,14 @@ public:
 
     int  Type() const { return m_type; }
     int  Anim() const { return m_anim; }
+    int  State() const { return m_state; }          // 0x004d59f0
+    const Bounds2D& Box() const { return m_box; }   // +0x44
+    // 0x004d89e0: way point `index`.
+    void SetWaypoint(int index, const float* point)
+    {
+        m_waypoints[index][0] = point[0];
+        m_waypoints[index][1] = point[1];
+    }
 
 private:
     void UpdateGroundCritter(float dt);   // 0x004d6e00
@@ -96,6 +104,8 @@ private:
     void UpdateAirEnemy(float dt);        // 0x004d6da0
     void UpdateCharger(float dt);         // 0x004d7fd0
     void UpdateBoo(float dt);             // 0x004d7b70
+    void UpdateBossCritter(float dt);     // 0x004d7dd0
+    void UpdateHellBossBoy(float dt);     // 0x004d8720
     void RandomizeSpeed();                // 0x004d5af0
     void RandomizeAlertDistance();        // 0x004d5bb0
     bool HitByHazard();                   // the box at the animal, then 0x0048e550
@@ -114,7 +124,7 @@ private:
     float    m_alertDistanceSq = 10000.0f;   // +0xf8
     float    m_stateTime = 0.0f;       // +0xfc
     float    m_stateLength = 0.0f;     // +0x100
-    float    m_waypoints[5][2] = {};   // +0x104 (only the first is used)
+    float    m_waypoints[5][2] = {};   // +0x104 (a boss critter uses the first two)
     float    m_gravity[2] = { 0.0f, -500.0f };   // +0x12c the crawlers' pull
     Bounds2D m_hitCircle;              // +0x13c radius 10: what kills Meat Boy
     TileContacts m_contacts;           // +0x150
@@ -147,7 +157,8 @@ public:
     // box). An Oob that does attacks, a charger that does goes off.
     bool HitsPlayer(const Bounds2D& box);
 
-    size_t Count() const { return m_animals.size(); }
+    size_t Count() const { return m_animals.size(); }             // 0x004d5b90
+    SMBAnimal* At(int index) const { return m_animals[index]; }   // 0x004d59b0
 
 private:
     friend class SMBAnimal;

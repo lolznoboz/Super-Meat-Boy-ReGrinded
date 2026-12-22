@@ -2,6 +2,7 @@
 #include "SMBAnimal.h"
 
 #include "MeatBoyCharactor.h"
+#include "SMBBoss.h"
 #include "SMBPalette.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
@@ -747,6 +748,70 @@ void SMBAnimal::UpdateBoo(float dt)
         m_acceleration[1] *= 4.0f;
 }
 
+// The squirrels of the first boss's level. The boss alerts them when Meat
+// Boy has passed (ForestBoss::Update); then they run to the way point it
+// gave them (where they stand), and from there at the boss, jumping at it
+// once they are near.
+void SMBAnimal::UpdateBossCritter(float dt)
+{
+    PrepareHazardChecks();
+    Integrate(dt);
+    m_acceleration[1] -= 550.0f;
+    g_game->m_level->Collide(this, &m_contacts);
+    m_box.centre[0] = m_position[0];
+    m_box.centre[1] = m_position[1];
+    if (m_state != ANIMAL_STATE_CHASE) {
+        if (m_anim != ANIMAL_ANIM_ALERT || m_animPlaying != 0)
+            return;
+        SetAnim(ANIMAL_ANIM_RUN);
+        m_state = ANIMAL_STATE_CHASE;
+        m_stateTime = 0.0f;
+        m_stateLength = 0.0f;
+        return;
+    }
+    if (m_contacts.ySide == 0 && m_contacts.xSide == 0)
+        return;
+    float scale = fabsf(m_halfSize[0]);
+    if (m_position[0] > m_waypoints[m_waypoint][0]) {
+        m_velocity[0] = -250.0f;
+        m_halfSize[0] = -scale;
+    } else {
+        m_velocity[0] = 250.0f;
+        m_halfSize[0] = scale;
+    }
+    auto distanceTo = [this](const float* point) {   // 0x00455260
+        float dx = m_position[0] - point[0], dy = m_position[1] - point[1];
+        return sqrtf(dx * dx + dy * dy);
+    };
+    if (m_waypoint == 0 && distanceTo(m_waypoints[0]) <= 20.0f)
+        m_waypoint = 1;
+    if (m_waypoint == 1 && g_boss) {
+        g_boss->Position(m_waypoints[1]);
+        if (distanceTo(m_waypoints[1]) <= 200.0f && m_contacts.ySide == 2)
+            m_velocity[1] = 250.0f;
+    }
+}
+
+// 0x004d8720: it falls, and the boss's blows end it.
+void SMBAnimal::UpdateHellBossBoy(float dt)
+{
+    PrepareHazardChecks();
+    Integrate(dt);
+    m_acceleration[1] -= 350.0f;
+    g_game->m_level->Collide(this, &m_contacts);
+    SetAnim(m_contacts.ySide == 2 ? ANIMAL_ANIM_IDLE : ANIMAL_ANIM_FALL);
+    m_box.centre[0] = m_position[0];
+    m_box.centre[1] = m_position[1];
+    if (g_boss && g_boss->HitTest(m_box)) {
+        SetAnim(ANIMAL_ANIM_DEATH);
+        if (m_state != ANIMAL_STATE_DEAD) {
+            m_state = ANIMAL_STATE_DEAD;
+            m_stateTime = 0.0f;
+            m_stateLength = 0.0f;
+        }
+    }
+}
+
 void SMBAnimal::Update()
 {
     // Drawn only inside the camera's view.
@@ -772,8 +837,10 @@ void SMBAnimal::Update()
         UpdateCharger(dt);
     else if (m_type == ANIMAL_BOO)
         UpdateBoo(dt);
-    // TODO: the boss's critter (0x004d7dd0) and hell boss boy (0x004d8720)
-    // follow the boss (DAT_0070b3e4), which is not rebuilt.
+    else if (m_type == ANIMAL_BOSSCRITTER1)
+        UpdateBossCritter(dt);
+    else if (m_type == ANIMAL_HELLBOSSBOY)
+        UpdateHellBossBoy(dt);
     m_hitCircle.centre[0] = m_position[0];
     m_hitCircle.centre[1] = m_position[1];
     m_stateTime += dt;

@@ -70,6 +70,8 @@ void RenderLayer_InsertAfter(RenderLayer* layer, RenderLayer* prev);
 // 0x004f41e0: moves `layer` to just before `next` (to the end if NULL).
 void RenderLayer_InsertBefore(RenderLayer* layer, RenderLayer* next);
 
+// 0x004f4420: whether `layer` is in the list.
+bool RenderLayer_IsAdded(const RenderLayer* layer);
 RenderLayer* RenderLayer_First();   // DAT_0070b660
 
 // 0x004f47e0: renders every enabled layer, first to last.

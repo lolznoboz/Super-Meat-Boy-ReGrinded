@@ -30,6 +30,8 @@ namespace SMB_1 {
 int g_levelInputLock = 0;       // DAT_0070ad04
 int g_fromChapterIntro = 0;     // DAT_0070ad14
 int g_chapterIntroPlaying = 0;  // DAT_0070ad18
+int g_bossPadOpened = 0;        // DAT_0070ad08
+int g_bossPadBeaten = 0;        // DAT_0070ad0c
 int g_darkUnlockAll = 0;        // DAT_0070ad10
 int g_levelIndex = 0;           // DAT_0070a348 the level being played, from 1
 
@@ -262,7 +264,7 @@ void GSMBMenu::LoadLevelMenu(int chapter)
         return;
     }
     UnloadLevelMenu();
-    // TODO: 0x00470630 drops the chapter's preloaded boss intro.
+    g_chapter->DropBossIntro();   // 0x00470630
 
     if (chapter == 7) {
         m_levelIdle = m_menuMeatBoyLibrary->FindMovieClip("idle2");
@@ -508,7 +510,8 @@ void GSMBMenu::UnloadLevelMenu()
     }
     delete m_levelLibrary;
     m_levelLibrary = nullptr;
-    // TODO: the character select (+0xafc ...), unless DAT_0070ad0c.
+    if (g_bossPadBeaten == 0)
+        UnloadChapterEnd();
     m_levelMenuChapter = 0;
     m_levelItems.clear();
     m_levelWarps.clear();
@@ -562,7 +565,11 @@ void GSMBMenu::ShowLevelMenu(int keepState)
         else
             m_glitchItem->flags &= ~LEVELITEM_GLITCH_OPEN;
     }
-    // TODO: side 10 (the chapter's characters), from +0x352 of the game.
+    if (m_side == 10) {
+        // Back from the boss: the world it was entered from.
+        m_side = g_chapter->m_darkBoss != 0 ? 1 : 0;
+        g_chapter->SetSide(m_side);
+    }
     RefreshBossPad();
     const FlashElement* pad = nullptr;
     if ((!m_selectedItem || (m_selectedItem->flags & LEVELITEM_BOSS) == 0) && m_selectedLevel != 99) {
@@ -574,7 +581,9 @@ void GSMBMenu::ShowLevelMenu(int keepState)
             pad = m_selectedItem->pad[m_side == 0 ? 0 : 1];
         }
     } else {
-        m_selectedItem = previous;
+        // (The original's pointer is into the pads that were freed when the
+        // boss started; the new ones land in the same place.)
+        m_selectedItem = previous ? previous : m_bossItem;
         if (m_selectedItem)
             pad = m_selectedItem->pad[0];
     }
@@ -616,7 +625,7 @@ static void OnLevelRight(KeyState* key, void*)  { if (LevelKeyUsable(key)) g_men
 static void OnLevelSelect(KeyState* key, void*)
 {
     if (key->state != KEYSTATE_PRESSED || g_menuInputLock != 0 || g_menu->m_state == MENU_LEVELS_START ||
-        g_levelInputLock != 0)
+        g_levelInputLock != 0 || g_bossPadBeaten != 0 || g_bossPadOpened != 0)
         return;
     g_menu->StartLevel();   // 0x004c1270
 }
@@ -650,8 +659,12 @@ static void OnLevelLeaderboard(KeyState* key, void*)
 // 0x004c8630
 void GSMBMenu::BindLevelMenuKeys()
 {
-    // TODO: DAT_0070ad0c (the boss break) unbinds everything instead; the
-    // demo's start button (0x004c8b20).
+    if (g_bossPadBeaten == 1) {
+        // Nothing to press until the beaten boss's pad has played.
+        UnbindMenuKeys();
+        return;
+    }
+    // TODO: the demo's start button (0x004c8b20).
     Joystick* pad = PlayerPad();
     pad->SetPovCallback(PADPOV_UP, OnLevelUp, nullptr);
     pad->SetPovCallback(PADPOV_DOWN, OnLevelDown, nullptr);
@@ -894,8 +907,6 @@ void GSMBMenu::RefreshBossPad()
     if (!pad)
         return;
     pad->m_visible = 1;
-    // TODO: DAT_0070ad08 / DAT_0070ad0c (state 0x16 / 0x17, the boss pad
-    // breaking open after a level).
     int dark = 0;
     bool open, beaten;
     if (m_levelMenuChapter == 6 && m_side == 1) {
@@ -906,7 +917,15 @@ void GSMBMenu::RefreshBossPad()
         open = g_chapterData->IsBossUnlocked();
         beaten = g_chapterData->IsBossBeaten();
     }
-    pad->SetFrame(open ? (beaten ? 3 : 2) : 1);
+    if (g_bossPadBeaten == 1) {
+        m_state = MENU_LEVELS_BOSS_BEATEN;
+        pad->SetFrame(2);
+    } else if (g_bossPadOpened == 1) {
+        m_state = MENU_LEVELS_BOSS_OPENS;
+        pad->SetFrame(1);
+    } else {
+        pad->SetFrame(open ? (beaten ? 3 : 2) : 1);
+    }
     if (m_bossItem) {
         if (open)
             m_bossItem->flags |= LEVELITEM_BOSS_OPEN;
@@ -1098,7 +1117,7 @@ void GSMBMenu::RenderLevelMenu()
         if (!m_levelFallStart->IsPlaying())
             m_state = MENU_LEVELS;
     } else if (m_state == MENU_LEVELS || m_state == MENU_CHAPTER_INTRO || m_state == 0x14 ||
-               m_state == 0x17 || m_state == 0x16) {
+               m_state == MENU_LEVELS_BOSS_BEATEN || m_state == MENU_LEVELS_BOSS_OPENS) {
         m_levelIdle->Render();
     } else {
         if (selectedPad) {
@@ -1109,11 +1128,40 @@ void GSMBMenu::RenderLevelMenu()
         }
         m_levelSelectBoy->Render();
     }
-    // TODO: states 0x16 / 0x17, the boss pad breaking open ("bossbreak",
-    // "bossbeat").
+    if (g_menuInputLock == 0 && (m_state == MENU_LEVELS_BOSS_BEATEN || m_state == MENU_LEVELS_BOSS_OPENS))
+        RenderBossPad();
     if (m_levelPopup)
         m_levelPopup->Render();
     // TODO: the online chapter's overlay (0x004a0230).
+}
+
+// The clip plays in the boss pad's place; when it ends the pad comes back
+// with its new frame. After a beaten boss the game then goes on to the
+// next open chapter by itself.
+void GSMBMenu::RenderBossPad()
+{
+    bool beaten = m_state == MENU_LEVELS_BOSS_BEATEN;
+    FlashElement* pad = m_side == 1 && m_bossPad[1] ? m_bossPad[1] : m_bossPad[0];
+    FlashLibraryInstance* clip = beaten ? m_bossBeat : m_bossBreak;
+    if (pad && clip) {   // the original does not check
+        CopyPosition(clip, pad);
+        clip->m_scale[0] = pad->m_scale[0];
+        clip->m_scale[1] = pad->m_scale[1];
+        pad->m_visible = 0;
+        clip->Render();
+        if (clip->IsPlaying())   // 0x005028e0
+            return;
+        pad->m_visible = 1;
+        pad->SetFrame(beaten ? 3 : 2);   // 0x00501da0
+    }
+    m_state = MENU_LEVELS;
+    if (!beaten) {
+        g_bossPadOpened = 0;
+        return;
+    }
+    m_worldChapter = NextChapter(1);   // inlined 0x004c19a0
+    LeaveLevelMenu();                  // 0x004c8d80
+    g_bossPadBeaten = 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -1124,7 +1172,7 @@ void GSMBMenu::RenderLevelMenu()
 void GSMBMenu::StartLevel()
 {
     // TODO: the menu lock (DAT_0070ae40).
-    if (m_state == MENU_LEVELS_START || m_state == MENU_LEVELS_FALL /* || DAT_0070ad0c == 1 */)
+    if (m_state == MENU_LEVELS_START || m_state == MENU_LEVELS_FALL || g_bossPadBeaten == 1)
         return;
     g_levelIndex = m_selectedLevel;
     // TODO: the online chapter (9) checks the level's data (0x004c1950).
@@ -1200,7 +1248,9 @@ static void EnterLevel()
 {
     // TODO: +0x1038 (the replays) goes straight to the game.
     int level = g_menu->m_selectedLevel;
-    char boss = (g_menu->m_selectedItem->flags & LEVELITEM_BOSS) ? 1 : 0;
+    // (The boss's pad is gone by now, with the level select; the original
+    // still reads its flags there.)
+    char boss = (level == 99 || (g_menu->m_selectedItem && (g_menu->m_selectedItem->flags & LEVELITEM_BOSS))) ? 1 : 0;
     g_game->m_startingLevel = 1;
     // TODO: +0x350 = 1 (a short).
     g_game->m_bossLevel = boss;
@@ -1209,14 +1259,38 @@ static void EnterLevel()
         // TODO: 0x00476f40(level): the chapter's level.
         (void)level;
     } else {
-        // TODO: the boss (0x00469070(0), 0x00471040).
-        Log_Printf(g_engineLog, "TODO: start the boss");
+        g_game->SetLevel(nullptr);     // 0x00469070
+        if (g_game->m_state != GAMESTATE_GAME)
+            g_game->ChangeState(GAMESTATE_GAME);
+        g_chapter->StartBossLevel();   // 0x00471040
+        g_game->m_bossLevel = 0;
     }
     g_game->m_startingLevel = 0;
     g_chapter->StopMusic();   // 0x00477180
     if (!boss)
         g_chapter->PlayLevelMusic();   // 0x00475d30
     // TODO: 0x0044c440 / 0x00458350 / 0x0044c470 (rich presence).
+}
+
+// 0x004c8bb0: the boss's intro has ended.
+static void OnBossIntroDone(void*, int, int)
+{
+    g_menuInputLock = 0;
+    g_chapter->DropBossIntro();   // 0x00470630
+    EnterLevel();                 // 0x004c53e0
+    g_game->m_startingLevel = 1;
+    g_game->ChangeState(GAMESTATE_GAME);   // the level's layers, keys and HUD
+    g_game->m_startingLevel = 0;
+    g_game->m_levelStarting = 0;   // 0x00466960(0)
+}
+
+// 0x004c63f0
+void GSMBMenu::StartBoss()
+{
+    g_chapter->PlayBossIntro(OnBossIntroDone);   // 0x00475660
+    m_side = 10;
+    m_selectedItem = m_bossItem;
+    m_selectedLevel = 99;
 }
 
 // 0x004cd400 (through 0x004c8ec0): the screen is covered: load the level
@@ -1298,10 +1372,8 @@ void GSMBMenu::UpdateLevelStart()
     if (m_levelSelectBoy->IsPlaying())
         return;
     if (m_selectedItem->flags & LEVELITEM_BOSS) {
-        // TODO: the boss: 0x004c63f0 and 0x004c1c80.
-        Log_Printf(g_engineLog, "TODO: start the boss");
-        m_state = MENU_LEVELS;
-        BindLevelMenuKeys();
+        StartBoss();       // 0x004c63f0
+        HideLevelMenu();   // 0x004c1c80
         return;
     }
     // 0x004703e0: the character the level is played with, or whether the
