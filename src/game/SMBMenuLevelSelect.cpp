@@ -7,6 +7,7 @@
 // game moves to state 9 (0x004cb520) and the intro's second clip uncovers
 // the level select.
 #include "SMBMenu.h"
+#include "engine/Joystick.h"
 #include "engine/Audio.h"
 #include "CutSceneManager.h"
 #include "SMBChapter.h"
@@ -205,7 +206,10 @@ void GSMBMenu::StartChapterIntro()
 {
     g_chapter->PlayIntro(OnChapterIntroDone);
     m_worldMusicInstance.Stop();
-    // TODO: the pads' bindings.
+    Joystick* pad = PlayerPad();
+    pad->SetButtonCallback(PADBUTTON_A, nullptr, nullptr);
+    for (int pov : { PADPOV_LEFT, PADPOV_RIGHT, PADPOV_UP, PADPOV_DOWN })
+        pad->SetPovCallback(pov, nullptr, nullptr);
     if (g_keyboard) {
         static const int kKeys[7] = { 0x76, 0x6c, 0x71, 0x41, 0x6d, 0x7f, 0x1f };
         for (int key : kKeys)
@@ -647,7 +651,16 @@ static void OnLevelLeaderboard(KeyState* key, void*)
 void GSMBMenu::BindLevelMenuKeys()
 {
     // TODO: DAT_0070ad0c (the boss break) unbinds everything instead; the
-    // pads (0x00504cc0 / 0x00504c80) and the demo's button 7.
+    // demo's start button (0x004c8b20).
+    Joystick* pad = PlayerPad();
+    pad->SetPovCallback(PADPOV_UP, OnLevelUp, nullptr);
+    pad->SetPovCallback(PADPOV_DOWN, OnLevelDown, nullptr);
+    pad->SetPovCallback(PADPOV_LEFT, OnLevelLeft, nullptr);
+    pad->SetPovCallback(PADPOV_RIGHT, OnLevelRight, nullptr);
+    pad->SetButtonCallback(PADBUTTON_A, OnLevelSelect, nullptr);
+    pad->SetButtonCallback(PADBUTTON_X, OnLevelSwitchWorld, nullptr);
+    pad->SetButtonCallback(PADBUTTON_B, OnLevelBack, nullptr);
+    pad->SetButtonCallback(PADBUTTON_Y, OnLevelLeaderboard, nullptr);
     if (!g_keyboard)
         return;
     g_keyboard->SetCallback(0x7f, OnLevelUp, nullptr);           // up
@@ -667,7 +680,11 @@ void GSMBMenu::BindLevelMenuKeys()
 // 0x004c69b0: every menu key off.
 void GSMBMenu::UnbindMenuKeys()
 {
-    // TODO: the pads.
+    for (int pov = 0; pov < JB_MAX_POV; ++pov)
+        Pads_SetPovCallback(pov, nullptr, nullptr);
+    static const int kButtons[5] = { PADBUTTON_A, PADBUTTON_X, PADBUTTON_B, PADBUTTON_Y, PADBUTTON_START };
+    for (int button : kButtons)
+        Pads_SetButtonCallback(button, nullptr, nullptr);
     if (!g_keyboard)
         return;
     static const int kKeys[12] = { 0x7f, 0x1f, 0x41, 0x6d, 0x76, 0x6c,

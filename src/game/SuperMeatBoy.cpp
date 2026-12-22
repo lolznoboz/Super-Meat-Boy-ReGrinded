@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\SuperMeatBoy.cpp
 #include "SuperMeatBoy.h"
+#include "engine/Joystick.h"
 #include "SMBAnimal.h"
 #include "CutSceneManager.h"
 #include "MeatBoyCharactor.h"
@@ -549,7 +550,8 @@ void GSuperMeatBoy::HideGame()
         g_keyboard->SetCallback(0x61, nullptr, nullptr);
         g_keyboard->SetCallback(0x23, nullptr, nullptr);
     }
-    // TODO: pad 7 and 0x00458390 (rich presence).
+    Pads_SetButtonCallback(PADBUTTON_START, nullptr, nullptr);
+    // TODO: 0x00458390 (rich presence).
     if (g_menuStartsLevel == 0)
         m_chapter.StopLevelMusic();   // 0x004771b0
     if (g_audio)

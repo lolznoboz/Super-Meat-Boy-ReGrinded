@@ -2,6 +2,7 @@
 // SMBChapter.cpp).
 #include "SuperMeatBoy.h"
 #include "CutSceneManager.h"
+#include "engine/Joystick.h"
 #include "MeatBoyCharactor.h"
 #include "MeatHUD.h"
 #include "ReplayRecorder.h"
@@ -198,13 +199,16 @@ static const int kLevelEndKeys[] = { 0x76, 0x6c, 0x6f, 0x43, 0x1b, 10, 0x71, 0x8
 
 static void UnbindLevelEndKeys()
 {
+    Joystick* pad = PlayerPad();
+    for (int button : { PADBUTTON_A, PADBUTTON_Y, PADBUTTON_X, PADBUTTON_B })
+        pad->SetButtonCallback(button, nullptr, nullptr);
     if (!g_keyboard)
         return;
     for (int k : kLevelEndKeys)
         g_keyboard->SetCallback(k, nullptr, nullptr);
 }
 
-// 0x00469ee0: back to the chapter map. TODO: the pads.
+// 0x00469ee0: back to the chapter map.
 void OnLevelQuitKey(KeyState* key, void*)
 {
     if (key && (key->state != KEYSTATE_PRESSED || g_game->m_devMode != 0))
@@ -274,14 +278,16 @@ static void OnSaveReplayKey(KeyState* key, void*)
         ShowReplayPopup(0xd4, 0xda);
         return;
     }
-    // As in the original, W (not shift) is the key that then says so.
+    // As in the original, W (not shift) is the key that then says so; on
+    // the pad X.
+    PlayerPad()->SetButtonCallback(PADBUTTON_X, OnReplaySavedKey, nullptr);
     if (g_keyboard)
         g_keyboard->SetCallback(0x83, OnReplaySavedKey, nullptr);
 }
 
 // 0x00466250. TODO: the warp zone's end (`warp` 1: the leaderboard,
 // 0x00465260 / 0x0046b200, and 0x0046fc70(0, 1)); the race mode
-// (DAT_0070aca8); the pads; the last layer's +0x388 = 2.0; 0x004d4720
+// (DAT_0070aca8); the last layer's +0x388 = 2.0; 0x004d4720
 // (0x00463c40: +0x3b0 = 0 and the game layers shown); the recorder's
 // death count (0x004a0d30); the
 // level's leaderboard upload (0x00465260 / 0x0046b200).
@@ -301,6 +307,12 @@ void GSuperMeatBoy::LevelComplete(int warp)
             g_keyboard->SetCallback(10, OnNextLevelKey, nullptr);
             g_keyboard->SetCallback(0x71, OnLevelQuitKey, nullptr);
         }
+        // TODO: A goes to the next level instead when game +0x240 is
+        // above 1.
+        Joystick* pad = PlayerPad();
+        pad->SetButtonCallback(PADBUTTON_A, OnWatchReplayKey, nullptr);
+        pad->SetButtonCallback(PADBUTTON_Y, nullptr, nullptr);
+        pad->SetButtonCallback(PADBUTTON_B, nullptr, nullptr);
     }
     if (warp == 1)
         return;
@@ -346,7 +358,7 @@ void GSuperMeatBoy::PickupDone()
 
 // 0x00469600: the replay of every attempt, played again each time the
 // winning ghost reaches Bandage Girl. TODO: the rest of the level reset
-// (0x0050da60, 0x004d69b0); the pads; left / right, the replay's speed
+// (0x0050da60, 0x004d69b0); left / right, the replay's speed
 // (0x004665a0 / 0x00467040); rich presence (0x00456f40); Super Meat
 // World's own keys.
 void GSuperMeatBoy::StartReplay(int force)
@@ -367,6 +379,13 @@ void GSuperMeatBoy::StartReplay(int force)
     if (m_player)
         m_player->StartGhosts();   // 0x004e2e00
     g_hud->ShowReplayHud();   // 0x00461c20
+    Pads_SetButtonCallback(PADBUTTON_Y, nullptr, nullptr);
+    Joystick* pad = PlayerPad();
+    pad->SetButtonCallback(PADBUTTON_A, OnNextLevelKey, nullptr);
+    pad->SetButtonCallback(PADBUTTON_B, OnLevelQuitKey, nullptr);
+    if (m_chapter.m_chapter != 9)
+        pad->SetButtonCallback(PADBUTTON_X, OnSaveReplayKey, nullptr);
+    pad->SetButtonCallback(PADBUTTON_Y, OnReplayLevelKey, nullptr);
     if (g_keyboard) {
         g_keyboard->SetCallback(0x76, OnNextLevelKey, nullptr);
         g_keyboard->SetCallback(0x6c, OnNextLevelKey, nullptr);
@@ -429,7 +448,7 @@ static void OnNextLevelCovered(void*, int, int)
         g_game->m_player->BindKeys();
 }
 
-// 0x0046a770 (outside the race mode). TODO: the pads; Super Meat World's
+// 0x0046a770 (outside the race mode). TODO: Super Meat World's
 // levels (chapter 9, 0x004a0000 / 0x004a1140); the demo's end
 // (0x004539c0 / 0x004c65f0); the short at chapter +0x18.
 void GSuperMeatBoy::NextLevel()
@@ -494,8 +513,9 @@ void GSuperMeatBoy::ShowGame()
     if (m_player)
         m_player->BindKeys();   // 0x004e28e0 (TODO: race mode, DAT_0070aca8)
     // The game's keys: backspace back to the map, "p" and escape pause.
-    // (The race mode has none of them.) TODO: pad 7 (start) pauses too
-    // (0x00504c80); the race mode's countdown sounds.
+    // (The race mode has none of them.) Start pauses on the pad. TODO:
+    // the race mode's countdown sounds.
+    PlayerPad()->SetButtonCallback(PADBUTTON_START, OnPauseKey, nullptr);
     if (g_keyboard) {
         g_keyboard->SetCallback(0x13, OnLevelQuitKey, nullptr);
         g_keyboard->SetCallback(0x61, OnPauseKey, nullptr);
@@ -632,6 +652,8 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
 // The pause menu
 
 int g_gameShown = 0;                // DAT_0070a1c8
+static void* g_padButtons = nullptr;  // DAT_0070a218 the pad's, while paused
+static void* g_padPovs = nullptr;     // DAT_0070a21c
 static void* g_gameKeys = nullptr;  // DAT_0070a220 the game's keys while paused
 static int g_pausedState = 0;       // DAT_0070a224 the game's state under the pause
 
@@ -669,7 +691,7 @@ void OnPauseKey(KeyState* key, void*)
 // are)
 void GSuperMeatBoy::OpenPauseMenu()
 {
-    // TODO: the pads (0x00505010 / 0x00504d00).
+    PlayerPad()->SaveCallbacks(&g_padButtons, &g_padPovs);   // 0x00504d00
     if (g_keyboard)
         g_keyboard->SaveCallbacks(&g_gameKeys);   // 0x004f6aa0
     g_menu->OpenPause(0);   // 0x004cbdd0
@@ -683,7 +705,7 @@ void GSuperMeatBoy::OpenPauseMenu()
 void GSuperMeatBoy::ClosePauseMenu()
 {
     g_menu->ClosePause();   // 0x004c1e20
-    // TODO: the pads (0x00505010 / 0x00504e10).
+    PlayerPad()->RestoreCallbacks(&g_padButtons, &g_padPovs);   // 0x00504e10
     if (g_keyboard)
         g_keyboard->RestoreCallbacks(&g_gameKeys);   // 0x004f6bf0
     m_state = g_pausedState;
@@ -701,7 +723,9 @@ void GSuperMeatBoy::QuitToTitle()
         for (int k : kKeys)
             g_keyboard->SetCallback(k, nullptr, nullptr);
     }
-    // TODO: the pads (0x00504c80 with buttons 0, 3 and 1).
+    Joystick* pad = PlayerPad();
+    for (int button : { PADBUTTON_A, PADBUTTON_Y, PADBUTTON_B })
+        pad->SetButtonCallback(button, nullptr, nullptr);
     g_menu->LeaveForTitle();   // 0x004cd5a0
 }
 

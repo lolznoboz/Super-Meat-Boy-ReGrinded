@@ -7,11 +7,15 @@
 void Input_Init();
 void Input_Shutdown();   // 0x0052f380
 
-// 0x00507000 -> 0x0052f510: polls the devices. Only the keyboard
-// (0x0052ecc0) is rebuilt; the mouse (0x0052eb70) and pads (0x0052ef50)
-// are TODO.
+// 0x00507000 -> 0x0052f510: polls the devices: the pads (0x0052eb70,
+// engine/Joystick.h) and the keyboard (0x0052ecc0); the mouse (0x0052ef50)
+// is TODO.
 void Input_Update();
 
-// Gamepads (DAT_0070c0e4, 4 x 0x1fc bytes). TODO: until DIDevices.cpp is
-// rebuilt no pad ever reports a button.
+// Whether a button of any pad went down this poll (as 0x00461c90 checks).
 bool Input_AnyPadButton();
+
+struct KeyState;
+// 0x00506aa0: one poll of a key or button: down or not, and the
+// milliseconds since the last poll.
+void Input_StepKey(KeyState& key, bool down, int elapsedMs);

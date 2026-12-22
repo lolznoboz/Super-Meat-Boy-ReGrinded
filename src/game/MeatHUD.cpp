@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\MeatHUD.cpp
 #include "engine/Audio.h"
+#include "engine/Joystick.h"
 #include "MeatHUD.h"
 #include "CutSceneManager.h"
 #include "SMBChapterData.h"
@@ -146,7 +147,11 @@ static void OnPopupCancelKey(KeyState* key, void*)
 static void OnPopupShown(const PopupMessageDesc& desc)
 {
     Flash_SetPaused(1);   // 0x00502ae0
-    // TODO: the pads' A and B buttons (0x00504d00 / 0x00504c80).
+    for (Joystick& pad : g_pads) {
+        pad.SaveCallbacks(nullptr, nullptr);   // 0x00504d00
+        pad.SetButtonCallback(PADBUTTON_A, OnPopupAcceptKey, (void*)desc.onAccept);
+        pad.SetButtonCallback(PADBUTTON_B, OnPopupCancelKey, (void*)desc.onCancel);
+    }
     if (g_keyboard) {
         g_keyboard->SaveCallbacks(nullptr);   // 0x004f6aa0
         g_keyboard->SetCallback(0x76, OnPopupAcceptKey, (void*)desc.onAccept);   // space
@@ -172,7 +177,8 @@ static void OnPopupHidden(int restoreKeys)
     if (restoreKeys == 1) {
         if (g_keyboard)
             g_keyboard->RestoreCallbacks(nullptr);   // 0x004f6bf0
-        // TODO: the pads (0x00504e10).
+        for (Joystick& pad : g_pads)
+            pad.RestoreCallbacks(nullptr, nullptr);   // 0x00504e10
     }
     PopupMessage_SetHooks(RenderPopup, StepPopup);
 }

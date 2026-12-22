@@ -2,6 +2,7 @@
 // loads of the sub-menus it owns (SMBPopupMenu.cpp,
 // SMBInternetChapterSel.cpp, SMBLeaderBoard.cpp).
 #include "SMBMenu.h"
+#include "engine/Joystick.h"
 #include "CutSceneManager.h"
 #include "SMBChapterData.h"
 #include "SuperMeatBoy.h"
@@ -464,6 +465,7 @@ static void OnTitleKey(KeyState* key, void*)
         return;
     // TODO: the original first makes sure a profile is signed in
     // (0x00505030), and signs one in otherwise.
+    Pads_Reset();   // 0x00504db0 on the four pads
     g_menu->StartPressed();
 }
 
@@ -480,7 +482,12 @@ void GSMBMenu::ShowTitle(int keepState)
         g_keyboard->SetCallback(0x76, OnTitleKey, nullptr);   // space
         g_keyboard->SetCallback(0x6c, OnTitleKey, nullptr);   // enter
     }
-    // TODO: 0x004c8840(1), the main menu items' clips (+0x5cc ...), the
+    // 0x004c8840(1): the player's pad is free again, and A or start on any
+    // pad starts.
+    PlayerPad_Reset();   // 0x00505040
+    Pads_SetButtonCallback(PADBUTTON_A, OnTitleKey, nullptr);
+    Pads_SetButtonCallback(PADBUTTON_START, OnTitleKey, nullptr);
+    // TODO: the main menu items' clips (+0x5cc ...), the
     // "profile changed" popup, and when keepState is 0 restarting four
     // clips (0x00503900).
     if (keepState == 0)
@@ -496,7 +503,8 @@ void GSMBMenu::HideTitle()
         g_keyboard->SetCallback(0x6c, nullptr, nullptr);
     }
     RenderLayer_Remove(this);
-    // TODO: the pad bindings (0x00504c80).
+    Pads_SetButtonCallback(PADBUTTON_A, nullptr, nullptr);
+    Pads_SetButtonCallback(PADBUTTON_START, nullptr, nullptr);
 }
 
 // 0x004c9690 / 0x004c9850 / 0x004c9730: the main menu's keys.
@@ -532,7 +540,9 @@ void GSMBMenu::ShowMainMenu(int keepState)
         g_keyboard->SetCallback(0x1f, OnMainMenuDownKey, nullptr);     // down
         g_keyboard->SetCallback(0x7f, OnMainMenuUpKey, nullptr);       // up
     }
-    // TODO: the same on each pad (0x00504c80 / 0x00504cc0).
+    Pads_SetButtonCallback(PADBUTTON_A, OnMainMenuSelectKey, nullptr);
+    Pads_SetPovCallback(PADPOV_DOWN, OnMainMenuDownKey, nullptr);
+    Pads_SetPovCallback(PADPOV_UP, OnMainMenuUpKey, nullptr);
     if (keepState == 0) {
         m_mainMenu->Restart();
         PlayTitleMusic();
@@ -676,7 +686,9 @@ void GSMBMenu::HideMainMenu()
         g_keyboard->SetCallback(0x7f, nullptr, nullptr);
         g_keyboard->SetCallback(0x1f, nullptr, nullptr);
     }
-    // TODO: the pads' bindings (0x00504c80 / 0x00504cc0).
+    Pads_SetButtonCallback(PADBUTTON_A, nullptr, nullptr);
+    Pads_SetPovCallback(PADPOV_UP, nullptr, nullptr);
+    Pads_SetPovCallback(PADPOV_DOWN, nullptr, nullptr);
     if (m_unk1038 == 0 && previous != MENU_TITLE_BACK) {
         g_titleMusicInstance.Stop();
     }
@@ -804,7 +816,8 @@ static void OnWorldSelectKey(KeyState* key, void*)
     if (g_menu->m_state == MENU_LEVELSELECT || g_menu->m_state == 0x15)
         return;
     g_menu->PickChapter();
-    // TODO: the pads' A and B buttons (0x00504c80).
+    PlayerPad()->SetButtonCallback(PADBUTTON_A, nullptr, nullptr);
+    PlayerPad()->SetButtonCallback(PADBUTTON_B, nullptr, nullptr);
     if (g_keyboard)
         g_keyboard->SetCallback(0x23, nullptr, nullptr);   // escape
 }
@@ -815,6 +828,8 @@ static void OnWorldBackKey(KeyState* key, void*)
     if (key->state != KEYSTATE_PRESSED)
         return;
     g_menu->LeaveWorldMap();
+    PlayerPad()->SetButtonCallback(PADBUTTON_A, nullptr, nullptr);
+    PlayerPad()->SetButtonCallback(PADBUTTON_B, nullptr, nullptr);
     if (g_keyboard) {
         g_keyboard->SetCallback(0x23, nullptr, nullptr);
         g_keyboard->SetCallback(0x76, nullptr, nullptr);
@@ -845,8 +860,12 @@ static void OnWorldRightKey(KeyState* key, void*)
 // 0x004c88d0
 void GSMBMenu::BindWorldMapKeys()
 {
-    // TODO: the pads (0x00504c80 / 0x00504cc0), and in the menu's level
-    // start mode button 2 (0x004c9a60).
+    Joystick* pad = PlayerPad();
+    pad->SetButtonCallback(PADBUTTON_A, OnWorldSelectKey, nullptr);
+    pad->SetButtonCallback(PADBUTTON_B, OnWorldBackKey, nullptr);
+    pad->SetPovCallback(PADPOV_LEFT, OnWorldLeftKey, nullptr);
+    pad->SetPovCallback(PADPOV_RIGHT, OnWorldRightKey, nullptr);
+    // TODO: in the race (DAT_0070aca8) X cycles its mode (0x004c9a60).
     if (g_keyboard) {
         g_keyboard->SetCallback(0x76, OnWorldSelectKey, nullptr);   // space
         g_keyboard->SetCallback(0x6c, OnWorldSelectKey, nullptr);   // enter
@@ -860,7 +879,11 @@ void GSMBMenu::BindWorldMapKeys()
 // 0x004c6b30
 void GSMBMenu::UnbindWorldMapKeys()
 {
-    // TODO: the pads.
+    Joystick* pad = PlayerPad();
+    pad->SetButtonCallback(PADBUTTON_A, nullptr, nullptr);
+    pad->SetButtonCallback(PADBUTTON_B, nullptr, nullptr);
+    for (int pov = 0; pov < JB_MAX_POV; ++pov)
+        pad->SetPovCallback(pov, nullptr, nullptr);
     if (g_keyboard) {
         static const int kKeys[6] = { 0x76, 0x6c, 0x71, 0x41, 0x6d, 0x23 };
         for (int key : kKeys)
@@ -986,7 +1009,11 @@ void GSMBMenu::LeaveWorldMap()
     desc.clearScreen = 0;
     g_cutSceneManager->Play(desc);
     // 0x004c69b0: every menu key off.
-    // TODO: the pads.
+    for (int pov = 0; pov < JB_MAX_POV; ++pov)
+        Pads_SetPovCallback(pov, nullptr, nullptr);
+    static const int kButtons[5] = { PADBUTTON_A, PADBUTTON_X, PADBUTTON_B, PADBUTTON_Y, PADBUTTON_START };
+    for (int button : kButtons)
+        Pads_SetButtonCallback(button, nullptr, nullptr);
     if (g_keyboard) {
         static const int kKeys[12] = { 0x7f, 0x1f, 0x41, 0x6d, 0x76, 0x6c,
                                        0x43, 0x6f, 0x1b, 0x71, 0x23, 0x83 };

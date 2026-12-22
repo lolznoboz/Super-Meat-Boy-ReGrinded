@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\SMBSettingsMenu.cpp
 #include "SMBSettingsMenu.h"
+#include "engine/Joystick.h"
 #include "SMBChapter.h"
 #include "SMBChapterData.h"
 #include "SMBMenu.h"
@@ -90,7 +91,9 @@ void SMBSettingsMenu::Close()
 {
     if (m_busy == 1)
         return;
-    // TODO: the pads (0x00504c80 / 0x00504cc0).
+    Pads_SetButtonCallback(PADBUTTON_A, nullptr, nullptr);
+    Pads_SetPovCallback(PADPOV_LEFT, nullptr, nullptr);
+    Pads_SetPovCallback(PADPOV_RIGHT, nullptr, nullptr);
     if (g_keyboard) {
         g_keyboard->SetCallback(0x41, nullptr, nullptr);
         g_keyboard->SetCallback(0x6d, nullptr, nullptr);
@@ -372,9 +375,13 @@ static void OnDeleteSaveKey(KeyState* key, void* arg)
 }
 
 // 0x004d42e0 (with 0x004d4040, 0x004d4220, 0x004d4440, 0x004d3f90,
-// 0x004d4100, 0x004d3ee0 and 0x004d3e30 for each row). TODO: the pads.
+// 0x004d4100, 0x004d3ee0 and 0x004d3e30 for each row). The pads' d-pad
+// left / right and A do the same on every pad.
 void SMBSettingsMenu::BindRowKeys()
 {
+    Pads_SetPovCallback(PADPOV_LEFT, nullptr, nullptr);
+    Pads_SetPovCallback(PADPOV_RIGHT, nullptr, nullptr);
+    Pads_SetButtonCallback(PADBUTTON_A, nullptr, nullptr);
     if (!g_keyboard)
         return;
     g_keyboard->SetCallback(0x41, nullptr, nullptr);   // left
@@ -383,6 +390,9 @@ void SMBSettingsMenu::BindRowKeys()
     g_keyboard->SetCallback(0x6c, nullptr, nullptr);   // enter
     auto bind = [](KeyCallback left, void* leftArg, KeyCallback right, void* rightArg,
                    KeyCallback select, void* selectArg) {
+        Pads_SetPovCallback(PADPOV_LEFT, left, leftArg);
+        Pads_SetPovCallback(PADPOV_RIGHT, right, rightArg);
+        Pads_SetButtonCallback(PADBUTTON_A, select, selectArg);
         g_keyboard->SetCallback(0x41, left, leftArg);
         g_keyboard->SetCallback(0x6d, right, rightArg);
         g_keyboard->SetCallback(0x76, select, selectArg);

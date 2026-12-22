@@ -2,6 +2,7 @@
 #define DIRECTINPUT_VERSION 0x0800
 #include <stdlib.h>
 #include "Input.h"
+#include "Joystick.h"
 #include "Keyboard.h"
 #include "Engine.h"
 #include "Log.h"
@@ -86,7 +87,7 @@ void Keyboard::RestoreCallbacks(void** in)
 }
 
 // 0x00506aa0
-static void StepKey(KeyState& key, bool down, int elapsedMs)
+void Input_StepKey(KeyState& key, bool down, int elapsedMs)
 {
     if (down) {
         key.heldMs += elapsedMs;
@@ -171,7 +172,7 @@ static void PollKeyboard()
     uint8_t pressedScan = 0;
     for (int i = 0; i < KEY_COUNT; ++i) {
         KeyState& key = kb->m_keys[i];
-        StepKey(key, (keys[kKeyScanCodes[i]] & 0x80) != 0, elapsed);
+        Input_StepKey(key, (keys[kKeyScanCodes[i]] & 0x80) != 0, elapsed);
         if (key.state == KEYSTATE_PRESSED) {
             pressedScan = kKeyScanCodes[i];
             anyPressed = true;
@@ -201,14 +202,20 @@ static void PollKeyboard()
     lastPoll = now;
 }
 
-// 0x00507000 (0x0052f510: mouse 0x0052eb70, pads 0x0052ef50, keyboard)
+// 0x00507000 (0x0052f510: pads 0x0052eb70, mouse 0x0052ef50, keyboard)
 void Input_Update()
 {
+    Input_PollPads();
+    // TODO: the mouse (0x0052ef50).
     PollKeyboard();
     // TODO: the rest of 0x00507000 steps the input module's mapped actions.
 }
 
+// Part of 0x00461c90: a button of any pad went down this poll.
 bool Input_AnyPadButton()
 {
+    for (int i = 0; i < PAD_COUNT; ++i)
+        if (g_pads[i].m_anyPressed == 1)
+            return true;
     return false;
 }

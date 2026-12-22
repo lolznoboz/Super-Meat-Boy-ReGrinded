@@ -1,6 +1,7 @@
 // SuperMeatBoy\Src\SMBMenu.cpp: the character select, shown between the
 // level select and the level when more than one character is unlocked.
 #include "SMBMenu.h"
+#include "engine/Joystick.h"
 #include "CutSceneManager.h"
 #include "SMBChapter.h"
 #include "SMBChapterData.h"
@@ -219,11 +220,15 @@ void GSMBMenu::OpenCharacterMenu()
     m_state = MENU_CHARACTERS_IN;
 }
 
-// 0x004cb8b0. TODO: the pads; the cheat code trackers (0x00506d60 on
+// 0x004cb8b0. TODO: the cheat code trackers (0x00506d60 on
 // DAT_0070ae58 ...); +0x101c and its list.
 void GSMBMenu::ShowCharacterMenu(int keepState)
 {
     UnbindMenuKeys();   // 0x004c69b0
+    Joystick* pad = PlayerPad();
+    pad->SetPovCallback(PADPOV_LEFT, OnCharacterLeft, nullptr);
+    pad->SetPovCallback(PADPOV_RIGHT, OnCharacterRight, nullptr);
+    pad->SetButtonCallback(PADBUTTON_A, OnCharacterSelect, nullptr);
     if (g_keyboard) {
         g_keyboard->SetCallback(0x41, OnCharacterLeft, nullptr);     // left
         g_keyboard->SetCallback(0x6d, OnCharacterRight, nullptr);    // right
@@ -271,6 +276,12 @@ void GSMBMenu::PickCharacter()
     m_state = MENU_CHARACTER_PICKED;
     m_charSelect->m_time = 0.0f;
     // 0x004c1cc0: the keys off.
+    Joystick* pad = PlayerPad();
+    pad->SetPovCallback(PADPOV_LEFT, nullptr, nullptr);
+    pad->SetPovCallback(PADPOV_RIGHT, nullptr, nullptr);
+    pad->SetButtonCallback(PADBUTTON_A, nullptr, nullptr);
+    pad->SetPovCallback(PADPOV_UP, nullptr, nullptr);
+    pad->SetPovCallback(PADPOV_DOWN, nullptr, nullptr);
     if (g_keyboard) {
         static const int kKeys[4] = { 0x41, 0x6d, 0x76, 0x6c };
         for (int k : kKeys)

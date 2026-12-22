@@ -76,6 +76,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/AudioEffects.cpp
     src/engine/XAudioWin.cpp
     src/platform/win32/PlatformAudio_XAudio2.cpp
+    src/platform/win32/PlatformInput_XInput.cpp
     src/engine/Camera.cpp
     src/engine/D3DGraphics.cpp
     src/engine/Engine.cpp
@@ -85,6 +86,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Keyboard.cpp
     src/engine/LevelBase.cpp
     src/engine/Input.cpp
+    src/engine/Joystick.cpp
     src/engine/PopupMessage.cpp
     src/engine/UILabel.cpp
     src/engine/Loader.cpp
@@ -108,7 +110,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Win32/UserProfile.cpp
 )
 target_include_directories(SuperMeatBoy PRIVATE src)
-target_link_libraries(SuperMeatBoy winmm shell32 ole32 dinput8 dxguid)
+target_link_libraries(SuperMeatBoy winmm shell32 ole32 dinput8 dxguid xinput9_1_0)
 
 # Audio: XAudio2 2.9 from Microsoft's XAudio2Redist NuGet package, which
 # ships xaudio2_9redist.dll next to the exe and runs on Windows 7 SP1 and

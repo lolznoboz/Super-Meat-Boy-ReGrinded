@@ -1,6 +1,7 @@
 // Src\Engine.cpp: engine start-up, main loop and shutdown.
 #include "Engine.h"
 #include "Input.h"
+#include "Joystick.h"
 #include "Animation.h"
 #include "Audio.h"
 #include "FontEmitter.h"
@@ -501,8 +502,23 @@ void Engine::Update()
     StepTiming();
     if (!m_ticked)
         return;
-    Input_Update();   // 0x00507000
-    // TODO: the pads while a message box is up (0x005069f0).
+    // While a message box is up the pads always answer; otherwise, until a
+    // pad has taken the player, the first one pressed may take it and the
+    // input is read again with its callbacks on.
+    if (SMB_1::PopupMessage_IsOpen()) {
+        Input_SetPadCallbacks(1);   // 0x005069f0
+        Input_Update();             // 0x00507000
+    } else {
+        Input_Update();
+        if (!PlayerPad_Claimed()) {
+            for (int i = 0; i < PAD_COUNT; ++i) {
+                if (g_pads[i].m_anyPressed == 1 && PlayerPad_Claim(&g_pads[i])) {
+                    Input_SetPadCallbacks(1);
+                    Input_Update();
+                }
+            }
+        }
+    }
     if (SMB_1::g_audio)
         SMB_1::g_audio->Update();   // 0x004fca80
     SMB_1::ClipEvents_Run();   // 0x005040f0

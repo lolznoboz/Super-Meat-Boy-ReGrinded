@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\SMBPopupMenu.cpp: the menus' popup screens.
 #include "SMBPopupMenu.h"
+#include "engine/Joystick.h"
 #include "ReplayRecorder.h"
 #include "SMBChapter.h"
 #include "SMBChapterData.h"
@@ -91,8 +92,12 @@ static void OnPopupMenuCloseKey(KeyState* key, void* arg)
 void SMBPopupMenu::Open()
 {
     m_flags = (m_flags & 0xfffffc01) | 1;
-    // TODO: the pads (0x00504d00 / 0x00504c80 with 0x004d1110 on B), for
-    // every pad or, in the race mode (DAT_0070aca8), the racer's.
+    // TODO: in the race mode (DAT_0070aca8) only the racer's pad.
+    for (int i = 0; i < PAD_COUNT; ++i) {
+        g_pads[i].SaveCallbacks(&m_savedButtons[i], &m_savedPovs[i]);
+        if ((m_flags & 0xffc00) == 0x400)
+            g_pads[i].SetButtonCallback(PADBUTTON_B, OnPopupMenuCloseKey, this);   // 0x004d1110
+    }
     if (g_keyboard) {
         g_keyboard->SaveCallbacks(&m_savedKeys);   // 0x004f6aa0
         if ((m_flags & 0xffc00) == 0x400)
@@ -117,7 +122,10 @@ void SMBPopupMenu::Open()
 void SMBPopupMenu::Close()
 {
     m_state = POPUPMENU_OUT;
-    // TODO: the pads (0x00504c80 / 0x00504e10).
+    for (int i = 0; i < PAD_COUNT; ++i) {
+        g_pads[i].SetButtonCallback(PADBUTTON_B, nullptr, nullptr);
+        g_pads[i].RestoreCallbacks(&m_savedButtons[i], &m_savedPovs[i]);
+    }
     if (g_keyboard) {
         g_keyboard->SetCallback(0x23, nullptr, nullptr);
         g_keyboard->RestoreCallbacks(&m_savedKeys);   // 0x004f6bf0
@@ -435,8 +443,13 @@ void SMBCharSwitch::Open()
     }
     SMBPopupMenu::Open();
     ShowName();
-    // TODO: the pads (0x00504cc0 / 0x00504c80), and in the race mode
-    // (DAT_0070aca8) only the racer's, with the bandage count hidden.
+    // TODO: in the race mode (DAT_0070aca8) only the racer's pad, with the
+    // bandage count hidden.
+    Pads_SetPovCallback(PADPOV_UP, OnCharSwitchUpKey, this);
+    Pads_SetPovCallback(PADPOV_DOWN, OnCharSwitchDownKey, this);
+    Pads_SetPovCallback(PADPOV_LEFT, OnCharSwitchLeftKey, this);
+    Pads_SetPovCallback(PADPOV_RIGHT, OnCharSwitchRightKey, this);
+    Pads_SetButtonCallback(PADBUTTON_A, OnCharSwitchSelectKey, this);
     if (g_keyboard) {
         g_keyboard->SetCallback(0x7f, OnCharSwitchUpKey, this);
         g_keyboard->SetCallback(0x1f, OnCharSwitchDownKey, this);
@@ -465,7 +478,9 @@ void SMBCharSwitch::Close()
         for (int key : kCharSwitchKeys)
             g_keyboard->SetCallback(key, nullptr, nullptr);
     }
-    // TODO: the pads (0x00504cc0 / 0x00504c80).
+    for (int pov = 0; pov < JB_MAX_POV; ++pov)
+        Pads_SetPovCallback(pov, nullptr, nullptr);
+    Pads_SetButtonCallback(PADBUTTON_A, nullptr, nullptr);
     SMBPopupMenu::Close();   // 0x004cfd60
 }
 

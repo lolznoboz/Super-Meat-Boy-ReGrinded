@@ -5,6 +5,7 @@
 // The level's y axis points up: gravity (props value 7) is negative, a
 // floor is hit moving down (side 2) and a ceiling moving up (side 1).
 #include "MeatBoyCharactor.h"
+#include "engine/Joystick.h"
 #include "SMBAnimal.h"
 #include "SMBChapter.h"
 #include "MeatChunks.h"
@@ -89,28 +90,48 @@ bool IsWallTile(const LevelTile* tile)
 
 } // namespace
 
-// 0x004e28e0. TODO: the online race (DAT_0070ac90), the gamepad bindings
-// (0x00505010 / 0x00504c80 with g_padJump, g_padSpecial, the d-pad and
-// the analog stick) and the second keyboard player (DAT_006f83d4).
+// 0x004e28e0: the keyboard, then the player's pad: the configured jump
+// and special buttons, the triggers run too, the d-pad (and, with
+// "useanalog", the left stick) moves. TODO: the online race
+// (DAT_0070ac90) and the race's chosen device (DAT_0070aca8 /
+// DAT_006f83d4, which also binds start to pause).
 void MeatBoyCharactor::BindKeys()
 {
-    if (!g_keyboard)
-        return;
-    g_keyboard->SetCallback(g_keyJump, JumpKeyCallback, this);
-    g_keyboard->SetCallback(g_keySpecial, SpecialKeyCallback, this);
-    g_keyboard->SetCallback(g_keyLeft, LeftKeyCallback, this);
-    g_keyboard->SetCallback(g_keyRight, RightKeyCallback, this);
+    if (g_keyboard) {
+        g_keyboard->SetCallback(g_keyJump, JumpKeyCallback, this);
+        g_keyboard->SetCallback(g_keySpecial, SpecialKeyCallback, this);
+        g_keyboard->SetCallback(g_keyLeft, LeftKeyCallback, this);
+        g_keyboard->SetCallback(g_keyRight, RightKeyCallback, this);
+    }
+    Joystick* pad = PlayerPad();   // 0x00505010
+    pad->SetButtonCallback(PADBUTTON_Y, nullptr, nullptr);
+    pad->SetButtonCallback(g_padJump, JumpKeyCallback, this);
+    pad->SetButtonCallback(g_padSpecial, SpecialKeyCallback, this);
+    pad->SetPovCallback(PADPOV_LEFT, LeftKeyCallback, this);
+    pad->SetPovCallback(PADPOV_RIGHT, RightKeyCallback, this);
+    pad->SetButtonCallback(PADBUTTON_LT, SpecialKeyCallback, this);
+    pad->SetButtonCallback(PADBUTTON_RT, SpecialKeyCallback, this);
+    pad->m_leftStickAsPov = g_padUseAnalog;
 }
 
 // 0x004e1be0
 void MeatBoyCharactor::UnbindKeys()
 {
-    if (!g_keyboard)
-        return;
-    g_keyboard->SetCallback(g_keyJump, nullptr, nullptr);
-    g_keyboard->SetCallback(g_keySpecial, nullptr, nullptr);
-    g_keyboard->SetCallback(g_keyLeft, nullptr, nullptr);
-    g_keyboard->SetCallback(g_keyRight, nullptr, nullptr);
+    if (g_keyboard) {
+        g_keyboard->SetCallback(g_keyJump, nullptr, nullptr);
+        g_keyboard->SetCallback(g_keySpecial, nullptr, nullptr);
+        g_keyboard->SetCallback(g_keyLeft, nullptr, nullptr);
+        g_keyboard->SetCallback(g_keyRight, nullptr, nullptr);
+    }
+    Joystick* pad = PlayerPad();
+    pad->SetButtonCallback(PADBUTTON_Y, nullptr, nullptr);
+    pad->SetPovCallback(PADPOV_LEFT, nullptr, nullptr);
+    pad->SetPovCallback(PADPOV_RIGHT, nullptr, nullptr);
+    pad->SetButtonCallback(g_padJump, nullptr, nullptr);
+    pad->SetButtonCallback(g_padSpecial, nullptr, nullptr);
+    pad->SetButtonCallback(PADBUTTON_LT, nullptr, nullptr);
+    pad->SetButtonCallback(PADBUTTON_RT, nullptr, nullptr);
+    pad->m_leftStickAsPov = g_padUseAnalog;
 }
 
 // 0x004e17c0

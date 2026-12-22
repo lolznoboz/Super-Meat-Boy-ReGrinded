@@ -1,5 +1,6 @@
 // The character classes with abilities of their own. See SMBCharacters.h.
 #include "SMBCharacters.h"
+#include "engine/Joystick.h"
 #include "MeatChunks.h"
 #include "ReplayRecorder.h"
 #include "SuperMeatBoy.h"
@@ -1651,7 +1652,19 @@ void MrMinecraft::Update()
             if (vertical)
                 m_hackPending = 0;
         }
-        // TODO: the first pad's d-pad (0x00505010 +0xb8 / +0xd0).
+        // Then the player's pad's d-pad up or down.
+        if (m_hackPending == 1) {
+            Joystick* pad = PlayerPad();
+            if (pad->m_povs[PADPOV_UP].state == KEYSTATE_HELD) {
+                point[1] += reach;
+                vertical = true;
+                m_hackPending = 0;
+            } else if (pad->m_povs[PADPOV_DOWN].state == KEYSTATE_HELD) {
+                point[1] -= reach;
+                vertical = true;
+                m_hackPending = 0;
+            }
+        }
         if (((m_flags & (CHARF_LEFT | CHARF_RIGHT)) || !(m_flags & CHARF_AIRBORNE)) && !vertical) {
             point[0] += (m_flags & CHARF_FACING_LEFT) ? -reach : reach;
             m_hackPending = 0;

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "engine/Joystick.h"
 
 namespace SMB_1 {
 
@@ -59,7 +60,8 @@ protected:
     FlashLibraryInstance* m_idle = nullptr;      // +0x14
     int                   m_state = 0;           // +0x18
     uint32_t              m_flags = 0x400;       // +0x1c low 10 bits: shown; 0x400: escape closes it
-    // +0x20 .. +0x3c: the pads' saved callbacks and their ids (TODO).
+    void*                 m_savedPovs[4] = {};    // +0x20 the pads' (0x00504d00)
+    void*                 m_savedButtons[4] = {}; // +0x30
     void*                 m_savedKeys = nullptr; // +0x40 0x004f6aa0
     const wchar_t*        m_title;               // +0x44 "title"
 };

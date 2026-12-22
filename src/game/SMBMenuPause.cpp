@@ -1,6 +1,7 @@
 // SuperMeatBoy\Src\SMBMenu.cpp: the pause menu, "help & options" (on the
 // title and in the pause menu), and the menus' message boxes.
 #include "SMBMenu.h"
+#include "engine/Joystick.h"
 #include "CutSceneManager.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
@@ -140,8 +141,8 @@ void GSMBMenu::OpenPause(int keepState)
         }
     }
     if (m_unk1038 == 0) {
-        // TODO: the race mode (DAT_0070aca8) and the pads (0x00504c80 /
-        // 0x00504cc0: A select, the d-pad, start).
+        // TODO: the race mode (DAT_0070aca8), where the race's chosen
+        // device takes the keys.
         if (g_keyboard) {
             g_keyboard->SetCallback(0x76, OnPauseSelectKey, nullptr);   // space
             g_keyboard->SetCallback(0x6c, OnPauseSelectKey, nullptr);   // return
@@ -150,6 +151,12 @@ void GSMBMenu::OpenPause(int keepState)
             g_keyboard->SetCallback(0x61, OnPauseKey, nullptr);         // p
             g_keyboard->SetCallback(0x23, OnPauseKey, nullptr);         // esc
         }
+        Joystick* pad = PlayerPad();
+        pad->SetButtonCallback(PADBUTTON_A, OnPauseSelectKey, nullptr);
+        pad->SetPovCallback(PADPOV_DOWN, OnPauseDownKey, nullptr);
+        pad->SetPovCallback(PADPOV_UP, OnPauseUpKey, nullptr);
+        pad->SetButtonCallback(PADBUTTON_START, OnPauseKey, nullptr);
+        pad->SetButtonCallback(PADBUTTON_B, OnPauseKey, nullptr);
     } else {
         // TODO: the online pause menu's keys (0x004c9600, 0x004c9790,
         // 0x004c96f0).
@@ -211,7 +218,7 @@ static void OnReturnToTitleYes(void*)
     g_game->ClosePauseMenu();       // 0x00466f20
     g_game->QuitToTitle();          // 0x0046a460(0)
     PopupMessage_Close();           // 0x00454e50
-    // TODO: the pads (0x00504db0).
+    Pads_Reset();                   // 0x00504db0 on each pad
 }
 
 // 0x004c8a00: no to "return to the title?"
@@ -311,7 +318,11 @@ void GSMBMenu::ShowPauseHelp()
         g_keyboard->SetCallback(0x7f, OnPauseHelpUpKey, nullptr);
         g_keyboard->SetCallback(0x23, OnHelpBackKey, nullptr);
     }
-    // TODO: the pads (0x00504c80 / 0x00504cc0).
+    // 0x004cbca0
+    Pads_SetButtonCallback(PADBUTTON_A, OnHelpSelectKey, nullptr);
+    Pads_SetButtonCallback(PADBUTTON_B, OnHelpBackKey, nullptr);
+    Pads_SetPovCallback(PADPOV_DOWN, OnPauseHelpDownKey, nullptr);
+    Pads_SetPovCallback(PADPOV_UP, OnPauseHelpUpKey, nullptr);
     RefreshPauseHelpText();   // 0x004ca780
     m_helpSelection = HELP_HOW_TO_PLAY;
     m_pauseHelpItems[0].element->m_entry = m_pauseHelpItems[0].clipSelected;
@@ -378,7 +389,10 @@ void GSMBMenu::ShowTitleHelp()
         g_keyboard->SetCallback(0x7f, OnTitleHelpUpKey, nullptr);
         g_keyboard->SetCallback(0x23, OnHelpBackKey, nullptr);
     }
-    // TODO: the pads (0x00504c80 / 0x00504cc0).
+    Pads_SetButtonCallback(PADBUTTON_A, OnHelpSelectKey, nullptr);
+    Pads_SetButtonCallback(PADBUTTON_B, OnHelpBackKey, nullptr);
+    Pads_SetPovCallback(PADPOV_DOWN, OnTitleHelpDownKey, nullptr);
+    Pads_SetPovCallback(PADPOV_UP, OnTitleHelpUpKey, nullptr);
     RefreshTitleHelpText();   // 0x004cae30
     m_helpSelection = HELP_HOW_TO_PLAY;
     m_titleHelpItems[0].element->m_entry = m_titleHelpItems[0].clipSelected;

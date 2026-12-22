@@ -1,5 +1,6 @@
 // SMB_1::SMBReplayManager (SuperMeatBoy\Src\SMBMenu.cpp)
 #include "SMBReplayManager.h"
+#include "engine/Joystick.h"
 #include "SMBChapter.h"
 #include "SMBMenu.h"
 #include "SuperMeatBoy.h"
@@ -91,18 +92,22 @@ void SMBReplayManager::Open()
     m_watch = 0;
     m_selection = 0;
     ShowRows();
-    // TODO: the pads (0x00504c80 for each, DAT_0070c0e8).
     if (m_mode == 0) {
         PutText(m_library->FindTextField("ok"), LocalizedText_Get(4));   // "Ok"
+        Pads_SetButtonCallback(PADBUTTON_A, OnWatchKey, this);
         if (g_keyboard)
             g_keyboard->SetCallback(0x76, OnWatchKey, this);   // space
     } else {
         PutText(m_library->FindTextField("ok"), LocalizedText_Get(5));   // "Cancel"
+        Pads_SetButtonCallback(PADBUTTON_A, OnCloseKey, this);
         if (g_keyboard)
             g_keyboard->SetCallback(0x76, OnCloseKey, this);
     }
-    if (g_isDemo == 0 && g_keyboard)
-        g_keyboard->SetCallback(0x83, OnDeleteKey, this);   // w
+    if (g_isDemo == 0) {
+        Pads_SetButtonCallback(PADBUTTON_Y, OnDeleteKey, this);
+        if (g_keyboard)
+            g_keyboard->SetCallback(0x83, OnDeleteKey, this);   // w
+    }
     PutText(m_library->FindTextField("date"), LocalizedText_Get(0x46));     // "Date"
     PutText(m_library->FindTextField("cancel"), LocalizedText_Get(5));
     PutText(m_library->FindTextField("del"), LocalizedText_Get(0xb5));      // "Delete"
@@ -111,6 +116,8 @@ void SMBReplayManager::Open()
 // 0x004d1760
 void SMBReplayManager::Close()
 {
+    Pads_SetButtonCallback(PADBUTTON_A, nullptr, nullptr);
+    Pads_SetButtonCallback(PADBUTTON_Y, nullptr, nullptr);
     if (g_keyboard) {
         g_keyboard->SetCallback(0x76, nullptr, nullptr);
         g_keyboard->SetCallback(0x83, nullptr, nullptr);

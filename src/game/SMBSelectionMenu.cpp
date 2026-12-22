@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\SMBSelectionMenu.cpp
 #include "SMBSelectionMenu.h"
+#include "engine/Joystick.h"
 #include "engine/Animation.h"
 #include "engine/Engine.h"
 #include "engine/Keyboard.h"
@@ -55,7 +56,8 @@ void SMBSelectionMenu::Open()
             g_keyboard->SetCallback(0x1f, OnSelectionDownKey, this);   // down
             g_keyboard->SetCallback(0x7f, OnSelectionUpKey, this);     // up
         }
-        // TODO: the pads' d-pad (0x00504cc0 2 / 0).
+        Pads_SetPovCallback(PADPOV_DOWN, OnSelectionDownKey, this);
+        Pads_SetPovCallback(PADPOV_UP, OnSelectionUpKey, this);
     }
 }
 
@@ -67,7 +69,8 @@ void SMBSelectionMenu::Close()
             g_keyboard->SetCallback(0x1f, nullptr, nullptr);
             g_keyboard->SetCallback(0x7f, nullptr, nullptr);
         }
-        // TODO: the pads (0x00504cc0).
+        Pads_SetPovCallback(PADPOV_DOWN, nullptr, nullptr);
+        Pads_SetPovCallback(PADPOV_UP, nullptr, nullptr);
     }
     SMBPopupMenu::Close();   // 0x004cfd60
 }

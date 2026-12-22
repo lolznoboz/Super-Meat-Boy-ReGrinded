@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\SMBChapter.cpp
 #include "SMBChapter.h"
+#include "engine/Joystick.h"
 #include "CutSceneManager.h"
 #include "SMBChapterData.h"
 #include "SMBMenu.h"
@@ -350,8 +351,9 @@ void SMBChapter::SetSide(int side)
 // 0x00476e50: any key or the pad's A button skips the intro.
 static int IntroSkipPressed(void*)
 {
-    // TODO: the first pad (0x00505010(0)) button state.
-    return g_keyboard && g_keyboard->m_anyDown == 1 ? 1 : 0;
+    if (g_keyboard && g_keyboard->m_anyDown == 1)
+        return 1;
+    return PlayerPad()->m_anyPressed == 1 ? 1 : 0;
 }
 
 // 0x00475a70
@@ -593,8 +595,9 @@ bool SMBChapter::CanSwitchCharacter(int* forced) const
 // 0x00476ec0 / 0x00476f00: any key or the pad's A button skips.
 static int WarpSkipPressed(void*)
 {
-    // TODO: the first pad (0x00505010(0)) button state.
-    return g_keyboard && g_keyboard->m_anyDown == 1 ? 1 : 0;
+    if (g_keyboard && g_keyboard->m_anyDown == 1)
+        return 1;
+    return PlayerPad()->m_anyPressed == 1 ? 1 : 0;
 }
 
 static void OnWarpCovered(void* arg, int, int)   // 0x00476e90
