@@ -40,7 +40,8 @@ public:
     void Snap();
     // 0x00462760: zooms in on Meat Boy (the end of a level), outside the
     // online modes (TODO: game +0x240 < 2 is assumed).
-    void ZoomIn() { m_mode = 3; }
+    // 0x00462760: not in a warp zone (side 2 on), which goes straight on.
+    void ZoomIn();
     // 0x00462980: shakes by `amount` for `time` seconds.
     void Shake(float amount, float time) { m_shake = amount; m_shakeTime = time; }
 

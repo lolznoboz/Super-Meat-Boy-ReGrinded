@@ -514,10 +514,11 @@ void SMBPalette::DrawClip(TileLevelSetPiece* obj)
         m_pickup->Render();
         return;
     }
-    if ((obj->m_id & 0x2000) && index == m_levelEndClip) {
-        // Bandage Girl, from levelends.am (levelend2 in chapter 7). TODO:
-        // the glitch (+0x5a) and the warp zone level ends (game +0x240 /
-        // +0x23c).
+    if ((obj->m_id & 0x2000) && index == m_levelEndClip && g_chapter->m_side < 2 && g_chapter->m_chapter != 9) {
+        // Bandage Girl, from levelends.am (levelend2 in chapter 7). In a
+        // warp zone (side 2 on) and in chapter 9 she is drawn as any other
+        // obstacle instead, with the palette's own "levelend1" clip
+        // (0x00491470 on). TODO: the glitch (+0x5a).
         FlashLibraryInstance* end = g_chapter->m_chapter == 7 ? m_levelEnd2 : m_levelEnd1;   // 0x0048b5e0
         if (end) {
             end->m_position[0] = obj->m_position[0];

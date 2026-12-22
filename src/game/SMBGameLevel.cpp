@@ -255,6 +255,13 @@ void GSuperMeatBoy::LevelComplete(int warp)
     }
 }
 
+// 0x00462760
+void SMBGameCamera::ZoomIn()
+{
+    if (g_chapter->m_side < 2)   // DAT_0070a1a0 +0x240
+        m_mode = 3;
+}
+
 // 0x00466670: Dr. Fetus's clip has ended: the replay (or, in a warp zone,
 // the next level). TODO: the level editor's test play (+0x370:
 // 0x004acd30).
