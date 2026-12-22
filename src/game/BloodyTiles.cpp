@@ -95,7 +95,7 @@ void BloodyTiles::Mark(const LevelTile* tile, int side, const float* centre, int
                        FlashLibraryInstance* clip)
 {
     SMBPalette* palette = SMBPalette_Current();
-    int switchTile = palette ? palette->SwitchTile() : -1;   // +0x2eb4
+    int conveyorTile = palette ? palette->ConveyorTile() : -1;   // +0x2eb4
     int number = *tile & 0xff;
     if (palette && palette->IsSpecialTile(number))   // 0x0048cee0
         return;
@@ -104,7 +104,7 @@ void BloodyTiles::Mark(const LevelTile* tile, int side, const float* centre, int
     uint16_t word = ((const uint16_t*)tile)[1];
     if ((word & 0xc) == 0xc)   // a small slope
         return;
-    if (number == switchTile)
+    if (number == conveyorTile)   // no blood on the belts
         return;
     int record = 0;
     int corner = SlopeCorner(tile, centre);   // 0x0048bba0

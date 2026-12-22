@@ -789,8 +789,7 @@ bool MeatBoyCharactor::Move()
     m_acceleration[1] += gravity;
 
     // What the platforms hit counts as the tiles' (0x004e0df0). TODO: the
-    // replay's ghost part before it (+0x9e0: 0x00494020, 0x00492110); the
-    // special tiles pushing the character (0x00485820).
+    // replay's ghost part before it (+0x9e0: 0x00494020, 0x00492110).
     if (platformContacts.ySide != 0) {
         m_contacts.ySide = platformContacts.ySide;
         m_contacts.floorTile2 = platformContacts.floorTile2;
@@ -800,6 +799,16 @@ bool MeatBoyCharactor::Move()
         m_contacts.xSide = platformContacts.xSide;
         m_contacts.wallTile = platformContacts.wallTile;
         m_contacts.wallTile2 = platformContacts.wallTile2;
+    }
+    // The conveyor belts touched (0x00485820): one of the two side tiles,
+    // then one of the two below or above.
+    if (SMBPalette* palette = SMBPalette_Current()) {
+        bool pushed = m_contacts.wallTile && palette->PushFromConveyor(m_contacts.wallTile, this);
+        if (m_contacts.wallTile2 && !pushed)
+            palette->PushFromConveyor(m_contacts.wallTile2, this);
+        pushed = m_contacts.floorTile2 && palette->PushFromConveyor(m_contacts.floorTile2, this);
+        if (m_contacts.floorTile && !pushed)
+            palette->PushFromConveyor(m_contacts.floorTile, this);
     }
 
     // Dead: the clips below are not picked.
@@ -919,8 +928,9 @@ void MeatBoyCharactor::UpdateAirborne()
         m_flags |= CHARF_FACING_LEFT;
         if ((m_flags & (CHARF_NO_BLOOD | 0x8000)) == 0)
             g_game->m_bloodyTiles.Mark(left, 4, leftCentre, leftCorner, m_clips->effects[7]);   // 0x0046b760
-        // TODO: the crumbling blocks (0x00486160) and the special push
-        // tiles (0x00485820).
+        // TODO: the crumbling blocks (0x00486160).
+        if (SMBPalette* palette = SMBPalette_Current())
+            palette->PushFromConveyor(left, this);   // 0x00485820
         GrabWall(4);
     }
     if (IsWallTile(right) && (rightWord & 0x200) && (*right & 0xff) != 0 && (rightWord & 0xc) != 0xc &&
@@ -928,6 +938,8 @@ void MeatBoyCharactor::UpdateAirborne()
         m_flags &= ~CHARF_FACING_LEFT;
         if ((m_flags & (CHARF_NO_BLOOD | 0x8000)) == 0)
             g_game->m_bloodyTiles.Mark(right, 8, rightCentre, rightCorner, m_clips->effects[7]);
+        if (SMBPalette* palette = SMBPalette_Current())
+            palette->PushFromConveyor(right, this);   // 0x00485820
         GrabWall(8);
     } else if (!onLeft) {
         m_flags &= ~CHARF_ON_WALL;

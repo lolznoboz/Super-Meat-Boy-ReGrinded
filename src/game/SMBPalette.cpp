@@ -126,7 +126,7 @@ SMBPalette::SMBPalette(const char* name)
     // The sheet's last five cells are the special tiles.
     m_crumbleTile = m_numTiles;
     m_lockTile = m_numTiles - 1;
-    m_switchTile = m_numTiles - 2;
+    m_conveyorTile = m_numTiles - 2;
     m_onOffTile = m_numTiles - 3;
     m_missileTile = m_numTiles - 4;
     m_backgrounds.resize(CountBlocks(*m_file, "background"), nullptr);
@@ -996,8 +996,8 @@ static void PrepareTile(TileLevel* level, LevelTile* tile, int column, int row)
 }
 
 // 0x0048e000: the palette's pass over a level just made current (`build`
-// 1) or reset (0). TODO: the switch blocks' list (+0x2d90, the tiles
-// numtiles - 2) and the tile groups for the replay's ghosts.
+// 1) or reset (0). TODO: the conveyor tiles' list (+0x2d90, the tiles
+// numtiles - 2; built but never read) and the tile groups for the replay's ghosts.
 void SMBPalette::PrepareLevel(TileLevel* level, int build)
 {
     if (build == 1)

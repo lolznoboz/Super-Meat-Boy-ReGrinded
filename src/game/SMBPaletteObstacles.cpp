@@ -1516,6 +1516,30 @@ void SMBPalette::DrawEmitters(LevelRenderLayer* layer)
             entry.emitter->Draw();
 }
 
+// 0x00485820
+bool SMBPalette::PushFromConveyor(const LevelTile* tile, SceneObject2D* character) const
+{
+    if ((int)(*tile & 0xff) != m_conveyorTile)
+        return false;
+    switch ((*tile >> 12) & 3) {
+    case 1:
+        character->m_acceleration[1] += 1200.0f;
+        break;
+    case 2:
+        character->m_impulse[0] = -200.0f;
+        character->m_impulse[1] = 0.0f;
+        break;
+    case 3:
+        character->m_acceleration[1] += -1200.0f;
+        break;
+    default:
+        character->m_impulse[0] = 200.0f;
+        character->m_impulse[1] = 0.0f;
+        break;
+    }
+    return true;
+}
+
 // 0x00485160
 bool SMBPalette::OrbForce(SceneObject2D* character, const TileLevelSetPiece* orb)
 {

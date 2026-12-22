@@ -241,8 +241,8 @@ public:
 
     // 0x0048cee0: whether a tile index is one of the special tiles.
     bool IsSpecialTile(int id) const;
-    // The switch tile's number (+0x2eb4).
-    int SwitchTile() const { return m_switchTile; }
+    // The conveyor belt tile's number (+0x2eb4).
+    int ConveyorTile() const { return m_conveyorTile; }
 
 private:
     // 0x00488410: the vertex streams, tile sheet, backgrounds, parallax
@@ -343,6 +343,11 @@ public:
     // (inner force) inside the inner one, both fading to nothing at the
     // edge.
     static bool OrbForce(SceneObject2D* character, const TileLevelSetPiece* orb);
+    // 0x00485820: a conveyor belt tile carries a character touching it.
+    // Its quarter turn picks the way: 0 sets this step's push to 200 to
+    // the right, 2 to the left; 1 adds 1200 up to its acceleration, 3
+    // 1200 down. True when `tile` is a belt.
+    bool PushFromConveyor(const LevelTile* tile, SceneObject2D* character) const;
     std::vector<Fan> m_fans;                       // +0x2cb4
     std::vector<TileLevelSetPiece*> m_orbs;        // +0x2e14
 private:
@@ -371,7 +376,7 @@ private:
     int            m_crumbleBreakClip = -1;      // +0x2e9c "breakblock1break"
     int            m_lockTile = -1;              // +0x2ea0 numtiles - 1: a key's lock
     int            m_lockBreakClip = -1;         // +0x2ea4 "lockbreak"
-    int            m_switchTile = -1;            // +0x2eb4 numtiles - 2
+    int            m_conveyorTile = -1;          // +0x2eb4 numtiles - 2: a conveyor belt
     int            m_onOffTile = -1;             // +0x2ebc numtiles - 3
     int            m_onOffDisappearClip = -1;    // +0x2ec0 "onoffdisappear"
     int            m_onOffAppearClip = -1;       // +0x2ec4 "onoffappear"
