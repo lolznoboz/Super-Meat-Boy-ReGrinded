@@ -148,6 +148,14 @@ void GSuperMeatBoy::UpdateLevel()
         if (m_player)
             m_player->Appear();   // vtable +0x34
     }
+    // A level's intro card (a warp zone's lives) is still up: the level
+    // waits behind it, so nothing moves and the player cannot start until
+    // it ends. (The original holds the level here in practice; where in
+    // its code is not found yet.)
+    if (m_levelStarting == 1 && g_cutSceneManager && g_cutSceneManager->IsActive()) {
+        g_hud->Update();
+        return;
+    }
     // TODO: not while the race mode counts down (DAT_0070aca8).
     if (SMBPalette* palette = SMBPalette_Current())
         palette->Update();   // 0x00495760
