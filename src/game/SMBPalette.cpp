@@ -9,6 +9,7 @@
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Audio.h"
+#include "engine/Bounds.h"
 #include "engine/Camera.h"
 #include "engine/Engine.h"
 #include "engine/GameLocalizedText.h"
@@ -580,15 +581,55 @@ void SMBPalette::DrawClip(TileLevelSetPiece* obj)
     instance->m_time = time + obj->m_timeOffset;
     instance->m_speed = obj->m_speed;
     // TODO: five entity clips (0x0048d4f0) always play at speed 1 from
-    // obj->m_time; obstacles off screen (0x005197d0 against the camera)
-    // only advance their time.
-    Flash_SetSoundPosition(obj->m_position);   // 0x00502d70: its sounds play where it is
-    instance->Render();
+    // obj->m_time.
+    if ((obj->m_id & 0x2000) && !ObstacleOnScreen(obj, instance)) {
+        // An obstacle out of the camera's view is not drawn: its clip
+        // only moves on, so its sounds (a saw shooter's shot) are not
+        // played where nobody hears them, which would also keep the
+        // same sound of an obstacle on screen, at the same point of the
+        // same clip, from playing.
+        if (g_engine->Ticked())
+            instance->m_time = (float)(g_engine->TimeStep() * obj->m_speed + instance->m_time);   // 0x004f9950
+    } else {
+        Flash_SetSoundPosition(obj->m_position);   // 0x00502d70: its sounds play where it is
+        instance->Render();
+    }
     if (!g_engine->Ticked() || g_game->m_state == 2)
         obj->m_time = time;
     else
         obj->m_time = instance->m_time - obj->m_timeOffset;
     g_graphics->SetRenderState(RS_CULLMODE, 1);
+}
+
+// The visibility test of 0x00490b70: the clip's box (0x0048ba60, vtable
+// +0x1c: 0x005014b0's half size, which 0x00490b70 halves again, not
+// turned, centred on the object plus the box's turned centre) against the
+// camera's view box (+0x144, 0x005197d0).
+bool SMBPalette::ObstacleOnScreen(TileLevelSetPiece* obj, FlashLibraryInstance* instance) const
+{
+    // 0x0048ba60 measures the clip as placed, at the object's own time and
+    // scale (not flipped).
+    const float scale[2] = { instance->m_scale[0], instance->m_scale[1] };
+    const float time = instance->m_time;
+    instance->m_scale[0] = obj->m_scale[0];
+    instance->m_scale[1] = obj->m_scale[1];
+    instance->m_time = obj->m_time;
+    float half[2] = { 0.0f, 0.0f };
+    float centre[2] = { 0.0f, 0.0f };
+    instance->GetExtents(&half[0], &half[1], centre);   // 0x005014b0
+    instance->m_scale[0] = scale[0];
+    instance->m_scale[1] = scale[1];
+    instance->m_time = time;
+    float at[2] = { obj->m_position[0] + centre[0], obj->m_position[1] + centre[1] };   // 0x004553c0
+    half[0] *= 0.5f;   // 0x00455480
+    half[1] *= 0.5f;
+    Bounds2D box;
+    box.SetBox(at, 0.0f, half);   // 0x00517c80
+    const Camera& camera = GameCamera();
+    float eye[2] = { camera.m_eye[0], camera.m_eye[1] };
+    Bounds2D view;
+    view.SetBox(eye, 0.0f, camera.m_viewHalfSize);   // +0x144 (0x00518370)
+    return BoundsIntersect(view, box);   // 0x005197d0
 }
 
 // 0x00490b70, anything else: a set piece, a sprite of the set piece atlas.
@@ -996,12 +1037,13 @@ static void PrepareTile(TileLevel* level, LevelTile* tile, int column, int row)
 }
 
 // 0x0048e000: the palette's pass over a level just made current (`build`
-// 1) or reset (0). TODO: the conveyor tiles' list (+0x2d90, the tiles
-// numtiles - 2; built but never read) and the tile groups for the replay's ghosts.
+// 1) or reset (0). TODO: the tile groups for the replay's ghosts.
 void SMBPalette::PrepareLevel(TileLevel* level, int build)
 {
-    if (build == 1)
+    if (build == 1) {
         m_specialTiles.clear();
+        m_conveyors.clear();
+    }
     for (int column = 0; column < level->m_width; ++column) {
         for (int row = 0; row < level->m_height; ++row) {
             LevelTile* tile = level->TileAtCell(column, row);
@@ -1016,6 +1058,10 @@ void SMBPalette::PrepareLevel(TileLevel* level, int build)
                 special.column = column;
                 special.row = row;
                 m_specialTiles.push_back(special);
+            } else if (build == 1 && id == m_conveyorTile) {
+                ConveyorBelt conveyor;
+                conveyor.tile = tile;
+                m_conveyors.push_back(conveyor);
             }
         }
     }
@@ -1820,6 +1866,43 @@ void SMBPalette::DrawShots(LevelRenderLayer* layer)
     DrawFragments(layer);
 }
 
+// Part of 0x00494500: the belt clip over each conveyor tile in the camera's
+// view, turned with the tile; every belt's time moves on, on screen or not.
+void SMBPalette::DrawConveyors()
+{
+    TileLevel* level = g_game->m_level;
+    if (!level || m_conveyors.empty())
+        return;
+    const Camera& camera = GameCamera();
+    float corner[4] = {};
+    const float lowNdc[2] = { -1.0f, -1.0f };
+    const float highNdc[2] = { 1.0f, 1.0f };
+    int lowColumn, lowRow, highColumn, highRow;
+    camera.ScreenToWorld(corner, lowNdc, 0.0f);   // 0x005046c0
+    level->TileAt(corner, &lowColumn, &lowRow);   // 0x0050c560
+    camera.ScreenToWorld(corner, highNdc, 0.0f);
+    level->TileAt(corner, &highColumn, &highRow);
+    // The original compares them as 16-bit numbers, the screen's corners in
+    // either order of rows as the camera has them.
+    FlashLibraryInstance* clip = m_obstacle;
+    for (ConveyorBelt& conveyor : m_conveyors) {
+        int column, row;
+        level->CellOf(conveyor.tile, &column, &row);   // 0x0050c4e0
+        if (lowColumn <= column && column <= highColumn && highRow <= row && row <= lowRow) {
+            const uint16_t* words = (const uint16_t*)conveyor.tile;
+            clip->m_position[0] = level->m_origin[0] + (float)column * kTileSize + kTileSize * 0.5f;   // 0x0050c6a0
+            clip->m_position[1] = level->m_origin[1] + (float)row * kTileSize + kTileSize * 0.5f;
+            clip->m_scale[0] = clip->m_scale[1] = 1.0f;
+            float turn = QuarterTurns(words[0] >> 12);
+            clip->m_skew[0] = clip->m_skew[1] = turn;
+            clip->m_entry = m_conveyorClip;
+            clip->m_time = conveyor.time;
+            clip->Render();
+        }
+        conveyor.time = (float)(g_engine->TimeStep() + conveyor.time);   // 0x004f9950
+    }
+}
+
 // 0x00494500: the special tiles' part, on layer 0 outside the editor. A
 // whole tile is drawn again over the layer; a breaking one plays its
 // type's break clip, then is gone; a returning one plays the appear clip
@@ -1835,6 +1918,7 @@ void SMBPalette::DrawLayerExtras(int layerIndex)
         DrawEmitters(level->Layer(layerIndex));
     if (layerIndex != 0 || g_game->m_state == GAMESTATE_EDITOR)
         return;
+    DrawConveyors();
     BeginTiles();
     for (SpecialTile& special : m_specialTiles) {
         if (special.state == SPECIALTILE_WHOLE || special.state == SPECIALTILE_TOUCHED) {
@@ -1871,7 +1955,9 @@ void SMBPalette::DrawLayerExtras(int layerIndex)
         g_graphics->SetRenderState(RS_ZWRITEENABLE, 0);
         g_graphics->SetRenderState(RS_ZFUNC, 7);
         g_graphics->SetRenderState(RS_CULLMODE, 0);
-        // TODO: the light position (0x00502d70).
+        // Its sounds (the crumble, the block going or coming back) play
+        // where the tile is, not where the shared clip was last drawn.
+        Flash_SetSoundPosition(special.position);   // 0x00502d70
         clip->Render();
         special.clipTime = clip->m_time;
         if (clip->IsPlaying())   // 0x005028e0

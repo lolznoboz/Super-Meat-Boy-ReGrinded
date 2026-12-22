@@ -455,7 +455,10 @@ void GMeatHUD::ShowLevelName()
     if (g_game->m_devMode != 0)
         return;
     if (g_chapter->m_side > 1) {
-        g_levelText->SetFrame(100);   // 0x00501d30: no name in a warp zone
+        // No name in a warp zone: the band plays on from its last frames.
+        // (Stopping it there instead left the empty band on screen in
+        // every level after.)
+        g_levelText->PlayFrom(100);   // 0x00501d30
         return;
     }
     if (g_menu && g_menu->m_unk1038 != 0) {

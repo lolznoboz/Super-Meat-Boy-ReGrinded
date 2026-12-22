@@ -163,6 +163,11 @@ void GSuperMeatBoy::UpdateLevel()
     // it ends. (The original holds the level here in practice; where in
     // its code is not found yet.)
     if (m_levelStarting == 1 && g_cutSceneManager && g_cutSceneManager->IsActive()) {
+        // The player's step (which moves the listener) waits too: after a
+        // death the listener is still where he died, so it is put where he
+        // starts again, or the 8-bit appear sound is out of earshot.
+        if (m_player && g_audio)
+            g_audio->SetListener(m_player->CameraTarget());   // 0x004fc8e0
         g_hud->Update();
         return;
     }

@@ -383,6 +383,15 @@ private:
     int            m_missileTile = -1;           // +0x2ee4 numtiles - 4: breaks when a missile hits it
     int            m_missileBlockClip = -1;      // +0x2ee8 "missileblock"
     std::vector<SpecialTile> m_specialTiles;     // +0x2be4
+    // A conveyor belt tile and the time of its belt clip (8 bytes, the list
+    // at +0x2d90): 0x00494500 plays "convayer" over each one on screen.
+    struct ConveyorBelt
+    {
+        LevelTile* tile = nullptr;      // +0x00
+        float      time = 0.0f;         // +0x04
+    };
+    std::vector<ConveyorBelt> m_conveyors;       // +0x2d90
+    int            m_conveyorClip = -1;          // +0x2eb8 "convayer"
     int            m_tilesChanged = 0;           // +0x58 a special tile went or came back
 
     // One shooter type's clips (0x0047dc00 finds them): idle, shoot and
@@ -531,6 +540,11 @@ private:
         float outTime = 0.0f;   // +0x2ee0
     };
     SwitchClips    m_switchClips;
+    // Part of 0x00490b70: whether an obstacle's clip touches the camera's
+    // view.
+    // Part of 0x00494500: the conveyor belts' clip.
+    void DrawConveyors();
+    bool ObstacleOnScreen(TileLevelSetPiece* obj, FlashLibraryInstance* instance) const;
     // 0x0048d4f0
     bool IsSwitchClip(int clip) const;
     // The switches' part of 0x00495760.

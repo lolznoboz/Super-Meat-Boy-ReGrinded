@@ -452,6 +452,7 @@ void SMBPalette::LoadObstacleTypes()
     m_levelEndClip = lib->FindClipIndex("levelend1");
     AddObstacleType(m_levelEndClip, -1, -1, OBSTACLE_GOAL | OBSTACLE_SOLID);
 
+    m_conveyorClip = lib->FindClipIndex("convayer");   // sic
     m_bandaidClip = lib->FindClipIndex("bandaid");
     m_bandaidPickupClip = lib->FindClipIndex("bandaidpickup");
     AddObstacleType(m_bandaidClip, m_bandaidPickupClip, -1, OBSTACLE_BANDAGE | OBSTACLE_SOLID);

@@ -358,7 +358,11 @@ bool Engine::Run()
         TranslateMessage(&msg);
         DispatchMessageA(&msg);
     } else if (m_game && m_game->QuitRequested()) {
-        // falls through to the frame, like the original
+        // No message waiting: the original takes the same branch as for a
+        // message (dispatching what the first peek left in its unfilled
+        // MSG), so the quit is seen at once. A gamepad sends the window no
+        // messages, so waiting for one left "Exit" needing more presses.
+        keepRunning = false;
     } else {
         // The original checks three engine key states here (codes 0x68,
         // 0x6b, 0x40 through 0x004f6ba0) while the window has focus and
