@@ -19,6 +19,7 @@ struct VertexStream;
 namespace SMB_1 {
 
 class FlashLibrary;
+class SMBAnimals;
 class FlashLibraryInstance;
 class ParticleEmitter;
 class PropertiesFile;
@@ -113,6 +114,8 @@ public:
     int  PlatformAt(const float* point, float* centre);
     // +0xdb8: Bandage Girl was reached.
     bool LevelEnded() const { return m_levelEnded != 0; }
+    // +0x2e48: the level's animals and their clips.
+    SMBAnimals* Animals() const { return m_animals; }
     // 0x00482b10: Bandage Girl is reached (NULL: the one reached last, as
     // the replay's winning ghost does).
     void ReachGoal(TileLevelSetPiece* girl);
@@ -274,6 +277,7 @@ private:
     std::vector<FlashLibraryInstance*> m_pickups;   // +0x90 Dr. Fetus taking Bandage Girl, one per "numpickups"
     std::vector<FlashLibraryInstance*> m_pickups2;  // +0xc4 the same in chapter 7 (drfetuspickup2.am)
     FlashLibrary*  m_pickupLibrary2 = nullptr;   // the original reuses +0x74 and never frees the first
+    SMBAnimals*    m_animals = nullptr;          // +0x2e48 "animals" (0x004d4f50)
     FlashLibraryInstance* m_pickup = nullptr;    // +0xe0 the one playing
     TileLevelSetPiece* m_goal = nullptr;         // the Bandage Girl last reached (the original keeps her index)
     FlashLibraryInstance* m_glitch = nullptr;    // +0xe4 "glitch" (levelends.am)

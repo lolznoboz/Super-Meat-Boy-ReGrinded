@@ -73,6 +73,8 @@ public:
     void SetLevel(TileLevel* level);
     // The light layer goes just after tile layer 1 (part of 0x00469070).
     void InsertLightLayer();
+    // The animal layer after layer 1 (0x004f4100), under the lights.
+    void InsertAnimalLayer();
     // 0x00467db0: replaces the player with the character m_character and,
     // unless `keepPosition` (1), puts it at the level start.
     void LoadPlayer(int keepPosition);
@@ -131,6 +133,8 @@ public:
 // 0x00467ff0 / 0x00467ed0 through the game object (what the cutscene
 // player calls).
 void SetGameLayersVisible(bool visible);
+// The animal layer takes layer 0's colour (+0x36c) and shader value (+0x37c).
+void SetAnimalLayerColour(const float* colour, float shaderParam);
 
 extern GSuperMeatBoy* g_game;   // DAT_0070a1a0
 

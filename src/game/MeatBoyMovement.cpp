@@ -5,6 +5,7 @@
 // The level's y axis points up: gravity (props value 7) is negative, a
 // floor is hit moving down (side 2) and a ceiling moving up (side 1).
 #include "MeatBoyCharactor.h"
+#include "SMBAnimal.h"
 #include "SMBChapter.h"
 #include "MeatChunks.h"
 #include "MeatHUD.h"
@@ -353,6 +354,9 @@ void MeatBoyCharactor::Reset()
         // The level as it started: the palette's special tiles.
         if (SMBPalette* palette = SMBPalette_Current())
             palette->ResetLevel();   // 0x00493270
+        // The animals back where they started.
+        if (SMBAnimals* animals = Animals_Current())
+            animals->ResetAll();     // 0x004d69b0
     }
     if (!m_isClone && m_recorder) {
         // TODO: not in Super Meat World (0x004c25b0).
@@ -743,11 +747,14 @@ bool MeatBoyCharactor::Move()
         float half[2] = { m_props.values[10], m_props.values[10] };
         m_hazardBox.SetBox(m_position, 0.0f, half);
     }
-    // TODO: the entities (0x004d5470) and the boss (0x004f1a80); the
-    // debug switch DAT_0070a19c (no deaths); the replay's own rules
-    // (+0x9e0 / +0x9dc +0x34).
+    // The palette's hazards, then the animals (0x004d5470). TODO: the boss
+    // (0x004f1a80); the debug switch DAT_0070a19c (no deaths); the replay's
+    // own rules (+0x9e0 / +0x9dc +0x34).
     SMBPalette* palette = SMBPalette_Current();
-    if (palette && palette->CheckHazards(this, m_hazardBox) && CanDie()) {
+    SMBAnimals* animals = Animals_Current();
+    bool hit = (palette && palette->CheckHazards(this, m_hazardBox)) ||
+               (animals && animals->HitsPlayer(m_hazardBox));
+    if (hit && CanDie()) {
         SetAnim(ANIM_DEATH);
         if (FlashLibraryInstance* clip = CurrentClip())
             clip->Restart();

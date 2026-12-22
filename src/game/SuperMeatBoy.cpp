@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\SuperMeatBoy.cpp
 #include "SuperMeatBoy.h"
+#include "SMBAnimal.h"
 #include "CutSceneManager.h"
 #include "MeatBoyCharactor.h"
 #include "MeatHUD.h"
@@ -219,6 +220,29 @@ private:
     }
 };
 
+// AnimalLayer (0x004683e0): the level's animals, tinted like the game
+// layer, alpha blended without depth writes.
+class AnimalLayer : public RenderLayer
+{
+public:
+    void Render() override
+    {
+        g_graphics->SetFogStage(SRC_OUTCOLOR, 0, SRC_CONSTANT2, 0, OP_LERP_X);   // 0x004f2bc0
+        g_graphics->SetShaderParams(m_shaderParam, 0.0f, 0.0f, 0.0f);   // 0x004f2d20
+        g_graphics->SetPixelConstant(1, m_color);   // 0x004f2d00
+        g_graphics->SetRenderState(RS_ALPHABLENDENABLE, 1);
+        g_graphics->SetRenderState(RS_SRCBLEND, 4);
+        g_graphics->SetRenderState(RS_DESTBLEND, 5);
+        g_graphics->SetRenderState(RS_CULLMODE, 0);
+        g_graphics->SetRenderState(RS_ZWRITEENABLE, 0);
+        g_graphics->SetRenderState(RS_ZFUNC, 7);
+        GameCamera().Apply(1);   // 0x00504750
+        if (SMBAnimals* animals = Animals_Current())
+            animals->DrawAll();   // 0x004d6700
+        g_graphics->DisableFog();   // 0x004f2320
+    }
+};
+
 // RenderSetupLayer (vtable slot 1 0x004687b0): first in the list. Clears
 // the screen and, while a level is played, moves the camera.
 class RenderSetupLayer : public RenderLayer
@@ -367,7 +391,7 @@ void GSuperMeatBoy::Init()
     g_renderSetupLayer = new RenderSetupLayer;
     g_lightLayer = new LightLayer;
     g_bossLayer = new GameLayer;
-    g_animalLayer = new GameLayer;
+    g_animalLayer = new AnimalLayer;
     g_resolutionLayer = new GameLayer;
     RenderLayer_Add(g_renderSetupLayer);
     RenderLayer_Add(m_gameLayer);
@@ -453,6 +477,23 @@ void GSuperMeatBoy::InsertLightLayer()
 {
     if (m_level)
         RenderLayer_InsertAfter(g_lightLayer, m_level->Layer(1));   // 0x004f4100 / 0x0050fb80
+}
+
+void GSuperMeatBoy::InsertAnimalLayer()
+{
+    if (!m_level || !g_animalLayer)
+        return;
+    RenderLayer_Remove(g_animalLayer);   // 0x004f4550
+    RenderLayer_InsertAfter(g_animalLayer, m_level->Layer(1));
+}
+
+void SetAnimalLayerColour(const float* colour, float shaderParam)
+{
+    if (!g_animalLayer)
+        return;
+    for (int i = 0; i < 4; ++i)
+        g_animalLayer->m_color[i] = colour[i];
+    g_animalLayer->m_shaderParam = shaderParam;
 }
 
 // 0x00468110: the M key turns every sound off, or back on (DAT_0070a278).

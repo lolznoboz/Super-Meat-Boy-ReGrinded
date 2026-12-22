@@ -10,6 +10,7 @@
 #include "SMBMenu.h"
 #include "SMBPalette.h"
 #include "SMBChapterData.h"
+#include "SMBAnimal.h"
 #include "SMBEditor.h"
 #include "engine/GameLocalizedText.h"
 #include "Lighting2D.h"
@@ -74,21 +75,27 @@ static void ReadLevelTrailer(File& file, TileLevel* level, int version)
             }
         }
     }
-    // TODO: 0x004d6400 clears the animals.
+    SMBAnimals* animals = Animals_Current();
+    if (animals)
+        animals->Clear();   // 0x004d6400
     if (version > 4) {
-        int numAnimals = 0;
-        file.Read(&numAnimals, 4);
-        for (int i = 0; i < numAnimals; ++i) {
-            // TODO: the animals (0x004d56a0): type, position and (from
-            // version 6) two more pairs.
-            uint32_t type;
-            float position[2], unk[2], unk2[2];
-            file.Read(&type, 4);
-            file.Read(position, 8);
+        // The animals: type and position, and (from version 6) the pull
+        // and the starting velocity.
+        uint32_t numAnimals = 0;
+        file.ReadU32LE(numAnimals);
+        for (uint32_t i = 0; i < numAnimals; ++i) {
+            AnimalRecord record;
+            file.ReadU32LE(record.type);
+            file.ReadF32LE(record.position[0]);
+            file.ReadF32LE(record.position[1]);
             if (version > 5) {
-                file.Read(unk, 8);
-                file.Read(unk2, 8);
+                file.ReadF32LE(record.gravity[0]);
+                file.ReadF32LE(record.gravity[1]);
+                file.ReadF32LE(record.velocity[0]);
+                file.ReadF32LE(record.velocity[1]);
             }
+            if (animals)
+                animals->Add(record);   // 0x004d56a0
         }
     }
     if (version >= 7)
@@ -165,6 +172,8 @@ void GSuperMeatBoy::UpdateLevel()
         paths->Update(g_engine ? g_engine->TimeStepF() : 0.0f);   // 0x00515500
     if (m_player)
         m_player->Update();   // vtable +0x1c
+    if (SMBAnimals* animals = Animals_Current())
+        animals->UpdateAll();   // 0x004d8b00
     g_hud->Update();   // 0x00461cd0
     ++g_levelFrames;
 }
@@ -352,6 +361,8 @@ void GSuperMeatBoy::StartReplay(int force)
         palette->ResetLevel();   // 0x00493270
     m_bloodyTiles.Setup();       // 0x0046bea0: no blood
     LevelCamera().Snap();        // 0x00462830: no longer zoomed in
+    if (SMBAnimals* animals = Animals_Current())
+        animals->ResetAll();     // 0x004d69b0
     m_state = GAMESTATE_GAME;
     if (m_player)
         m_player->StartGhosts();   // 0x004e2e00
@@ -588,21 +599,23 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
     InsertLightLayer();
     if (m_lighting)
         m_lighting->SetLevel(level);   // 0x0046cd90
-    // TODO: the animal layer after layer 1; the lighting's +0x21c (the
-    // camera, unused here), 0x004d69b0, 0x004f1a70.
+    InsertAnimalLayer();   // after layer 1, before the lights
+    // TODO: the lighting's +0x21c (the camera, unused here), 0x004f1a70.
     m_bloodyTiles.Setup();   // 0x0046bea0
     if (m_player) {
         m_player->Reset();    // vtable +0x30
         m_player->Appear();   // vtable +0x34: the timer waits for it
     }
+    if (SMBAnimals* animals = Animals_Current())
+        animals->ResetAll();   // 0x004d69b0
     LevelCamera().Snap();
     // The game and animal layers take layer 0's colour.
     RenderLayer* layer0 = level->Layer(0);
     for (int i = 0; i < 4; ++i)
         m_gameLayer->m_color[i] = layer0->m_color[i];
     m_gameLayer->m_shaderParam = layer0->m_shaderParam;
-    // TODO: the animal layer (DAT_0070a1f8) too; the device callback
-    // (0x004f3570); 0x004e2870; not in the online chapter.
+    SetAnimalLayerColour(layer0->m_color, layer0->m_shaderParam);
+    // TODO: the device callback (0x004f3570); not in the online chapter.
     // 0x004e2d70: a new recording.
     g_replayRecorder->Clear();           // 0x004bb590
     g_replayRecorder->SetRecording(1);   // 0x004bb5e0

@@ -1,6 +1,7 @@
 // SuperMeatBoy\Src\SMBPalette.cpp (the parts that draw a level)
 #include "SMBPalette.h"
 #include "Lighting2D.h"
+#include "SMBAnimal.h"
 #include "SMBChapterData.h"
 #include "SMBGameCamera.h"
 #include "MeatHUD.h"
@@ -178,7 +179,15 @@ SMBPalette::SMBPalette(const char* name)
             m_transitions.push_back(t);
         }
     }
-    // TODO: "animals" (0x004d4f50, /Animals/).
+    // The animals: their clips come from /Animals/<animationpackage>.
+    m_animals = new SMBAnimals;   // 0x004d4f50
+    block = nullptr;
+    m_file->FindBlock(&block, "animals");
+    if (block) {
+        const char* package = Value(block, "animationpackage");
+        std::string path = PlatformPath((std::string("/Animals/") + (package ? package : "")).c_str());   // 0x00453d80
+        m_animals->LoadClips(path.c_str());   // 0x004d5cc0
+    }
     block = nullptr;
     m_file->FindBlock(&block, "Pickup");
     if (block) {
@@ -211,6 +220,7 @@ SMBPalette::~SMBPalette()
         delete clip;
     for (FlashLibraryInstance* clip : m_pickups2)
         delete clip;
+    delete m_animals;
     delete m_pickupLibrary2;
     delete m_pickupLibrary;
     for (Transition& t : m_transitions) {
@@ -1960,6 +1970,11 @@ SMBPalette* SMBPalette_Load(const char* name)
 SMBPalette* SMBPalette_Current()
 {
     return g_palette;
+}
+
+SMBAnimals* Animals_Current()
+{
+    return g_palette ? g_palette->Animals() : nullptr;
 }
 
 // ---------------------------------------------------------------------------
