@@ -1255,11 +1255,13 @@ void SMBPalette::UpdateAppear()
 }
 
 // 0x00484600: the first dead shot leaves the shooter 20 units out along
-// its aim. A launcher (type 3) fires every way it faces, one shot after
-// another while it has dead ones: five in all, the last the way the first
-// went.
+// its aim. `type` is the kind of shot (FIRE_*), not the shooter's type:
+// the update passes 0 for both shooters, 2 for a cannon and 3 for a
+// turret. A turret fires every way it faces, one shot after another while
+// it has dead ones: five in all, the last the way the first went.
 void SMBPalette::Fire(Shooter& shooter, int type)
 {
+    enum { FIRE_STRAIGHT = 0, FIRE_CANNON = 2, FIRE_TURRET = 3, FIRE_BUTTHOLE = 4, FIRE_LAUNCHER2 = 5 };
     const float kHalfPi = 1.5707964f;
     for (int turn = 0;; ++turn) {
         Shot* shot = nullptr;
@@ -1275,22 +1277,22 @@ void SMBPalette::Fire(Shooter& shooter, int type)
         shot->state = SHOT_FLYING;
         TileLevelSetPiece* obj = shooter.obj;
         float angle = obj->m_rotation;
-        if (type == SHOOTER_TURRET || type == SHOOTER_LAUNCHER2)
+        if (type == FIRE_CANNON || type == FIRE_LAUNCHER2)
             angle += kHalfPi;
-        else if (type == SHOOTER_LAUNCHER)
+        else if (type == FIRE_TURRET)
             angle += (float)turn * kHalfPi;
         float dir[2] = { cosf(angle), sinf(angle) };   // 0x005d0500 / 0x005d06c0
-        if (type == SHOOTER_LAUNCHER) {
+        if (type == FIRE_TURRET) {
             shot->m_dirty = 1;
             shot->rotation = angle - kHalfPi;
         }
         float pos[2] = { obj->m_position[0] + dir[0] * 20.0f, obj->m_position[1] + dir[1] * 20.0f };
         float speed = 360.0f;
-        if (type == SHOOTER_TURRET)
+        if (type == FIRE_CANNON)
             speed = 400.0f;
-        else if (type == SHOOTER_BUTTHOLE)
+        else if (type == FIRE_BUTTHOLE)
             speed = (float)obj->m_shotSpeed + 400.0f;
-        else if (type == SHOOTER_LAUNCHER2)
+        else if (type == FIRE_LAUNCHER2)
             speed = 200.0f;
         shot->m_dirty = 1;
         shot->m_position[0] = pos[0];
@@ -1300,7 +1302,7 @@ void SMBPalette::Fire(Shooter& shooter, int type)
         shot->m_drag = 0.0f;   // +0x78 (and +0x74)
         shot->clipTime = 0.0f;
         shot->type = type;
-        if (type != SHOOTER_LAUNCHER || turn >= 4)
+        if (type != FIRE_TURRET || turn >= 4)
             return;
     }
 }
@@ -1489,7 +1491,9 @@ void SMBPalette::UpdateShooters(float step)
                 shooter.state = SHOOTER_RELOADING;
                 obj->m_time = 0.0f;
                 SetClip(obj, clips.reload);
-                Fire(shooter, shooter.type);
+                // The kind of shot by shooter type (0x00498e1c on).
+                static const int kFireKind[6] = { 0, 0, 3, 2, 4, 5 };
+                Fire(shooter, kFireKind[shooter.type]);
             }
         } else if (shooter.state == SHOOTER_RELOADING) {
             if (shooter.type == SHOOTER_TURRET)

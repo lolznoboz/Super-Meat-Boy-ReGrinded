@@ -477,6 +477,7 @@ public:
     bool CanJump() const override;
     void GrabWall(int side) override;
     void Land() override;
+    void Die() override;
     void RecordFrame() override;
     void PlayFrame() override;
 

@@ -23,7 +23,7 @@ struct TileContacts
     float floorPoint2[2] = {};               // +0x20
     float wallPoint2[2] = {};                // +0x28
     float wallPoint[2] = {};                 // +0x30
-    int   skipWallTiles = 0;                 // +0x38 1: a tile hit sideways is not tested again up or down
+    int   skipWallTiles = 1;                 // +0x38 1 (as 0x00480860 sets it): a tile hit sideways is not tested again up or down
 };
 
 class SceneObject2D

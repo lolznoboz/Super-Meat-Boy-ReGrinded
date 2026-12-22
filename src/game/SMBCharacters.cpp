@@ -1807,8 +1807,8 @@ void Spelunky::DrawAsGhost(const MeatBoyCharactor&)
     DrawPuffs();
 }
 
-// 360 0x821d79f0 / 0x821d7a38 / 0x821d7450: landing, holding a wall or
-// starting over ends the flight and the count.
+// 360 0x821d79f0 / 0x821d7450: landing, holding a wall or starting over
+// ends the flight and the count.
 void Spelunky::Land()
 {
     MeatBoyCharactor::Land();
@@ -1819,6 +1819,15 @@ void Spelunky::Land()
 void Spelunky::GrabWall(int side)
 {
     MeatBoyCharactor::GrabWall(side);
+    m_flying = 0;
+    m_jumps = 0;
+}
+
+// 360 0x821d7a38 (the death, 0x821cd5f8 counts it): dying ends the flight
+// too, so the death clip plays and he starts over.
+void Spelunky::Die()
+{
+    MeatBoyCharactor::Die();
     m_flying = 0;
     m_jumps = 0;
 }
