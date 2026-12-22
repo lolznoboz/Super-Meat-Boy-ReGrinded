@@ -795,6 +795,8 @@ bool SMBPalette::EnterPortal(SceneObject2D* mover, TileLevelSetPiece* obj)
         mover->m_dirty = 1;
         mover->m_position[0] = mover->m_prevPosition[0] = pair.obj[out]->m_position[0];   // 0x004555e0
         mover->m_position[1] = mover->m_prevPosition[1] = pair.obj[out]->m_position[1];
+        if (g_game && mover == g_game->m_player)
+            LevelCamera().JumpToPlayer();
         for (TileLevelSetPiece* o : pair.obj) {
             o->m_time = 0.0f;
             o->m_timeOffset = 0.0f;

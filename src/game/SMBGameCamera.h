@@ -38,10 +38,13 @@ public:
     // 0x00462830: back on its first point at once, following again and
     // not shaking (the level start and a restart after a death).
     void Snap();
-    // 0x00462760: zooms in on Meat Boy (the end of a level), outside the
-    // online modes (TODO: game +0x240 < 2 is assumed).
-    // 0x00462760: not in a warp zone (side 2 on), which goes straight on.
+    // 0x00462760: zooms in on Meat Boy (the end of a level), not in a
+    // warp zone (side 2 on), which goes straight on.
     void ZoomIn();
+    // Meat Boy went through a portal: the next update goes straight to him
+    // instead of a quarter of the way. (Not traced in the original; the
+    // real game cuts to the far portal.)
+    void JumpToPlayer() { m_jump = 1; }
     // 0x00462980: shakes by `amount` for `time` seconds.
     void Shake(float amount, float time) { m_shake = amount; m_shakeTime = time; }
 
@@ -57,6 +60,7 @@ public:
     float        m_segmentEnd = 0.0f;    // +0xcfc
     float        m_shake = 0.0f;         // +0xd00 how far a shake moves the camera
     float        m_shakeTime = 0.0f;     // +0xd04 seconds of shaking left
+    int          m_jump = 0;             // JumpToPlayer: the next follow is all the way
 };
 
 SMBGameCamera& LevelCamera();

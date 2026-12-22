@@ -130,6 +130,16 @@ void SMBGameCamera::Update()
             }
             to[2] = m_first->position[2];
             t = 0.25f;
+            if (m_jump) {
+                // Through a portal: straight there, from Meat Boy himself
+                // (his camera target is only set on his next move).
+                if (g_game->m_player) {
+                    to[0] = g_game->m_player->m_position[0];
+                    to[1] = g_game->m_player->m_position[1];
+                }
+                t = 1.0f;
+                m_jump = 0;
+            }
             bool wide = g_aspectMode == 2 &&
                         fabsf(level->m_boundsMax[0] - level->m_boundsMin[0]) >
                         fabsf(level->m_boundsMax[1] - level->m_boundsMin[1]);
