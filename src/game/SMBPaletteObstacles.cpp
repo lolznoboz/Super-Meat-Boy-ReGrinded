@@ -7,6 +7,8 @@
 #include "engine/Animation.h"
 #include "engine/Bounds.h"
 #include "engine/Engine.h"
+#include "engine/Graphics.h"
+#include "engine/Matrix.h"
 #include "engine/Log.h"
 #include "engine/VertexBuffer.h"
 
@@ -20,6 +22,406 @@ static void SetObjectClip(TileLevelSetPiece* obj, int clip)
 {
     obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (clip & 0xff));
 }
+
+// ---------------------------------------------------------------------------
+// The particle, smoke and quake markers' effects
+
+// SMB_1::ParticleEmitter (vtable 0x00685eb4).
+class ParticleEmitter
+{
+public:
+    virtual ~ParticleEmitter() {}
+    virtual void Draw() = 0;                         // +0x04
+    virtual void Update() = 0;                       // +0x08
+    virtual void Reset() = 0;                        // +0x0c
+    virtual void SetPosition(const float* pos) = 0;  // +0x10
+
+    TileLevel* m_level = nullptr;   // +0x04 the level sparks bounce in
+    int        m_enabled = 1;       // +0x08
+};
+
+namespace {
+
+// SMB_1::QuakeEmitter (0x1c bytes; 0x004d8d20, vtable 0x00685ecc): shakes
+// the level's camera by `amount` from `delay` milliseconds into each
+// cycle for `length` milliseconds, then stops it and starts over.
+class QuakeEmitter : public ParticleEmitter
+{
+public:
+    QuakeEmitter(float amount, int delay, int length)
+        : m_amount(amount), m_delay(delay), m_length(length) {}
+    void Draw() override {}                          // 0x004d8de0
+    void Reset() override { m_timer = 0.0f; }        // 0x004d8df0
+    void SetPosition(const float*) override {}       // 0x004d8e00
+    // 0x004d8e10
+    void Update() override
+    {
+        float before = m_timer;
+        m_timer = (float)(uint32_t)g_engine->TimeStepMs() + m_timer;
+        if ((float)m_delay < m_timer) {
+            if ((float)(m_delay + m_length) < m_timer) {
+                m_timer = 0.0f;
+                LevelCamera().Shake(0.0f, 0.0f);   // 0x00462980
+                return;
+            }
+            if (before <= (float)m_delay)
+                LevelCamera().Shake(m_amount, (float)m_length * 1000.0f);
+        }
+    }
+
+private:
+    float m_amount;          // +0x0c obj->m_interval
+    int   m_delay;           // +0x10 obj->m_delay
+    int   m_length;          // +0x14 obj->m_shotSpeed
+    float m_timer = 0.0f;    // +0x18 milliseconds
+};
+
+// SMB_1::SmokeEmitter (0x116c bytes; 0x004d9970, vtable 0x00685f14): a
+// puff of the obstacles' smoke clip every `interval` seconds, at the
+// marker, drifting, turned at random, growing to its size and fading out.
+class SmokeEmitter : public ParticleEmitter
+{
+public:
+    struct Puff   // 0x2c bytes, from +0x0c
+    {
+        float position[4] = {};   // +0x00
+        float velocity[2] = {};   // +0x10
+        float rotation = 0.0f;    // +0x18
+        float size = 0.0f;        // +0x1c
+        float scale = 0.0f;       // +0x20 grows to size
+        int   life = 0;           // +0x24 milliseconds
+        int   age = 0;            // +0x28
+    };
+
+    SmokeEmitter(const float* colour, float speedX, float speedY, int maxLife, int minLife,
+                 float interval, TileLevelSetPiece* obj, FlashLibraryInstance* sprite)
+        : m_maxLife(maxLife), m_minLife(minLife), m_interval(interval), m_obj(obj),
+          m_sprite(sprite), m_timer(interval)
+    {
+        memcpy(m_colour, colour, sizeof(m_colour));
+        m_speed[0] = speedX;
+        m_speed[1] = speedY;
+    }
+
+    // 0x004d9d10
+    void Draw() override
+    {
+        if (!m_sprite)
+            return;
+        for (Puff& puff : m_puffs) {
+            if (puff.life < puff.age)
+                continue;
+            float fade = 1.0f - (float)puff.age / (float)puff.life;
+            if (fade < 0.0f)
+                fade = 0.0f;
+            m_sprite->m_position[0] = puff.position[0];
+            m_sprite->m_position[1] = puff.position[1];
+            m_sprite->m_position[2] = puff.position[2];
+            m_sprite->m_unk30 = puff.position[3];
+            m_sprite->m_colorMult[0] = m_colour[0];
+            m_sprite->m_colorMult[1] = m_colour[1];
+            m_sprite->m_colorMult[2] = m_colour[2];
+            m_sprite->m_colorMult[3] = fade;
+            m_sprite->m_scale[0] = m_obj->m_scale[0] * puff.scale;
+            m_sprite->m_scale[1] = m_obj->m_scale[1] * puff.scale;
+            m_sprite->m_skew[0] = puff.rotation;
+            m_sprite->m_skew[1] = puff.rotation;
+            m_sprite->Render();
+        }
+    }
+
+    // 0x004d9f50
+    void Update() override
+    {
+        m_timer = m_timer - g_engine->TimeStepF();
+        if (m_timer <= 0.0f) {
+            Spawn();
+            m_timer = m_interval;
+        }
+        for (Puff& puff : m_puffs) {
+            if (puff.life < puff.age)
+                continue;
+            puff.age += g_engine->TimeStepMs();
+            puff.position[0] = g_engine->TimeStepF() * puff.velocity[0] + puff.position[0];
+            puff.position[1] = g_engine->TimeStepF() * puff.velocity[1] + puff.position[1];
+            float scale = puff.scale + 0.01f;
+            if (puff.size <= puff.scale + 0.01f)
+                scale = puff.size;
+            puff.scale = scale;
+        }
+    }
+
+    // 0x004d9f10
+    void Reset() override
+    {
+        for (Puff& puff : m_puffs)
+            puff.age = 0;
+        m_timer = m_interval;
+    }
+
+    void SetPosition(const float*) override {}   // 0x004d9f40
+
+private:
+    // 0x004d9c00: into the first spent slot.
+    void Spawn()
+    {
+        for (Puff& puff : m_puffs) {
+            if (!(puff.life < puff.age))
+                continue;
+            memcpy(puff.position, m_obj->m_position, sizeof(puff.position));
+            puff.velocity[0] = ((float)RandomInt(75, 100) / 100.0f) * m_speed[0];   // 0x00452f00
+            puff.velocity[1] = ((float)RandomInt(75, 100) / 100.0f) * m_speed[1];
+            puff.life = RandomInt(m_minLife, m_maxLife);
+            puff.age = 0;
+            puff.rotation = ((float)RandomInt(0, 100) / 100.0f) * 3.1415927f * 2.0f;
+            puff.scale = 0.0f;
+            puff.size = (float)RandomInt(75, 100) / 100.0f;
+            return;
+        }
+    }
+
+    Puff  m_puffs[100];
+    float m_colour[4];                  // +0x113c
+    float m_speed[2];                   // +0x114c
+    int   m_maxLife;                    // +0x1154
+    int   m_minLife;                    // +0x1158
+    float m_interval;                   // +0x115c seconds between puffs
+    TileLevelSetPiece* m_obj;           // +0x1160
+    FlashLibraryInstance* m_sprite;     // +0x1164
+    float m_timer;                      // +0x1168
+};
+
+// SMB_1::SparkEmitter (0x58 bytes; 0x0051c8e0, vtable 0x00693ff0): every
+// so often a burst of sparks flies out of the marker, falls, bounces off
+// the level's tiles and fades; each spark is a line from where it was to
+// where it is, in the marker's colour.
+class SparkEmitter : public ParticleEmitter
+{
+public:
+    struct Spark   // 0x1c bytes
+    {
+        float velocity[2];   // +0x00
+        float position[2];   // +0x08 where it started (or last bounced)
+        float life;          // +0x10 seconds left; -1 once counted out
+        float time;          // +0x14 since it started
+        float lifeTotal;     // +0x18
+    };
+
+    SparkEmitter(const float* colour, float longLife, float shortLife, float speed,
+                 float maxWait, float minWait, int count, int burst)
+        : m_longLife(longLife), m_shortLife(shortLife), m_speed(speed), m_maxWait(maxWait),
+          m_minWait(minWait), m_count(count), m_burst(burst)
+    {
+        memcpy(m_colour, colour, sizeof(m_colour));
+        m_sparks = (Spark*)calloc(m_count, sizeof(Spark));
+        CreateBuffers();
+        // TODO: the device callbacks (0x004f3570 with 0x0051cd10, 0x004f3610
+        // with 0x0051ce00), as for the lasers' beams.
+    }
+
+    // 0x0051cae0 / 0x0051ca20
+    ~SparkEmitter() override
+    {
+        FreeBuffers();
+        free(m_sparks);
+    }
+
+    // 0x0051cc30
+    void Draw() override
+    {
+        if (!m_enabled || m_alive <= 0 || !m_stream)
+            return;
+        g_graphics->ClearPixelStages();   // 0x004f2af0
+        g_graphics->ClearTexGens();       // 0x004f2b10
+        g_graphics->SetRenderState(RS_CULLMODE, 0);
+        g_graphics->SetRenderState(RS_SRCBLEND, 4);
+        g_graphics->SetRenderState(RS_DESTBLEND, 5);
+        g_graphics->EditMatrix(0).SetIdentity();   // 0x004f2690, 0x00450920
+        g_graphics->SetPixelStage(4, 0, 0, 0, 0, 1, -1);
+        g_graphics->Draw(m_stream, nullptr);   // 0x004f2390
+    }
+
+    // 0x0051ce50
+    void Update() override
+    {
+        if (!m_enabled)
+            return;
+        m_timer = m_timer - g_engine->TimeStepF();
+        if (m_timer < 0.0f) {
+            Spawn();
+            int wait = RandomInt((int)(m_minWait * 1000.0f), (int)(m_maxWait * 1000.0f));
+            m_timer = (float)wait / 1000.0f;
+        }
+        if (!m_buffers[0] || !m_buffers[1] || !m_stream)
+            return;
+        float* v = (float*)VertexBuffer_Lock(m_buffers[0]);   // 0x00515e60
+        int vertices = 0;
+        for (int i = 0; v && i < m_count; ++i) {
+            Spark& spark = m_sparks[i];
+            if (spark.life <= 0.0f) {
+                if (spark.life != -1.0f) {
+                    spark.life = -1.0f;
+                    --m_alive;
+                }
+                continue;
+            }
+            float next = g_engine->TimeStepF() + spark.time;
+            float prev = spark.time - g_engine->TimeStepF();
+            float now[2] = { spark.position[0] + spark.velocity[0] * spark.time,
+                             spark.position[1] + spark.velocity[1] * spark.time };
+            now[1] = now[1] - spark.time * spark.time * 550.0f;
+            float drop = next * next * 550.0f;
+            if (m_level) {
+                float before[2] = { spark.position[0] + spark.velocity[0] * prev,
+                                    spark.position[1] + spark.velocity[1] * prev };
+                before[1] = before[1] - prev * prev * 550.0f;
+                const float a[2] = { before[0], now[1] };
+                const float b[2] = { now[0], before[1] };
+                const uint8_t* down = (const uint8_t*)SolidAt(a);   // 0x0050c3e0
+                const uint8_t* side = (const uint8_t*)SolidAt(b);
+                if (*side != 0 || *down != 0) {
+                    spark.position[0] = before[0];
+                    spark.position[1] = before[1];
+                    if (*down != 0) {
+                        spark.velocity[1] = spark.velocity[1] * -0.7f;
+                    } else {
+                        spark.velocity[0] = spark.velocity[0] * -0.7f;
+                        spark.velocity[1] = (now[1] - before[1]) - drop;
+                    }
+                    spark.time = 0.0f;
+                }
+            }
+            // The fade is lerp(life / total, 1, 0), kept as the original has it.
+            float fade = spark.life / spark.lifeTotal;
+            fade = (1.0f - fade) * 0.0f + fade;
+            uint32_t r = (uint32_t)(int)(m_colour[0] * 255.0f) & 0xff;   // 0x005cf920
+            uint32_t g = (uint32_t)(int)(m_colour[1] * 255.0f) & 0xff;
+            uint32_t b = (uint32_t)(int)(m_colour[2] * 255.0f) & 0xff;
+            uint32_t colour = (((uint32_t)(int)(fade * 255.0f) << 8 | r) << 8 | g) << 8 | b;
+            v[0] = spark.position[0] + spark.velocity[0] * spark.time;
+            v[1] = spark.position[1] + spark.velocity[1] * spark.time - spark.time * spark.time * 550.0f;
+            memcpy(&v[2], &colour, 4);
+            v += 3;
+            ++vertices;
+            spark.time = g_engine->TimeStepF() + spark.time;
+            fade = spark.life / spark.lifeTotal;
+            fade = (1.0f - fade) * 0.0f + fade;
+            colour = (((uint32_t)(int)(fade * 255.0f) << 8 | r) << 8 | g) << 8 | b;
+            v[0] = spark.position[0] + spark.velocity[0] * spark.time;
+            v[1] = spark.position[1] + spark.velocity[1] * spark.time - spark.time * spark.time * 550.0f;
+            memcpy(&v[2], &colour, 4);
+            v += 3;
+            ++vertices;
+            spark.life = spark.life - g_engine->TimeStepF();
+        }
+        VertexBuffer_Unlock(m_buffers[0]);   // 0x00515f50
+        VertexBuffer* written = m_buffers[0];
+        m_buffers[0] = m_buffers[1];
+        m_buffers[1] = written;
+        m_stream->streams[0] = written;   // 0x00516270
+        m_stream->vertexCount = vertices;
+        m_stream->primitiveCount = vertices / 2;
+    }
+
+    // 0x0051ccd0
+    void Reset() override
+    {
+        memset(m_sparks, 0, m_count * sizeof(Spark));
+        m_timer = 0.0f;
+        m_alive = 0;
+    }
+
+    // 0x0051cd00
+    void SetPosition(const float* pos) override
+    {
+        m_position[0] = pos[0];
+        m_position[1] = pos[1];
+    }
+
+private:
+    const LevelTile* SolidAt(const float* pos) const
+    {
+        int column = 0, row = 0;
+        m_level->TileAt(pos, &column, &row);
+        return m_level->TileAtCell(column, row, 0);
+    }
+
+    // 0x0051cb10: `burst` sparks into the first free slots.
+    void Spawn()
+    {
+        for (int n = 0; n < m_burst; ++n) {
+            Spark* spark = nullptr;
+            for (int i = 0; i < m_count; ++i) {
+                if (!(0.0f < m_sparks[i].life)) {
+                    spark = &m_sparks[i];
+                    break;
+                }
+            }
+            if (!spark)
+                return;
+            int r = RandomInt(0, 30);   // 0x00452f00
+            float life = (1.0f - (float)r / 30.0f) * m_longLife + m_shortLife * ((float)r / 30.0f);
+            spark->life = life;
+            spark->lifeTotal = life;
+            spark->velocity[0] = (float)RandomInt((int)-m_speed, (int)m_speed);
+            spark->velocity[1] = (float)RandomInt((int)-m_speed, (int)m_speed);
+            spark->position[0] = m_position[0];
+            spark->position[1] = m_position[1];
+            spark->time = 0.0f;
+            ++m_alive;
+        }
+    }
+
+    // 0x0051cd10: two buffers of two vertices a spark, written by turns.
+    void CreateBuffers()
+    {
+        VertexBufferDesc desc = {};
+        desc.size = m_count * 24;
+        desc.stride = 12;
+        desc.usage = 5;
+        desc.frequency = 1;
+        m_buffers[0] = VertexBuffer_Create(desc);   // 0x00515d70
+        m_buffers[1] = VertexBuffer_Create(desc);
+        m_stream = VertexStream_Create(1, m_count, m_count * 2, PRIM_LINELIST, &m_buffers[1],
+                                       g_declPos2Color);   // 0x00515fb0
+    }
+
+    // 0x0051ce00
+    void FreeBuffers()
+    {
+        delete m_buffers[0];
+        delete m_buffers[1];
+        delete m_stream;   // 0x00508e30
+        m_buffers[0] = m_buffers[1] = nullptr;
+        m_stream = nullptr;
+    }
+
+    float  m_position[2] = {};          // +0x0c
+    Spark* m_sparks = nullptr;          // +0x14
+    float  m_colour[4];                 // +0x18
+    float  m_longLife;                  // +0x28 obj->m_interval
+    float  m_shortLife;                 // +0x2c half that
+    float  m_speed;                     // +0x30 obj->m_speed
+    float  m_maxWait;                   // +0x34 obj->m_unk40
+    float  m_minWait;                   // +0x38 half that
+    int    m_count;                     // +0x3c (int)obj->m_timeOffset
+    int    m_burst;                     // +0x40 obj->m_shotSpeed
+    int    m_alive = 0;                 // +0x44
+    VertexBuffer* m_buffers[2] = {};    // +0x48, +0x4c
+    VertexStream* m_stream = nullptr;   // +0x50
+    float  m_timer = 0.0f;              // +0x54
+};
+
+// 0x00458db0: 0xRRGGBB into an opaque colour.
+void UnpackColour(uint32_t packed, float* colour)
+{
+    colour[3] = 1.0f;
+    colour[0] = ((float)(packed >> 16 & 0xff) + 0.0f) / 255.0f;
+    colour[1] = ((float)(packed >> 8 & 0xff) + 0.0f) / 255.0f;
+    colour[2] = ((float)(packed & 0xff) + 0.0f) / 255.0f;
+}
+
+} // namespace
 
 uint32_t g_levelPickups = 0;   // DAT_006f6ac0: 1 the bandage was collected, 8 ...
 
@@ -134,6 +536,8 @@ void SMBPalette::LoadObstacleTypes()
     m_particleClip = lib->FindClipIndex("particle");
     m_smokeClip = lib->FindClipIndex("smoke");
     m_quakeClip = lib->FindClipIndex("quake");
+    delete m_smokeSprite;
+    m_smokeSprite = lib->FindMovieClip("smoke");   // 0x00501800
     for (int i = 0; i < 10; ++i) {
         snprintf(name, sizeof(name), "bosspos%i", i);
         m_bossPosClips[i] = lib->FindClipIndex(name);
@@ -187,6 +591,7 @@ void SMBPalette::BuildObstacles(TileLevel* level)
     m_obstacleRotations.clear();
     m_shooters.clear();
     FreeLasers();
+    FreeEmitters();
     m_buttholeKillers.clear();
     m_fragments.clear();
     m_lockBreaks.clear();
@@ -267,6 +672,45 @@ void SMBPalette::BuildObstacles(TileLevel* level)
             sw.start = obj->m_timeOffset;
             m_switches.push_back(sw);   // 0x00483910
             obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (m_switchClips.idle & 0xff));
+        }
+
+        // The effect markers (0x0048a520 on). A particle marker sprays
+        // sparks: (int)m_timeOffset of them at most, halved at medium
+        // detail; smoke puffs drift from a smoke marker; neither is made at
+        // low detail. A quake marker shakes the camera.
+        if (clip == (m_particleClip & 0xff) && m_particleClip != -1 &&
+            (g_detailLevel == DETAIL_MED || g_detailLevel == DETAIL_HIGH)) {
+            int count = (int)obj->m_timeOffset;
+            if (g_detailLevel != DETAIL_HIGH)
+                count /= 2;
+            if (count > 0) {
+                float colour[4];
+                UnpackColour((uint32_t)obj->m_delay, colour);
+                EmitterEntry entry;
+                entry.obj = obj;
+                entry.emitter = new SparkEmitter(colour, obj->m_interval, obj->m_interval * 0.5f,
+                                                 obj->m_speed, obj->m_unk40, obj->m_unk40 * 0.5f,
+                                                 count, obj->m_shotSpeed);
+                m_emitters.push_back(entry);
+            }
+        } else if (clip == (m_quakeClip & 0xff) && m_quakeClip != -1) {
+            EmitterEntry entry;
+            entry.obj = obj;
+            entry.emitter = new QuakeEmitter(obj->m_interval, obj->m_delay, obj->m_shotSpeed);
+            m_emitters.push_back(entry);
+        } else if (clip == (m_smokeClip & 0xff) && m_smokeClip != -1 &&
+                   (g_detailLevel == DETAIL_MED || g_detailLevel == DETAIL_HIGH)) {
+            float colour[4] = {};
+            UnpackColour((uint32_t)obj->m_delay, colour);
+            float interval = obj->m_speed;
+            if (g_detailLevel != DETAIL_HIGH)
+                interval = interval + 0.25f;
+            int minLife = (int)((float)(RandomInt(75, 100) * obj->m_shotSpeed) / 100.0f);
+            EmitterEntry entry;
+            entry.obj = obj;
+            entry.emitter = new SmokeEmitter(colour, obj->m_interval, obj->m_unk40, obj->m_shotSpeed,
+                                             minLife, interval, obj, m_smokeSprite);
+            m_emitters.push_back(entry);
         }
 
         // A laser starts off, its beam's vertices made (0x00488290).
@@ -1012,6 +1456,33 @@ int SMBPalette::CrushedByPlatform(SceneObject2D* mover, const Bounds2D& hazardBo
         }
     }
     return 0;
+}
+
+void SMBPalette::FreeEmitters()
+{
+    for (EmitterEntry& entry : m_emitters)
+        delete entry.emitter;
+    m_emitters.clear();
+}
+
+void SMBPalette::UpdateEmitters()
+{
+    if (g_detailLevel == DETAIL_LOW || g_detailLevel == DETAIL_ULTRALOW)
+        return;
+    for (EmitterEntry& entry : m_emitters) {
+        entry.emitter->m_level = g_game->m_level;
+        entry.emitter->SetPosition(entry.obj->m_position);
+        entry.emitter->Update();
+    }
+}
+
+void SMBPalette::DrawEmitters(LevelRenderLayer* layer)
+{
+    if (g_detailLevel == DETAIL_LOW || g_detailLevel == DETAIL_ULTRALOW)
+        return;
+    for (EmitterEntry& entry : m_emitters)
+        if (entry.obj->m_layer == layer)
+            entry.emitter->Draw();
 }
 
 } // namespace SMB_1

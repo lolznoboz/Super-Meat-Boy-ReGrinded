@@ -201,6 +201,8 @@ SMBPalette::SMBPalette(const char* name)
 SMBPalette::~SMBPalette()
 {
     FreeLasers();
+    FreeEmitters();
+    delete m_smokeSprite;
     if (g_audio)
         g_audio->StopSounds(1);   // 0x004fb090: the level's positioned sounds
     Flash_SetSoundPosition(nullptr);   // 0x00502d70(0)
@@ -1116,6 +1118,7 @@ void SMBPalette::Update()
     UpdateLasers(step);
     UpdateKeys(step);
     UpdatePortals();
+    UpdateEmitters();
 }
 
 // The rest of the locks' part of 0x00495760: each queued tile that has
@@ -1812,7 +1815,9 @@ void SMBPalette::DrawLayerExtras(int layerIndex)
         return;
     if (TileLevel* level = g_game->m_level)
         DrawShots(level->Layer(layerIndex));   // 0x0050fb80
-    // TODO: 0x00490970 and the objects at +0x2e5c on this layer.
+    // TODO: 0x00490970.
+    if (TileLevel* level = g_game->m_level)
+        DrawEmitters(level->Layer(layerIndex));
     if (layerIndex != 0 || g_game->m_state == GAMESTATE_EDITOR)
         return;
     BeginTiles();

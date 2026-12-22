@@ -20,6 +20,7 @@ namespace SMB_1 {
 
 class FlashLibrary;
 class FlashLibraryInstance;
+class ParticleEmitter;
 class PropertiesFile;
 class Sprite;
 class TextureAtlas;
@@ -316,6 +317,23 @@ private:
     bool EnterPortal(SceneObject2D* mover, TileLevelSetPiece* obj);
     // 0x0049a8c0 for each pair.
     void UpdatePortals();
+
+    // The effects the particle, smoke and quake markers make (the list at
+    // +0x2e5c, count +0x2e74, data +0x2e84): each with the marker it
+    // follows. Sparks and smoke are only made at high and medium detail.
+    struct EmitterEntry
+    {
+        ParticleEmitter*   emitter = nullptr;   // +0x00
+        TileLevelSetPiece* obj = nullptr;       // +0x04
+    };
+    std::vector<EmitterEntry> m_emitters;
+    FlashLibraryInstance* m_smokeSprite = nullptr;   // +0x2e58 the obstacles' "smoke" clip
+    void FreeEmitters();
+    // The end of 0x00495760: each follows its marker and steps (not at
+    // low detail).
+    void UpdateEmitters();
+    // Part of 0x00494500: the effects whose marker is on `layer`.
+    void DrawEmitters(LevelRenderLayer* layer);
 
     // The special tiles: the tile sheet's last five cells (0x0047dc00).
     int            m_crumbleTile = -1;           // +0x2e98 numtiles: breaks half a second after a touch
