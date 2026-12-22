@@ -576,6 +576,9 @@ private:
     std::vector<float> m_obstacleRotations;      // +0x128 the rotation each was placed with
     uint32_t       m_checkMask = 0;              // +0xdb4 PALCHECK_*
     int            m_levelEnded = 0;             // +0xdb8
+    // +0x5a: this go at the level ends in the glitch level (0x004787e0,
+    // asked each time the level starts over).
+    int            m_glitchWarp = 0;
     std::vector<ObstacleType> m_obstacleTypes;   // +0xde4, count +0x1d84 (at most 100)
 };
 

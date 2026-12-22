@@ -1032,10 +1032,14 @@ bool SMBPalette::CheckHazards(SceneObject2D* mover, const Bounds2D& box)
                 bool handled = false;
                 if (flags & OBSTACLE_GOAL) {
                     handled = true;
-                    // TODO: +0x5a (the warp zone's ends) calls 0x00466250(1)
-                    // instead.
-                    if (m_checkMask & PALCHECK_GOAL)
-                        ReachGoal(obj);
+                    // On a go picked for the glitch level, Bandage Girl
+                    // takes Meat Boy there instead (0x00466250(1)).
+                    if (m_checkMask & PALCHECK_GOAL) {
+                        if (m_glitchWarp == 0)
+                            ReachGoal(obj);   // 0x00482b10
+                        else
+                            g_game->LevelComplete(1);
+                    }
                 }
                 if (flags & OBSTACLE_WARP) {
                     handled = true;

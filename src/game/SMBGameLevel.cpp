@@ -290,8 +290,8 @@ static void OnSaveReplayKey(KeyState* key, void*)
         g_keyboard->SetCallback(0x83, OnReplaySavedKey, nullptr);
 }
 
-// 0x00466250. TODO: the warp zone's end (`warp` 1: the leaderboard,
-// 0x00465260 / 0x0046b200, and 0x0046fc70(0, 1)); the race mode
+// 0x00466250 (`warp` 1: the glitch level instead of the level's end).
+// TODO: the race mode
 // (DAT_0070aca8); the last layer's +0x388 = 2.0; 0x004d4720
 // (0x00463c40: +0x3b0 = 0 and the game layers shown); the recorder's
 // death count (0x004a0d30); the
@@ -319,8 +319,11 @@ void GSuperMeatBoy::LevelComplete(int warp)
         pad->SetButtonCallback(PADBUTTON_Y, nullptr, nullptr);
         pad->SetButtonCallback(PADBUTTON_B, nullptr, nullptr);
     }
-    if (warp == 1)
+    if (warp == 1) {
+        // TODO: the level's leaderboard upload (0x00465260 / 0x0046b200).
+        g_chapter->ActivateWarp(nullptr, 1);   // 0x0046fc70: the glitch level
         return;
+    }
     if (!g_replayRecorder->Recording()) {
         // The replay's winning ghost took Bandage Girl: no level end, the
         // replay starts again when her pickup clip ends (PickupDone).

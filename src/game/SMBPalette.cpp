@@ -2110,9 +2110,10 @@ void SMBPalette::ReachGoal(TileLevelSetPiece* girl)
 // 0x00493270 (part)
 void SMBPalette::ResetLevel()
 {
+    m_levelEnded = 0;
     if (LevelPaths* paths = LevelPaths::Current())
         paths->Reset();   // 0x00514f40
-    m_levelEnded = 0;
+    m_glitchWarp = g_chapterData->RollGlitchWarp() ? 1 : 0;   // 0x004787e0
     // The obstacles' clips start over, their sounds stopped, turned as
     // placed; a goal, bandage, warp or key that was taken is back.
     for (size_t i = 0; i < m_obstacles.size(); ++i) {

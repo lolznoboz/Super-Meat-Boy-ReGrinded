@@ -2,6 +2,7 @@
 #include "SMBChapter.h"
 #include "CutSceneManager.h"
 #include "SMBMenu.h"
+#include "engine/Engine.h"
 #include "engine/Log.h"
 #include "engine/Win32/File.h"
 #include "engine/Win32/UserProfile.h"
@@ -58,6 +59,26 @@ bool SMBChapterData::IsChapterUnlocked(int chapter) const
     if (chapter == 0 || chapter == 10)
         return false;
     return (m_chapterUnlocks & (1u << (chapter - 1))) != 0;
+}
+
+// 0x004787e0
+bool SMBChapterData::RollGlitchWarp() const
+{
+    if (g_isDemo == 1)   // 0x004539c0
+        return false;
+    if (g_menu && g_menu->m_unk1038 == 1)   // 0x004c25b0
+        return false;
+    if (g_menuStartsLevel != 0 || (m_side != 0 && m_side != 1))
+        return false;
+    int chapter = m_currentChapter;
+    if ((m_chapters[chapter].flags & 1) != 0 || chapter == 9 || chapter == 7)
+        return false;
+    if (!IsBossBeaten())   // 0x00479820
+        return false;
+    int percent = (int)ChapterPercent(chapter);   // 0x00479290
+    if (percent == 100)
+        return RandomInt(0, 10) == 5;   // 0x00452f00
+    return RandomInt(0, 2000) < percent;
 }
 
 // 0x00479290

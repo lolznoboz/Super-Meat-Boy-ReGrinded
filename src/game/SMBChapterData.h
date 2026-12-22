@@ -116,6 +116,13 @@ public:
     // 0x00478ea0: light (or, with `dark`, all dark) levels beaten, and
     // how many the boss needs.
     void BossProgress(int* beaten, int* needed, int dark) const;
+    // 0x004787e0: whether this go at the level ends in the glitch level
+    // (asked each time the level starts over): never in the demo, a replay
+    // from the menu, the race mode, a warp zone, the Cotton Alley chapter
+    // (7) or Super Meat World (9), nor once the chapter's glitch level was
+    // found (flag 1), nor before its boss is beaten; then 1 in 11 at 100%
+    // and otherwise percent in 2001.
+    bool RollGlitchWarp() const;
     // 0x00479960: the chapter's glitch level is open (flag 0x20).
     bool IsGlitchOpen() const { return (m_chapters[m_currentChapter].flags >> 5 & 1) != 0; }
 
