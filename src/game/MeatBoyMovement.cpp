@@ -629,7 +629,10 @@ bool MeatBoyCharactor::Move()
         m_flags = (m_flags & 0xf805ffff) | 0x50000;
     if (m_flags & CHARF_FACING_LEFT)
         ground[0] *= -1.0f;
-    // TODO: the conveyor tiles (0x004852e0, CHARF_CONVEYOR).
+    // The fans' and orbs' pushes (0x004852e0) count as a push.
+    if (SMBPalette* palette = SMBPalette_Current())
+        if (palette->ApplyForces(this))
+            m_flags |= CHARF_CONVEYOR;
     if (m_acceleration[1] > 0.0f)
         m_flags &= ~CHARF_JUMPING;
 

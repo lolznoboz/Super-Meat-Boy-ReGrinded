@@ -552,6 +552,16 @@ void SMBPalette::LoadObstacleTypes()
     if (m_portalExitClip != -1)
         m_portalExitTime = ClipLength(lib->Entry(m_portalExitClip));
     m_platformClip = lib->FindClipIndex("platform");
+    m_orbClip = lib->FindClipIndex("orb");
+
+    m_fanClip = lib->FindClipIndex("fan");   // DAT_00681304
+    if (m_fanClip != -1) {
+        if (FlashLibraryInstance* fan = lib->CreateInstance(m_fanClip)) {
+            float halfHeight = 0.0f, centre[2];
+            fan->GetExtents(&m_fanHalfWidth, &halfHeight, centre);   // 0x005014b0
+            delete fan;
+        }
+    }
 
     // A hazard drawn in frames: "<name>alt1", "<name>alt2" ... each kill
     // like the clip itself; touching one never matches by its later name.
@@ -600,6 +610,8 @@ void SMBPalette::BuildObstacles(TileLevel* level)
     m_switches.clear();
     m_portals.clear();
     m_platforms.clear();
+    m_fans.clear();
+    m_orbs.clear();
     for (KeySlot& key : m_keys)
         key.obj = nullptr;
     if (!level)
@@ -647,6 +659,23 @@ void SMBPalette::BuildObstacles(TileLevel* level)
         }
         if (!shooterMade && clip == m_buttholeKillerClip)
             m_buttholeKillers.push_back(obj);   // 0x00482da0
+
+        // A fan: its edges and the way it blows, turned as it was placed
+        // (0x00451a40 / 0x00452520, 0x00483280).
+        if (!shooterMade && clip == m_fanClip) {
+            float c = cosf(obj->m_rotation), s = sinf(obj->m_rotation);
+            Fan fan;
+            fan.obj = obj;
+            fan.axis[0] = c;                       fan.axis[1] = s;
+            fan.left[0] = -m_fanHalfWidth * c;     fan.left[1] = -m_fanHalfWidth * s;
+            fan.right[0] = m_fanHalfWidth * c;     fan.right[1] = m_fanHalfWidth * s;
+            fan.blow[0] = -s;                      fan.blow[1] = c;
+            m_fans.push_back(fan);
+        }
+        // An orb (0x00483370).
+        if (!shooterMade && clip == m_orbClip) {
+            m_orbs.push_back(obj);
+        }
 
         // Portals pair up in the level's order; both idle (0x00483790).
         if (clip == m_portalIdleClip || clip == m_portalEnterClip || clip == m_portalExitClip) {
@@ -1485,6 +1514,87 @@ void SMBPalette::DrawEmitters(LevelRenderLayer* layer)
     for (EmitterEntry& entry : m_emitters)
         if (entry.obj->m_layer == layer)
             entry.emitter->Draw();
+}
+
+// 0x00485160
+bool SMBPalette::OrbForce(SceneObject2D* character, const TileLevelSetPiece* orb)
+{
+    float outer = (float)orb->m_delay;
+    float outer2 = outer * outer;
+    if (outer2 == 0.0f)
+        return false;
+    float toOrb[2] = { orb->m_position[0] - character->m_position[0],
+                       orb->m_position[1] - character->m_position[1] };   // 0x004553f0
+    float inner = (float)orb->m_shotSpeed;
+    float inner2 = inner * inner;
+    float length = sqrtf(toOrb[0] * toOrb[0] + toOrb[1] * toOrb[1]);   // 0x00455260
+    float length2 = length * length;
+    float force, t;
+    if (outer2 >= length2 && length2 >= inner2) {
+        if (length > 0.0f) {
+            toOrb[0] /= length;   // 0x00455550
+            toOrb[1] /= length;
+        }
+        t = 1.0f - length / outer;
+        force = orb->m_interval;
+    } else if (inner2 > length2 && inner != 0.0f) {
+        if (length > 0.0f) {
+            toOrb[0] /= length;
+            toOrb[1] /= length;
+        }
+        t = 1.0f - length / inner;
+        force = orb->m_unk40;
+    } else {
+        return false;
+    }
+    character->m_acceleration[0] += toOrb[0] * force * t;   // 0x00455450 / 0x004553c0
+    character->m_acceleration[1] += toOrb[1] * force * t;
+    return true;
+}
+
+// 0x004852e0
+bool SMBPalette::ApplyForces(SceneObject2D* character)
+{
+    bool pushed = false;
+    const float* p = character->m_position;
+    for (const Fan& fan : m_fans) {
+        TileLevelSetPiece* obj = fan.obj;
+        float reach = obj->m_unk40;
+        if (reach == 0.0f)
+            continue;
+        float origin[2] = { obj->m_position[0], obj->m_position[1] };
+        float hit[2];
+        TileLevel* level = g_game ? g_game->m_level : nullptr;
+        if (!level || !level->LineOfSight(p, origin, hit))   // 0x0050eb00
+            continue;
+        // In front of the fan, and between its two edges.
+        float d[2] = { p[0] - origin[0], p[1] - origin[1] };
+        if (fan.blow[0] * d[0] + fan.blow[1] * d[1] < 0.0f)
+            continue;
+        float e[2] = { p[0] - (origin[0] + fan.left[0]), p[1] - (origin[1] + fan.left[1]) };
+        if (!(-fan.axis[0] * e[0] - fan.axis[1] * e[1] < 0.0f))
+            continue;
+        e[0] = p[0] - (origin[0] + fan.right[0]);
+        e[1] = p[1] - (origin[1] + fan.right[1]);
+        if (!(fan.axis[0] * e[0] + fan.axis[1] * e[1] < 0.0f))
+            continue;
+        float distance = sqrtf(d[0] * d[0] + d[1] * d[1]);
+        if (reach <= distance)
+            distance = reach;
+        float t = 1.0f - distance / reach;
+        if (t >= 0.5f)
+            t *= 5.0f;
+        if (t > 0.0f) {
+            pushed = true;
+            character->m_acceleration[0] += fan.blow[0] * obj->m_interval * t;
+            character->m_acceleration[1] += fan.blow[1] * obj->m_interval * t;
+        }
+    }
+    for (TileLevelSetPiece* orb : m_orbs) {
+        if (OrbForce(character, orb))
+            pushed = true;
+    }
+    return pushed;
 }
 
 } // namespace SMB_1

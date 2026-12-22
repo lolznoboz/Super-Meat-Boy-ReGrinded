@@ -318,6 +318,30 @@ private:
     // 0x0048fe40: `mover` touched portal `obj`: it comes out of the other
     // one. Returns false when `obj` is in no pair.
     bool EnterPortal(SceneObject2D* mover, TileLevelSetPiece* obj);
+public:
+
+    // A fan (0x24 bytes, list +0x2cb4): its axis, its two edges' ends
+    // either side of it and the way it blows, all turned with the object.
+    // The object's +0x3c is its power, +0x40 how far it blows.
+    struct Fan
+    {
+        TileLevelSetPiece* obj = nullptr;   // +0x00
+        float axis[2] = {};                 // +0x04 (1, 0) turned
+        float left[2] = {};                 // +0x0c (-half width, 0) turned
+        float right[2] = {};                // +0x14 (half width, 0) turned
+        float blow[2] = {};                 // +0x1c (0, 1) turned
+    };
+    // 0x004852e0: the fans' and the orbs' pushes on `character` this step
+    // (added to its acceleration); true when one pushed.
+    bool ApplyForces(SceneObject2D* character);
+    // 0x00485160: an orb (gravity vortex) pulls towards its centre: its
+    // +0x3c (outer force) between its radii +0x48 and +0x44, its +0x40
+    // (inner force) inside the inner one, both fading to nothing at the
+    // edge.
+    static bool OrbForce(SceneObject2D* character, const TileLevelSetPiece* orb);
+    std::vector<Fan> m_fans;                       // +0x2cb4
+    std::vector<TileLevelSetPiece*> m_orbs;        // +0x2e14
+private:
     // 0x0049a8c0 for each pair.
     void UpdatePortals();
 
@@ -385,6 +409,9 @@ private:
     };
     std::vector<Fragment> m_fragments;
     int            m_platformClip = -1;          // +0x2ffc "platform"
+    int            m_fanClip = -1;               // +0x2fbc "fan"
+    float          m_fanHalfWidth = 0.0f;        // +0x2fc0 the fan clip's half width
+    int            m_orbClip = -1;               // +0x2ff8 "orb"
     std::vector<Shooter> m_shooters;             // +0x2c18
 
     // 0x00484600: the shooter's first dead shot leaves from it.
