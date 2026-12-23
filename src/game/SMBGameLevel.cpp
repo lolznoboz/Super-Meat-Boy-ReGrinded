@@ -480,12 +480,13 @@ void GSuperMeatBoy::StartReplay(int force)
 // The key and the button that bring the controls help back.
 static void BindInstructions(KeyCallback fn)
 {
-    if (g_keyboard)
-        g_keyboard->SetCallback(0x1b, fn, nullptr);
+    for (int key : kInstructionsKeys)
+        if (g_keyboard)
+            g_keyboard->SetCallback(key, fn, nullptr);
     PlayerPad()->SetButtonCallback(PADBUTTON_B, fn, nullptr);
 }
 
-// 0x00469e40: D or the pad's B shows it again.
+// 0x00469e40: D, B or the pad's B shows it again.
 static void OnInstructionsKey(KeyState* key, void*)
 {
     if (key && key->state != KEYSTATE_PRESSED)

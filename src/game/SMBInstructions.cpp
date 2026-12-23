@@ -12,9 +12,6 @@ namespace SMB_1 {
 
 SMBInstructions* g_instructions = nullptr;   // DAT_0070b02c
 
-// The tab on the page shows a B even with the keyboard's pictures, but the
-// original looks at D (as the pad's B).
-static const int kKeyDismiss = 0x1b;
 
 // 0x004d4530
 SMBInstructions::SMBInstructions()
@@ -62,8 +59,9 @@ void SMBInstructions::LoadPage(int page)
 // 0x004d49f0
 static int DismissPressed(void*)
 {
-    if (g_keyboard && g_keyboard->m_keys[kKeyDismiss].state == KEYSTATE_PRESSED)
-        return 1;
+    for (int key : kInstructionsKeys)
+        if (g_keyboard && g_keyboard->m_keys[key].state == KEYSTATE_PRESSED)
+            return 1;
     return PlayerPad()->m_buttons[PADBUTTON_B].state == KEYSTATE_PRESSED ? 1 : 0;
 }
 

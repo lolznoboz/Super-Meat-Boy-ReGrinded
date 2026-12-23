@@ -8,6 +8,10 @@ class FlashLibrary;
 class FlashLibraryInstance;
 class GSMBCutSceneManager;
 
+// The keys that dismiss the page and bring it back: D and B. The original
+// only looks at D, though the page's tab shows a B (a deliberate change).
+static const int kInstructionsKeys[2] = { 0x1b, 0x12 };
+
 class SMBInstructions
 {
 public:
@@ -19,7 +23,7 @@ public:
     // 0x004d4a20: takes the clips of `page` (the level, from 1).
     void LoadPage(int page);
     // 0x004d4af0: slides the page in; it stays, looping, until it is
-    // dismissed (D or the pad's B).
+    // dismissed (D, B or the pad's B).
     void Show();
     // 0x004d4720: takes it away at once.
     void Hide();
