@@ -626,22 +626,15 @@ void GSMBMenu::HelpBack()
 // ---------------------------------------------------------------------------
 // The menus' message boxes
 
-// 0x004cbbb0. Without Steam (0x004539e0, 0x004539d0) the leaderboards
-// cannot be reached, so this is the notice that says so.
+// 0x004cbbb0. Without Steam (0x004539e0, 0x004539d0) the original has a
+// notice here that the leaderboards cannot be reached; these always can.
 void GSMBMenu::ShowLeaderboards()
 {
     bool levelPicked = m_selectedLevel != 99 && m_selectedLevel != 0x62 && m_selectedItem &&
                        (m_selectedItem->flags & (LEVELITEM_WARP | LEVELITEM_BOSS)) == 0;
     if (!levelPicked && m_state != MENU_MAIN && m_state != MENU_PAUSE)
         return;
-    // TODO: with Steam signed in, the leaderboards popup (+0x8e8).
-    PopupMessageDesc desc;
-    desc.flags = POPUP_HOLD_GAME | 0x04 | POPUP_BUTTON_A;
-    desc.okText = LocalizedText_Get(TEXT_OK);
-    desc.title = LocalizedText_Get(TEXT_LEADERBOARDS_TITLE);
-    desc.text = LocalizedText_Get(TEXT_LEADERBOARDS_TEXT);
-    desc.onAccept = PopupMessage_Close;
-    PopupMessage_Show(desc);
+    OpenPopup(&m_leaderboards);
 }
 
 // 0x004c8e70: yes to "leave the game?"

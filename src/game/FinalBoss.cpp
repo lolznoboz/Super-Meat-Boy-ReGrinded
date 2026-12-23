@@ -8,6 +8,7 @@
 #include "SMBChapterData.h"
 #include "SMBCharacters.h"
 #include "SMBCreditRoll.h"
+#include "Achievements.h"
 #include "SMBMenu.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
@@ -174,7 +175,7 @@ void FinalBoss::Update()
     if (!(m_markers[MARKER_EXIT_X].position[0] > player[0]) || !(player[1] > m_markers[MARKER_EXIT_Y].position[1]))
         return;
     m_cutScene = true;
-    // TODO: the achievement (0x00505030 / 0x00456c70, 0x12 or 0x13).
+    Achievements_Unlock(g_chapter->m_darkBoss == 0 ? ACH_THEEND : ACH_THEREALEND);   // 0x00456c70
     m_endClip = m_endLibrary->CreateInstance(0);   // 0x00501760
     g_escapeSound.Stop();                          // 0x004fca30
     // Not in the original, where Bandage Girl could still be moved (and

@@ -685,8 +685,12 @@ static void OnLevelBack(KeyState* key, void*)
 // 0x004c91d0: the level's leaderboard.
 static void OnLevelLeaderboard(KeyState* key, void*)
 {
-    // TODO: the leaderboards (0x004c9210 ...).
-    (void)key;
+    if (g_menuInputLock != 0 || key->state != KEYSTATE_PRESSED)
+        return;
+    int state = g_menu->m_state;
+    if (state == MENU_LEVELSELECT || state == MENU_LEVELS_START || g_levelInputLock != 0)
+        return;
+    g_menu->ShowLeaderboards();   // 0x004cbbb0
 }
 
 // 0x004c8630

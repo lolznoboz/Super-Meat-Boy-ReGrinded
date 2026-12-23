@@ -4,6 +4,7 @@
 // select (SMBMenuLevelSelect.cpp).
 #pragma once
 
+#include "SMBLeaderBoard.h"
 #include "SMBPopupMenu.h"
 #include "SMBSettingsMenu.h"
 #include "SMBReplayManager.h"
@@ -519,6 +520,7 @@ public:
     FlashLibraryInstance* m_chapterEndIdle = nullptr;       // +0xb00 "idle"
     FlashLibraryInstance* m_chapterEndIn = nullptr;         // +0xb04 "in"
     FlashLibraryInstance* m_chapterEndOut = nullptr;        // +0xb08 "out"
+    SMBLeaderBoardMenu    m_leaderboards;                   // +0x8e8
     SMBCreditMenu         m_credits;                        // +0xb0c
     SMBHowToPlayMenu      m_howToPlay;                      // +0xb58
     SMBSettingsMenu       m_settings;                       // +0xba4

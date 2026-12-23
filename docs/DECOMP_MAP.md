@@ -276,6 +276,39 @@ The export cuts functions short at a `free` it believes never returns
 (`0x0051b9e0` and the end of `0x004be680` are examples): check the
 disassembly when a function seems to stop early.
 
+## Achievements and leaderboards
+
+Steam did both in the original. Here `src/platform/PlatformServices.h`
+does, with one backend (`src/platform/local/`) that keeps them in
+`UserData/achievements.dat` and `UserData/leaderboards.dat` and never goes
+online; an online one can be added behind the same calls.
+
+| function | meaning |
+|---|---|
+| `FUN_00456c70(profile, {1, id})` | gives achievement `id` (table `0x006f64b8`, 48 of them, `Achievements.cpp`) |
+| `FUN_00478370(record)` | after a level: 100%, warp levels, the Cotton Alley, runs without dying (`+0x3958` ...) |
+| `FUN_00478680(chapter)` | a chapter's summed best times (table `0x006f6ad0`) |
+| `FUN_00465260` | the level's board number (`SMBLB_V2_%i`; 0 is the whole game's, 1 Super Meat World's) |
+| `FUN_0046b200` / `FUN_0047b9d0` | sends a level's time / the whole game's |
+| `FUN_004bd5c0` ... `FUN_004be270` | `SMBLeaderBoardMenu` |
+| `FUN_0045ef50` | libcurl; Super Meat World's levels come from `team-meat.com/getLevel.php`, not from Steam |
+
+Different on purpose:
+
+- every run of a level is kept (the best 50), not only the personal best,
+  and a best time from before the boards were kept is added when its board
+  is opened;
+- there is one list ("Best On This PC"), so W (friends / everyone / near
+  the player) and space (the player's Steam page) do nothing;
+- a save's earlier achievements are given when it is loaded
+  (`GrantFromSave`); runs without dying cannot be told from a save;
+- the unlock message and the list (W on the statistics) stand in for
+  Steam's overlay. The titles marked `*` in `Achievements.cpp` are not the
+  originals.
+
+Not reachable yet: Tofu Boy's (`0x28`, the character select's code) and
+the two of Super Meat World (`0x2e`, `0x2f`).
+
 ## Next targets
 
 1. ~~Boot path~~ (done, see above).

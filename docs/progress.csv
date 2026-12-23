@@ -310,3 +310,17 @@ FUN_004d4940,ShowPart2,src/game/SMBInstructions.cpp,done
 FUN_004d4a20,SMBInstructions::LoadPage,src/game/SMBInstructions.cpp,done
 FUN_004d4af0,SMBInstructions::Show,src/game/SMBInstructions.cpp,done
 FUN_004d4b70,SMBInstructions::Update,src/game/SMBInstructions.cpp,done
+FUN_00456c70,Achievements_Unlock,src/game/Achievements.cpp,done
+FUN_00478370,SMBChapterData::CheckCompletion,src/game/SMBChapterData.cpp,done
+FUN_00478680,SMBChapterData::CheckTime,src/game/SMBChapterData.cpp,done
+FUN_00465260,LeaderBoard_LevelId,src/game/SMBLeaderBoard.cpp,done
+FUN_0046b200,LeaderBoard_SubmitLevel,src/game/SMBLeaderBoard.cpp,done
+FUN_0047b9d0,LeaderBoard_SubmitTotal,src/game/SMBLeaderBoard.cpp,done
+FUN_004bd5c0,SMBLeaderBoardMenu::Init,src/game/SMBLeaderBoard.cpp,done
+FUN_004bd050,SMBLeaderBoardMenu::Open,src/game/SMBLeaderBoard.cpp,done
+FUN_004bd2a0,SMBLeaderBoardMenu::Close,src/game/SMBLeaderBoard.cpp,done
+FUN_004bdfb0,SMBLeaderBoardMenu::Render,src/game/SMBLeaderBoard.cpp,done
+FUN_004bdd40,SMBLeaderBoardMenu::Fetch,src/game/SMBLeaderBoard.cpp,done
+FUN_004bd970,SMBLeaderBoardMenu::ShowRows,src/game/SMBLeaderBoard.cpp,done
+FUN_004bd4e0,SMBLeaderBoardMenu::SelectNext,src/game/SMBLeaderBoard.cpp,done
+FUN_004bd3f0,SMBLeaderBoardMenu::SelectPrevious,src/game/SMBLeaderBoard.cpp,done

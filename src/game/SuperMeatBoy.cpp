@@ -9,6 +9,7 @@
 #include "SMBEditor.h"
 #include "Lighting2D.h"
 #include "SMBInstructions.h"
+#include "Achievements.h"
 #include "SMBMenu.h"
 #include "SMBPortal.h"
 #include "SMBChapterData.h"
@@ -438,6 +439,7 @@ void GSuperMeatBoy::Init()
     g_beforeIntro = m_devMode == 0 ? 1 : 0;
     new GMeatHUD();
     new GSMBMenu();
+    Achievements_Init();
     new SMBInstructions();
     g_lastLayer = new LastLayer;   // colour DAT_006f6778, alpha 1
     // TODO: in dev mode 0x004ab470 creates an empty 50 x 50 level.

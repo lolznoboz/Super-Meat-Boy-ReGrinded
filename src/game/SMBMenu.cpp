@@ -1,6 +1,6 @@
 // SuperMeatBoy\Src\SMBMenu.cpp (title screen part), with the library
 // loads of the sub-menus it owns (SMBPopupMenu.cpp,
-// SMBInternetChapterSel.cpp, SMBLeaderBoard.cpp).
+// SMBInternetChapterSel.cpp).
 #include "SMBMenu.h"
 #include "engine/Joystick.h"
 #include "CutSceneManager.h"
@@ -89,20 +89,6 @@ static void Upsell_Load()
     clip->FindElement(sadFace);
 }
 
-// 0x004bd5c0
-static void LeaderBoard_Load()
-{
-    FlashLibrary* lib = LoadLibrary("/Menus/leaderboard.am");
-    lib->m_ignorePause = 1;
-    lib->FindMovieClip("leaderboard");
-    lib->FindMovieClip("leaderboardload");
-    lib->FindMovieClip("leaderboardin");
-    lib->FindMovieClip("leaderboardout");
-    lib->FindMovieClip("page");
-    // TODO: the rows ("selectbar" and the per-row fields and clips) and
-    // the captions.
-}
-
 // ---------------------------------------------------------------------------
 
 // 0x006848d0: the main menu's items (highlighted clip, clip, text field).
@@ -134,7 +120,7 @@ GSMBMenu::GSMBMenu()
         FatalError("SMBMenu == NULL && \"Menu already created\"");   // an assert in the original
     // TODO: the menu's tween tables (DAT_0070ad60 ... DAT_0070af74), the
     // device callbacks 0x004c0c70 / 0x004c1080 and the sub-menu objects
-    // themselves (leaderboard, credits, how to play, settings, replays,
+    // themselves (credits, how to play, settings, replays,
     // statistics, online chapters, upsell, controls, character switch,
     // move on).
     TitlePopup_AddRef();
@@ -142,7 +128,6 @@ GSMBMenu::GSMBMenu()
     Upsell_Load();
 
     m_menuMeatBoyLibrary = LoadLibrary("/Menus/menumeatboy.am");
-    LeaderBoard_Load();
 
     m_transLibrary = LoadLibrary("/Menus/menutrans.am");
     m_menuTransIn = m_transLibrary->FindMovieClip("menutransin");
@@ -222,8 +207,9 @@ GSMBMenu::GSMBMenu()
     title.path = "audio/smbtitleloop.wav";
     g_titleMusic = AudioCue::Create(title);
     // 0x004bed6b: the popups take their clips (vtable +0x08). TODO: the
-    // leaderboard, replays, online chapter, upsell and "move on"
+    // online chapter, upsell and "move on"
     // popups.
+    m_leaderboards.Init();
     m_credits.Init();
     m_howToPlay.Init();
     m_statistics.Init();

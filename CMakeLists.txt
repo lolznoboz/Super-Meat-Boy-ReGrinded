@@ -63,6 +63,8 @@ add_executable(SuperMeatBoy WIN32
     src/game/SMBMenuPause.cpp
     src/game/SMBMenuChapterEnd.cpp
     src/game/SMBPopupMenu.cpp
+    src/game/SMBLeaderBoard.cpp
+    src/game/Achievements.cpp
     src/game/SMBSelectionMenu.cpp
     src/game/SMBSettingsMenu.cpp
     src/game/SMBReplayManager.cpp
@@ -85,6 +87,8 @@ add_executable(SuperMeatBoy WIN32
     src/engine/AudioEffects.cpp
     src/engine/XAudioWin.cpp
     src/platform/win32/PlatformAudio_XAudio2.cpp
+    src/platform/win32/PlatformUser_Win32.cpp
+    src/platform/local/PlatformServices_Local.cpp
     src/platform/win32/PlatformInput_XInput.cpp
     src/engine/Camera.cpp
     src/engine/D3DGraphics.cpp

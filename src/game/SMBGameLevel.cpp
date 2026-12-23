@@ -8,6 +8,7 @@
 #include "ReplayRecorder.h"
 #include "SMBChapter.h"
 #include "SMBGameCamera.h"
+#include "SMBLeaderBoard.h"
 #include "SMBMenu.h"
 #include "SMBPalette.h"
 #include "SMBChapterData.h"
@@ -379,7 +380,8 @@ void GSuperMeatBoy::LevelComplete(int warp)
         pad->SetButtonCallback(PADBUTTON_B, nullptr, nullptr);
     }
     if (warp == 1) {
-        // TODO: the level's leaderboard upload (0x00465260 / 0x0046b200).
+        if (g_replayRecorder->Recording())
+            LeaderBoard_SubmitLevel(g_hud->m_time, m_character);   // 0x0046b200
         g_chapter->ActivateWarp(nullptr, 1);   // 0x0046fc70: the glitch level
         return;
     }
@@ -399,6 +401,7 @@ void GSuperMeatBoy::LevelComplete(int warp)
         result.time = g_hud->m_time;
         result.flags = (g_levelPickups & 1) ? LEVEL_BANDAGE : 0;
         result.character = m_character;
+        LeaderBoard_SubmitLevel(result.time, result.character);   // 0x0046b200
         g_chapterData->RecordLevel(&result);   // 0x0047b340
     }
 }

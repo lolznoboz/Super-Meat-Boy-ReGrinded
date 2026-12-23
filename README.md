@@ -79,4 +79,4 @@ to exit. Command-line switches from the original work (`-notest`,
       The locdb loader matches a reference split on all 338 rows.
 - [ ] D3D9 graphics, textures and shaders to the title screen
 - [ ] Level loading and rendering, Meat Boy physics
-- [ ] Menus, audio (XAudio2, MS-ADPCM), input, saves, Steam (stubbed first)
+- [ ] Menus, audio (XAudio2, MS-ADPCM), input, saves; Steam replaced by local achievements and leaderboards

@@ -1,7 +1,9 @@
 #include "SMBChapterData.h"
+#include "Achievements.h"
 #include "SMBChapter.h"
 #include "CutSceneManager.h"
 #include "MeatHUD.h"
+#include "SMBLeaderBoard.h"
 #include "SMBMenu.h"
 #include "engine/Engine.h"
 #include "engine/GameLocalizedText.h"
@@ -53,6 +55,7 @@ void SMBChapterData::Reset()
     m_flags = 0;
     m_chapterUnlocks = 0;
     m_deaths = 0;
+    m_runLength = 0;
     // TODO: +0x38c0, +0x38c4, +0x38b0 = 0; +0x38b4, +0x38b8 = -1.
 }
 
@@ -172,23 +175,23 @@ void SMBChapterData::CheckBandageUnlocks(int quiet)
     int total = 0;
     for (const ChapterRecord& rec : m_chapters)
         total += rec.bandages;
-    // Each step also gives an achievement (0x00456c70, TODO) where noted.
-    struct Step { int bandages; uint32_t flags; UnlockMessage message; };
+    struct Step { int bandages; uint32_t flags; UnlockMessage message; int achievement; };
     static const Step kSteps[] = {
-        { 10,  0x800000,  UNLOCK_HEADCRAB },               // achievement 0x17
-        { 30,  0x200000 | 0x8000000, UNLOCK_MACHINARIUM }, // 0x18; the second flag when DAT_0070a378 is 1 (always)
-        { 40,  0x2,       UNLOCK_8BIT },
-        { 50,  0x400,     UNLOCK_NAIJA },                  // 0x19
-        { 60,  0x8,       UNLOCK_4BIT },
-        { 70,  0x1000,    UNLOCK_RUNMAN },                 // 0x1b
-        { 80,  0x4,       UNLOCK_4COLOR },
-        { 90,  0x80000,   UNLOCK_VVVVVV },                 // 0x1c
-        { 100, 0x4000,    UNLOCK_MRMINECRAFT },            // 0x1a
+        { 10,  0x800000,  UNLOCK_HEADCRAB, ACH_CHAR_HEADCRAB },
+        { 30,  0x200000 | 0x8000000, UNLOCK_MACHINARIUM, ACH_CHAR_MACH }, // the second flag when DAT_0070a378 is 1 (always)
+        { 40,  0x2,       UNLOCK_8BIT, -1 },
+        { 50,  0x400,     UNLOCK_NAIJA, ACH_CHAR_NAIJA },
+        { 60,  0x8,       UNLOCK_4BIT, -1 },
+        { 70,  0x1000,    UNLOCK_RUNMAN, ACH_CHAR_RUNMAN },
+        { 80,  0x4,       UNLOCK_4COLOR, -1 },
+        { 90,  0x80000,   UNLOCK_VVVVVV, ACH_CHAR_V },
+        { 100, 0x4000,    UNLOCK_MRMINECRAFT, ACH_CHAR_MINECRAFT },
     };
     for (const Step& step : kSteps) {
         if (step.bandages != total)
             continue;
         m_flags |= step.flags;
+        Achievements_Unlock(step.achievement);
         if (quiet == 0)
             g_hud->QueueUnlock(step.message);   // 0x00460900
     }
@@ -196,25 +199,113 @@ void SMBChapterData::CheckBandageUnlocks(int quiet)
     // "You Unlocked Super Meat World!" never shows.)
     if (total == 20)
         m_chapterUnlocks |= 0x100;
-    CheckCompletion(0);
+    CheckCompletion(nullptr);
 }
 
 // 0x00478370
-void SMBChapterData::CheckCompletion(int popups)
+void SMBChapterData::CheckCompletion(const LevelRecord* finished)
 {
-    // TODO: the chapter's time achievement (0x00478680), the dark world
-    // ones for chapter 7, and the warp zone ones (0xf, 0x10, 0x11).
+    CheckTime(m_currentChapter);
+    if (m_currentChapter == 7 && finished) {
+        if (m_chapters[7].lightBeaten == 20)
+            Achievements_Unlock(ACH_CH7LIGHT);
+        if (m_chapters[7].darkBeaten == 20)
+            Achievements_Unlock(ACH_CH7DARK);
+    }
     if (TotalPercent(0) == 100) {
-        // Achievement 0x14 (TODO).
+        Achievements_Unlock(ACH_100PERCENT);
         if (g_menuStartsLevel != 0 || (m_flags & 0x80) == 0) {
             m_flags |= 0x80;
             if (g_hud)   // not while an old save is converted
                 g_hud->QueueUnlock(UNLOCK_MEATNINJA);
         }
     }
-    if (popups == 0)
+    int warpLevels = 0;
+    for (const ChapterRecord& rec : m_chapters)
+        warpLevels += rec.warpLevels;
+    if (warpLevels == 15)
+        Achievements_Unlock(ACH_WARP_5);
+    else if (warpLevels == 30)
+        Achievements_Unlock(ACH_WARP_10);
+    else if (warpLevels > 59)
+        Achievements_Unlock(ACH_WARP_20);
+    if (!finished)
         return;
-    // TODO: the rest (only reached with popups).
+
+    // The run without dying: every level of one chapter's world.
+    if ((m_side != 0 && m_side != 1) || m_runLength > 39)
+        return;
+    if (m_runLength != 0 && (m_runChapter != m_currentChapter || m_runSide != m_side))
+        m_runLength = 0;
+    m_runChapter = m_currentChapter;
+    m_runSide = m_side;
+    for (int i = 0; i < m_runLength; ++i)
+        if (m_runLevels[i] == finished)
+            return;
+    m_runLevels[m_runLength++] = finished;
+    if (m_runLength != 20 && !(m_runLength == 5 && m_currentChapter == 6))
+        return;
+    if (m_currentChapter >= 1 && m_currentChapter <= 7)
+        Achievements_Unlock((m_side == 0 ? ACH_IRONMAN_FOREST : ACH_IRONMAN_DARKFOREST) +
+                            m_currentChapter - 1);
+}
+
+// 0x00478680, table 0x006f6ad0. The original leaves out the last level of
+// each chapter.
+void SMBChapterData::CheckTime(int chapter)
+{
+    struct TimeGoal { int chapter, first, last; float seconds; int achievement; };
+    static const TimeGoal kGoals[5] = {
+        { 1, 0, 39, 245.0f, ACH_TIME_1 },         { 2, 52, 91, 425.0f, ACH_TIME_1 + 1 },
+        { 3, 105, 143, 495.0f, ACH_TIME_1 + 2 },  { 4, 156, 195, 478.0f, ACH_TIME_1 + 3 },
+        { 5, 208, 247, 660.0f, ACH_TIME_1 + 4 },
+    };
+    for (const TimeGoal& goal : kGoals) {
+        if (goal.chapter != chapter)
+            continue;
+        float total = 0.0f;
+        for (int i = goal.first; i < goal.last; ++i)
+            total += m_levels[i].time;
+        if (total < goal.seconds)
+            Achievements_Unlock(goal.achievement);
+    }
+}
+
+// The original gives most achievements at the moment they are earned, when
+// Steam already had those of an older save. This gives what the save can
+// show; it cannot tell the runs without dying.
+void SMBChapterData::GrantFromSave()
+{
+    struct Bandages { int count, achievement; };
+    static const Bandages kBandages[] = {
+        { 10, ACH_CHAR_HEADCRAB }, { 30, ACH_CHAR_MACH }, { 50, ACH_CHAR_NAIJA },
+        { 70, ACH_CHAR_RUNMAN },   { 90, ACH_CHAR_V },    { 100, ACH_CHAR_MINECRAFT },
+    };
+    for (const Bandages& step : kBandages)
+        if (TotalBandages() >= step.count)
+            Achievements_Unlock(step.achievement);
+    int warpLevels = 0, warps = 0;
+    for (const ChapterRecord& rec : m_chapters) {
+        warpLevels += rec.warpLevels;
+        warps += rec.warps;
+    }
+    if (warps > 0 || warpLevels > 0)
+        Achievements_Unlock(ACH_WARP_1);
+    if (warpLevels >= 15)
+        Achievements_Unlock(ACH_WARP_5);
+    if (warpLevels >= 30)
+        Achievements_Unlock(ACH_WARP_10);
+    for (int c = 1; c <= 6; ++c)
+        if (m_chapters[c].flags & 0x20)
+            Achievements_Unlock(ACH_GLITCH_1 + c - 1);
+    if (m_chapters[6].flags & 4)
+        Achievements_Unlock(ACH_THEEND);
+    if (m_chapters[6].flags & 8)
+        Achievements_Unlock(ACH_THEREALEND);
+    if (m_chapters[7].lightBeaten == 20)
+        Achievements_Unlock(ACH_CH7LIGHT);
+    if (m_chapters[7].darkBeaten == 20)
+        Achievements_Unlock(ACH_CH7DARK);
 }
 
 // 0x004799a0
@@ -327,16 +418,27 @@ void SMBChapterData::ReadSave()
     }
     profile->Close(file);
 
+    Achievements_BeginBatch();
     if (oldFormat)
         ConvertOldSave();
 
-    // TODO: 0x00478680 for chapters 1 to 5 and 7 (time achievements).
+    for (int chapter : { 1, 2, 3, 4, 5, 7 })
+        CheckTime(chapter);
     if (TotalPercent(0) > 99)
         m_flags |= 0x80;
-    CheckCompletion(0);
-    // TODO: achievements 0x1d (flag 0x800), 0x1f (0x1000000), 0x20
-    // (0x10000), 0x1e (0x40000) and 0x21 (0x400000); all of them when the
-    // menu started a level.
+    CheckCompletion(nullptr);
+    if (m_flags & 0x800)
+        Achievements_Unlock(ACH_CHAR_CV);
+    if (m_flags & 0x1000000)
+        Achievements_Unlock(ACH_CHAR_OGMO);
+    if (m_flags & 0x10000)
+        Achievements_Unlock(ACH_CHAR_FLY);
+    if (m_flags & 0x40000)
+        Achievements_Unlock(ACH_CHAR_JILL);
+    if (m_flags & 0x400000)
+        Achievements_Unlock(ACH_CHAR_KID);
+    GrantFromSave();
+    Achievements_EndBatch();
 }
 
 // The second half of 0x0047a080: an old save keeps only the levels'
@@ -394,7 +496,8 @@ void SMBChapterData::ConvertOldSave()
                 r.flags |= LEVEL_BEATEN;
                 beaten = true;
             }
-            // TODO: achievement 0xe when LEVEL_FLAG8 is set.
+            if (r.flags & LEVEL_FLAG8)
+                Achievements_Unlock(ACH_WARP_1);
             if (beaten) {
                 if (i < half)
                     rec.lightBeaten = (uint8_t)(rec.lightBeaten + 1 > half ? half : rec.lightBeaten + 1);
@@ -725,7 +828,7 @@ void SMBChapterData::RecordLevel(LevelResult* result)
     }
     if (m_side < 2 || m_side > 5) {
         if (result->time < kNotBeaten)
-            CheckCompletion(1);   // 0x00478370, given the record (never null)
+            CheckCompletion(record);   // 0x00478370
     } else {
         // A warp zone level: the zone keeps its results until it is left
         // (FinishWarpZone).
@@ -768,7 +871,7 @@ void SMBChapterData::RecordLevel(LevelResult* result)
     if (changed) {
         if (newBest)
             record->unk08 = (uint32_t)result->character;
-        // TODO: 0x0047b9d0 (the stats upload).
+        LeaderBoard_SubmitTotal();   // 0x0047b9d0
         Save(1);
     }
 }
@@ -797,8 +900,8 @@ void SMBChapterData::FinishWarpZone()
         m_warpCleared = 0;
         m_warpBandageCount = 0;
         m_warpBandages[0] = m_warpBandages[1] = -1;
-        CheckCompletion(0);
-        // TODO: 0x0047b9d0 (the stats upload).
+        CheckCompletion(nullptr);
+        LeaderBoard_SubmitTotal();   // 0x0047b9d0
         if (g_menuStartsLevel == 0)
             Save(1);
         return;
@@ -806,9 +909,12 @@ void SMBChapterData::FinishWarpZone()
     // The glitch level.
     m_warpCleared = 0;
     chapter.flags |= 0x20;
-    // TODO: the chapter's glitch achievement (0x22 .. 0x27, 0x00456c70).
+    Achievements_Unlock(m_currentChapter >= 2 && m_currentChapter <= 6
+                            ? ACH_GLITCH_1 + m_currentChapter - 1
+                            : ACH_GLITCH_1);
     if (g_menuStartsLevel == 0)
         Save(1);
+    CheckCompletion(nullptr);
 }
 
 } // namespace SMB_1

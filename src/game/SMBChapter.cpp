@@ -4,6 +4,7 @@
 #include "CutSceneManager.h"
 #include "SMBBoss.h"
 #include "SMBChapterData.h"
+#include "Achievements.h"
 #include "SMBMenu.h"
 #include "MeatBoyCharactor.h"
 #include "MeatHUD.h"
@@ -753,8 +754,7 @@ void SMBChapter::StartWarpFromMenu(int index)
 }
 
 // 0x0046fc70. TODO: the race mode (DAT_0070aca8) does nothing; the
-// static zone at DAT_00680228 (no intro) is never entered here; the warp
-// achievement (0x00505030 / 0x00456c70 / 0x004cb2d0(1)).
+// static zone at DAT_00680228 (no intro) is never entered here; 0x004cb2d0(1).
 void SMBChapter::ActivateWarp(WarpZone* warp, int glitch)
 {
     Log_Printf(g_engineLog, "Activating Warp Zone");
@@ -827,6 +827,8 @@ void SMBChapter::ActivateWarp(WarpZone* warp, int glitch)
         // TODO: 0x00511180.
         g_engine->StopLoadingThread();   // 0x004f8470
     }
+    if (m_warp && m_warp->index != 4)
+        Achievements_Unlock(ACH_WARP_1);   // 0x00456c70
     g_game->m_levelStarting = 1;   // 0x00466960(1)
     Log::Unindent(g_engineLog);
     Log_Printf(g_engineLog, "End Activating Warp Zone");
@@ -952,7 +954,7 @@ void SMBChapter::WarpGameOver()
     g_engine->StopLoadingThread();   // 0x004f8470
 }
 
-// 0x00476100. TODO: the unlock achievements (0x00505030 / 0x00456c70).
+// 0x00476100
 void SMBChapter::FinishWarp()
 {
     if (!m_warp)
@@ -989,10 +991,13 @@ void SMBChapter::FinishWarp()
     g_cutSceneManager->Play(desc);
     if (m_warp->index == 1) {
         // The character zone's character, the first time.
-        struct Unlock { int character, flag; UnlockMessage message; };
+        struct Unlock { int character, flag; UnlockMessage message; int achievement; };
         static const Unlock kUnlocks[5] = {
-            { 0x0c, 0x0b, UNLOCK_COMMANDERVIDEO }, { 0x11, 0x10, UNLOCK_FLYWRENCH },
-            { 0x13, 0x12, UNLOCK_JILL }, { 0x17, 0x16, UNLOCK_THEKID }, { 0x19, 0x18, UNLOCK_OGMO },
+            { 0x0c, 0x0b, UNLOCK_COMMANDERVIDEO, ACH_CHAR_CV },
+            { 0x11, 0x10, UNLOCK_FLYWRENCH, ACH_CHAR_FLY },
+            { 0x13, 0x12, UNLOCK_JILL, ACH_CHAR_JILL },
+            { 0x17, 0x16, UNLOCK_THEKID, ACH_CHAR_KID },
+            { 0x19, 0x18, UNLOCK_OGMO, ACH_CHAR_OGMO },
         };
         for (const Unlock& unlock : kUnlocks) {
             if (m_warp->character != unlock.character)
@@ -1000,7 +1005,7 @@ void SMBChapter::FinishWarp()
             if (!g_chapterData->IsFlagSet(unlock.flag)) {   // 0x004798d0
                 g_chapterData->m_flags |= 1u << unlock.flag;   // 0x0047b990
                 g_hud->QueueUnlock(unlock.message);   // 0x00460900
-                // TODO: the achievement (0x1d, 0x20, 0x1e, 0x21, 0x1f).
+                Achievements_Unlock(unlock.achievement);   // 0x00456c70
                 g_chapterData->Save(1);   // 0x0047b250
             }
             break;

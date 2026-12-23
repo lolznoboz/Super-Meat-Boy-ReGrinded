@@ -80,7 +80,7 @@ public:
     void CountDeath()
     {
         ++m_deaths;
-        m_unk3960 = 0;
+        m_runLength = 0;
     }
     // 0x004798d0: whether bit `bit` of m_flags is set (always, but for 7,
     // when the menu started a level).
@@ -156,8 +156,14 @@ private:
     void SetDefaults();
     // 0x00477f60: unlocks for the bandage total. `quiet` 1: no popups.
     void CheckBandageUnlocks(int quiet);
-    // 0x00478370: achievements, and the 100% flag.
-    void CheckCompletion(int popups);
+    // 0x00478370: achievements, and the 100% flag. `finished` is the level
+    // just finished (NULL: none), for the runs without dying.
+    void CheckCompletion(const LevelRecord* finished);
+    // 0x00478680: chapter `chapter`'s levels under its time in all.
+    void CheckTime(int chapter);
+    // Not in the original: the achievements a save shows were earned before
+    // they were kept here.
+    void GrantFromSave();
     // The old save format's fix-ups (part of 0x0047a080).
     void ConvertOldSave();
 
@@ -176,7 +182,10 @@ public:
     ChapterRecord m_chapters[kNumChapters];                  // +0x38cc
     uint32_t      m_flags = 1;                               // +0x3950 unlocks and story flags
     uint32_t      m_chapterUnlocks = 0x101;                  // +0x3954 bit (chapter - 1)
-    int           m_unk3960 = 0;                             // +0x3960 cleared by a death
+    int           m_runChapter = 0;                          // +0x3958 the run without dying: its chapter,
+    int           m_runSide = 0;                             // +0x395c its world,
+    int           m_runLength = 0;                           // +0x3960 its different levels (0 after a death)
+    const LevelRecord* m_runLevels[40] = {};                 // +0x3964 and which
     int           m_warpCleared = 0;                         // +0x3a2c the warp zone's last level was beaten
 };
 

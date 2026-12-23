@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\SMBPopupMenu.cpp: the menus' popup screens.
 #include "SMBPopupMenu.h"
+#include "Achievements.h"
 #include "engine/Joystick.h"
 #include "ReplayRecorder.h"
 #include "SMBChapter.h"
@@ -571,6 +572,13 @@ void SMBStatisticsMenu::Init()
     m_title = LocalizedText_Get(0x1f);   // "Statistics"
 }
 
+// Not in the original: Steam's overlay showed the achievements.
+static void OnAchievementsKey(KeyState* key, void*)
+{
+    if (key->state == KEYSTATE_PRESSED)
+        AchievementList_Open();
+}
+
 // 0x004cf580: deaths and the three completion percentages.
 void SMBStatisticsMenu::Open()
 {
@@ -592,6 +600,24 @@ void SMBStatisticsMenu::Open()
         field->SetText(L"%i%ls", g_chapterData->LightPercent(), L"%");    // 0x004793a0
     if (FlashTextField* field = m_library->FindTextField("darknum"))
         field->SetText(L"%i%ls", g_chapterData->DarkPercent(), L"%");     // 0x004791d0
+    Pads_SetButtonCallback(PADBUTTON_Y, OnAchievementsKey, nullptr);
+    if (g_keyboard)
+        g_keyboard->SetCallback(0x83, OnAchievementsKey, nullptr);   // w
+}
+
+void SMBStatisticsMenu::Close()
+{
+    Pads_SetButtonCallback(PADBUTTON_Y, nullptr, nullptr);
+    if (g_keyboard)
+        g_keyboard->SetCallback(0x83, nullptr, nullptr);
+    SMBPopupMenu::Close();
+}
+
+void SMBStatisticsMenu::Render()
+{
+    SMBPopupMenu::Render();
+    if (m_state == POPUPMENU_IDLE)
+        AchievementList_DrawHint();
 }
 
 } // namespace SMB_1
