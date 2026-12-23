@@ -326,3 +326,4 @@ FUN_004bd4e0,SMBLeaderBoardMenu::SelectNext,src/game/SMBLeaderBoard.cpp,done
 FUN_004bd3f0,SMBLeaderBoardMenu::SelectPrevious,src/game/SMBLeaderBoard.cpp,done
 menu,Console character menu order and Tim's entry (not in original),src/game/SMBMenuCharacters.cpp,done
 0x004ebe00,Tim glow drawn with the library's sounds off (also ghost glow in 0x004ebe60),src/game/SMBCharacters.cpp,done
+menu,Console characters' own menu faces from Kyle's charactermenu mod (prefix-on/off/locked/banned),src/game/SMBMenuCharacters.cpp,done

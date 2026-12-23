@@ -62,6 +62,20 @@ static bool IsConsoleCharacter(int character)
            character == CHAR_TIM;
 }
 
+// The console characters' face clip names (Kyle's art, not in the
+// original data).
+static const char* ConsoleFacePrefix(int character)
+{
+    switch (character) {
+    case CHAR_GISH:       return "gish";
+    case CHAR_SPELUNKY:   return "spelunky";
+    case CHAR_PINKKNIGHT: return "pinkknight";
+    case CHAR_THENINJA:   return "ninja";
+    case CHAR_TIM:        return "tim";
+    default:              return nullptr;
+    }
+}
+
 // The menu's order with the console characters (not in the original,
 // which lists 0-29 in turn): stepping right (back through the list) from Meat
 // Boy, each comes just before the PC character Kyle asked for. The ids themselves (saves, replays) are unchanged.
@@ -150,11 +164,26 @@ void GSMBMenu::LoadCharacterMenu()
         entry.lockedClip = m_charLibrary->FindClipIndex(name);
         snprintf(name, sizeof(name), "%i-blocked", c + 1);
         entry.blockedClip = m_charLibrary->FindClipIndex(name);
-        if (console && entry.onClip == -1) {
-            // The PC menu has no faces for Tim: the console characters'
-            // placeholder (slot 9's) stands in.
-            entry.onClip = m_charLibrary->FindClipIndex("9-on");
-            entry.offClip = m_charLibrary->FindClipIndex("9-off");
+        if (console) {
+            // Kyle's faces for the console characters (charactermenu in a
+            // mod package): "<name>-on", "-off", "-locked", "-banned".
+            // Without them the PC slot's placeholder (slot 9's for Tim)
+            // stands in.
+            if (const char* prefix = ConsoleFacePrefix(c)) {
+                auto find = [&](const char* state, int fallback) {
+                    snprintf(name, sizeof(name), "%s-%s", prefix, state);
+                    int clip = m_charLibrary->FindClipIndex(name);
+                    return clip != -1 ? clip : fallback;
+                };
+                entry.onClip = find("on", entry.onClip);
+                entry.offClip = find("off", entry.offClip);
+                entry.lockedClip = find("locked", entry.lockedClip);
+                entry.blockedClip = find("banned", entry.blockedClip);
+            }
+            if (entry.onClip == -1) {
+                entry.onClip = m_charLibrary->FindClipIndex("9-on");
+                entry.offClip = m_charLibrary->FindClipIndex("9-off");
+            }
         }
         entry.unlocked = (g_chapterData->IsFlagSet(c) || console) ? 1 : 0;
         entry.unk18 = 1;
