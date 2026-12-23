@@ -89,7 +89,10 @@ add_executable(SuperMeatBoy WIN32
     src/platform/win32/PlatformAudio_XAudio2.cpp
     src/platform/win32/PlatformUser_Win32.cpp
     src/platform/local/PlatformServices_Local.cpp
+    src/platform/SonyPadReport.cpp
+    src/platform/win32/PlatformInput_Win32.cpp
     src/platform/win32/PlatformInput_XInput.cpp
+    src/platform/win32/PlatformInput_Sony.cpp
     src/platform/win32/PlatformFile_Win32.cpp
     src/engine/Camera.cpp
     src/engine/D3DGraphics.cpp
@@ -125,7 +128,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Win32/UserProfile.cpp
 )
 target_include_directories(SuperMeatBoy PRIVATE src)
-target_link_libraries(SuperMeatBoy smbdata winmm shell32 ole32 dinput8 dxguid xinput9_1_0)
+target_link_libraries(SuperMeatBoy smbdata winmm shell32 ole32 dinput8 dxguid xinput9_1_0 hid)
 
 # Audio: XAudio2 2.9 from Microsoft's XAudio2Redist NuGet package, which
 # ships xaudio2_9redist.dll next to the exe and runs on Windows 7 SP1 and
@@ -164,6 +167,10 @@ add_executable(loctest tools/loctest.cpp
     src/engine/FilePackage.cpp src/engine/OverridePackages.cpp src/engine/Win32/File.cpp
     src/platform/win32/PlatformFile_Win32.cpp)
 target_include_directories(loctest PRIVATE src)
+
+# Checks the DualShock 4 and DualSense report decoder with made-up reports.
+add_executable(padtest tools/padtest.cpp src/platform/SonyPadReport.cpp)
+target_include_directories(padtest PRIVATE src)
 
 # Makes, lists and unpacks .dat archives (custom archives for the mods folder).
 add_executable(datpack tools/datpack.cpp)

@@ -308,6 +308,7 @@ public:
     // slides out over the level select (0x004c1be0).
     void ShowChapterEnd();
     void HideChapterEnd();
+    void SetChapterEndIcons();   // the pad in use on its button
 
     // The character select (SMBMenu.cpp; SMBMenuCharacters.cpp here).
     // 0x004c4a30: loads chartrans.am and charactermenu.am the first time,
@@ -539,7 +540,7 @@ extern GSMBMenu* g_menu;   // DAT_0070ac90
 
 // The 853 x 480 menu camera and blending.
 void SetMenuCamera();
-// 0x004ccd40: the keyboard pictures in the "buttony", "buttona",
+// 0x004ccd40: the keyboard or pad pictures in the "buttony", "buttona",
 // "buttonax", "buttonb" and "dwbutton" clips of `instance`.
 void SetButtonIcons(FlashLibrary* library, FlashLibraryInstance* instance);
 extern class AudioCue* g_titleMusic;

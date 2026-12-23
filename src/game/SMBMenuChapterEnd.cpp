@@ -56,9 +56,17 @@ void GSMBMenu::LoadChapterEnd()
     title("ok", 0x2d);
 }
 
+// Not in the original, whose "buttona" here only has the Xbox picture.
+void GSMBMenu::SetChapterEndIcons()
+{
+    SetButtonIcons(m_chapterEndLibrary, m_chapterEndIdle);
+    SetButtonIcons(m_chapterEndLibrary, m_chapterEndOut);
+}
+
 // 0x004c8af0: any key or the pad's A button.
 static int ChapterEndKeyPressed(void*)
 {
+    g_menu->SetChapterEndIcons();
     if (g_keyboard && g_keyboard->m_anyDown == 1)
         return 1;
     return PlayerPad()->m_anyPressed == 1 ? 1 : 0;
@@ -128,6 +136,7 @@ void GSMBMenu::HideChapterEnd()
     desc.height = 480.0f;
     desc.fullSize = 1;
     desc.clip = m_chapterEndOut;
+    SetChapterEndIcons();
     desc.onFinished = OnChapterEndGone;
     desc.showLayers = 1;
     desc.clearScreen = 0;

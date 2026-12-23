@@ -407,6 +407,13 @@ void GSuperMeatBoy::Init()
         g_oldSaveFound = exists ? 1 : 0;
         g_registry->Save();
     }
+    // The X / O setting (not in the original).
+    if (g_registry->Get("padacceptwitho", &entry)) {
+        g_padAcceptWithO = entry->value.i == 1 ? 1 : 0;
+    } else {
+        entry->value.i = 0;
+        entry->type = Registry::TYPE_INT;
+    }
 
     g_cutSceneManager = new GSMBCutSceneManager(1);
 

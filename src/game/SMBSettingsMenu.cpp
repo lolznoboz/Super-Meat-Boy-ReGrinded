@@ -172,8 +172,7 @@ void SMBSettingsMenu::SetPage(int forward)
     } else {
         PutTextA(m_music, "Delete Save Game File");
         PutTextA(m_musicNumber, "");
-        PutTextA(m_sound, "");
-        PutTextA(m_soundNumber, "");
+        PutTextA(m_sound, "PlayStation Accept");   // not in the original; Render writes its value
         PutTextA(m_resolution, "");
         PutTextA(m_resNumber, "");
         PutTextA(m_fullscreen, "Go to Audio Settings");
@@ -198,12 +197,14 @@ void SMBSettingsMenu::Render()
             m_musicNumber->SetTextA("%i x %i", g_displayModes[g_displayMode].first,
                                     g_displayModes[g_displayMode].second);
         PutText(m_soundNumber, g_fullscreenChoice == 1 ? L"On" : L"Off");
+    } else {
+        PutText(m_soundNumber, g_padAcceptWithO == 1 ? L"O" : L"X");
     }
     SMBPopupMenu::Render();   // 0x004d0e10
 }
 
-// 0x004d2de0: the video page has no third row, the game page only its
-// first and last.
+// 0x004d2de0: the video and game pages have no third row (in the original
+// the game page has no second one either).
 void SMBSettingsMenu::SelectNext()
 {
     if (m_busy == 1)
@@ -212,7 +213,7 @@ void SMBSettingsMenu::SelectNext()
     ++m_selection;
     if (m_selection >= m_rowCount) {
         m_selection = 0;
-    } else if ((m_page == 1 && m_selection == 2) || (m_page == 2 && m_selection == 1)) {
+    } else if ((m_page == 1 || m_page == 2) && m_selection == 2) {
         m_selection = m_rowCount - 1;
     }
     BindRowKeys();
@@ -228,10 +229,8 @@ void SMBSettingsMenu::SelectPrevious()
     --m_selection;
     if (m_selection < 0)
         m_selection = m_rowCount - 1;
-    else if (m_page == 1 && m_selection == 2)
+    else if ((m_page == 1 || m_page == 2) && m_selection == 2)
         m_selection = 1;
-    else if (m_page == 2 && m_selection == 2)
-        m_selection = 0;
     BindRowKeys();
     Highlight(m_selection);
 }
@@ -374,6 +373,19 @@ static void OnDeleteSaveKey(KeyState* key, void* arg)
     PopupMessage_Show(desc);   // 0x00454a20
 }
 
+// Not in the original: which of X and O accepts on a Sony pad.
+static void OnPadAcceptKey(KeyState* key, void*)
+{
+    if (key->state != KEYSTATE_PRESSED)
+        return;
+    g_padAcceptWithO = g_padAcceptWithO == 0 ? 1 : 0;
+    Registry::Entry* entry = nullptr;
+    g_registry->Get("padacceptwitho", &entry);
+    entry->value.i = g_padAcceptWithO;
+    entry->type = Registry::TYPE_INT;
+    g_registry->Save();   // 0x00455bd0
+}
+
 // 0x004d42e0 (with 0x004d4040, 0x004d4220, 0x004d4440, 0x004d3f90,
 // 0x004d4100, 0x004d3ee0 and 0x004d3e30 for each row). The pads' d-pad
 // left / right and A do the same on every pad.
@@ -418,6 +430,8 @@ void SMBSettingsMenu::BindRowKeys()
     } else if (m_page == 2) {
         if (m_selection == 0)
             bind(nullptr, nullptr, nullptr, nullptr, OnDeleteSaveKey, nullptr);   // 0x004d3e30
+        else if (m_selection == 1)
+            bind(OnPadAcceptKey, nullptr, OnPadAcceptKey, nullptr, OnPadAcceptKey, nullptr);
     }
 }
 

@@ -1,10 +1,14 @@
 // Game pads (Src\Joystick.cpp, Src\DIDevices.cpp). The input module keeps
-// four (DAT_0070c0e4, 0x1fc bytes each) and fills them from XInput each
-// poll; a pad calls its callbacks the way the keyboard does, with the
-// button's KeyState.
+// four (DAT_0070c0e4, 0x1fc bytes each); a pad calls its callbacks the way
+// the keyboard does, with the button's KeyState.
+//
+// Unlike the original, which reads XInput user i into pad i and only ever
+// plays with pad 0, whichever plugged-in pad was used last is read into
+// pad 0. The other three stay idle until something needs two players.
 #pragma once
 
 #include "Keyboard.h"
+#include "platform/PlatformInput.h"
 
 // The pad's buttons, in the order of the original's mask table
 // (DAT_006fa8a0) and the triggers after them.
@@ -43,8 +47,11 @@ public:
 
     // 0x00504c70: called whenever a button goes down.
     void SetAnyButtonCallback(void (*fn)(int, int)) { m_anyCallback = fn; }
-    // 0x00504c80
+    // 0x00504c80. With the X / O setting reversed, the callbacks of A and B
+    // trade buttons on a Sony pad.
     void SetButtonCallback(int button, KeyCallback fn, void* arg);
+    // The same for the character's own moves, which the setting leaves alone.
+    void SetMoveCallback(int button, KeyCallback fn, void* arg);
     // 0x00504cc0
     void SetPovCallback(int pov, KeyCallback fn, void* arg);
     // 0x00504d00: takes every callback off, keeping them in new blocks
@@ -55,7 +62,12 @@ public:
     // 0x00504db0: the state and every callback cleared.
     void Reset();
 
-    struct Callback { KeyCallback fn; void* arg; };
+    struct Callback
+    {
+        KeyCallback fn;
+        void*       arg;
+        int         fixed;   // not in the original: set by SetMoveCallback
+    };
 
     int      m_connected = 0;            // +0x00
     // +0x04..+0xf0: what the poll fills in.
@@ -102,5 +114,16 @@ void Pads_SetPovCallback(int pov, KeyCallback fn, void* arg);
 // 0x00504db0 on each pad.
 void Pads_Reset();
 
-// 0x0052eb70: reads the four pads and calls their callbacks.
+// 0x0052eb70: reads the pads and calls the callbacks of the one in use.
 void Input_PollPads();
+
+// The rest is not in the original.
+
+// The pad whose buttons the menus should show: a Platform::PadKind, or -1
+// for the keyboard. It is the last one used; a pad just plugged in counts.
+int Input_PromptPad();
+// A key went down: the menus show the keyboard.
+void Input_KeyboardUsed();
+// The X / O setting: 0 X accepts and O cancels, 1 the other way round. Only
+// for Sony pads.
+extern int g_padAcceptWithO;

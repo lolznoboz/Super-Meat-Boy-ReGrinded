@@ -1,6 +1,6 @@
 // Src\Joystick.cpp and the pad half of Src\DIDevices.cpp. The original also
 // opens DirectInput joysticks that are not XInput pads (0x0052e6a0,
-// 0x0052df90); those are TODO, so only XInput pads work.
+// 0x0052df90); those are TODO, so only XInput pads and Sony's work.
 #include "Joystick.h"
 #include "Engine.h"
 #include "Input.h"
@@ -14,6 +14,7 @@
 
 Joystick g_pads[PAD_COUNT];
 int g_padCallbacksOn = 1;   // DAT_006f9350
+int g_padAcceptWithO = 0;
 
 // 0x005049d0 (0x0052f400 registers it in the first free slot: pad i reads
 // XInput user i).
@@ -28,6 +29,13 @@ void Joystick::SetButtonCallback(int button, KeyCallback fn, void* arg)
         FatalError("button < JB_MAX_BUTTONS");   // an assert in the original
     m_buttonCallbacks[button].fn = fn;
     m_buttonCallbacks[button].arg = arg;
+    m_buttonCallbacks[button].fixed = 0;
+}
+
+void Joystick::SetMoveCallback(int button, KeyCallback fn, void* arg)
+{
+    SetButtonCallback(button, fn, arg);
+    m_buttonCallbacks[button].fixed = 1;
 }
 
 // 0x00504cc0
@@ -176,9 +184,27 @@ bool PlayerPad_Claim(Joystick* pad)
 
 // --- Polling (0x0052eb70) ---
 
-// The XInput slots (DAT_0070ca74, 0x28 bytes each).
-static int g_padSlotConnected[PAD_COUNT] = {};
-static int g_padPolls = 0;   // DAT_0070ca58
+// The plugged-in pads (for XInput the slots at DAT_0070ca74, 0x28 bytes
+// each).
+struct PadSource
+{
+    bool     connected = false;
+    uint32_t held = 0;      // what is held: buttons, triggers and stick directions
+    uint32_t pressed = 0;   // of those, what was not on the last poll
+};
+static PadSource g_padSources[Platform::PAD_MAX];
+static int   g_padPolls = 0;        // DAT_0070ca58
+static int   g_padInUse = -1;       // the source read into g_pads[0]
+static bool  g_padChosen = false;   // it was used, not just plugged in
+static DWORD g_padLastPress = 0;    // when a button of it last went down
+static int   g_padNext = -1;        // a source about to take over
+static DWORD g_padNextSince = 0;
+static bool  g_promptPad = false;   // the menus show the pad, not the keyboard
+
+// Programs that turn a Sony pad into an Xbox pad leave both in sight, and
+// both report each press. A second pad takes over only when the one in use
+// is not pressed within this many milliseconds.
+static const DWORD kTwinPadMs = 80;
 
 // 0x0052dc90: a stick's reading, nothing inside XInput's dead zone of
 // 7849 (the original compares the square, 6.16068e7).
@@ -207,14 +233,37 @@ static const uint16_t kPovMasks[JB_MAX_POV] = {
     Platform::PAD_DPAD_UP, Platform::PAD_DPAD_RIGHT, Platform::PAD_DPAD_DOWN, Platform::PAD_DPAD_LEFT,
 };
 
+static bool IsSonyPad(int source)
+{
+    if (source < 0)
+        return false;
+    Platform::PadKind kind = Platform::Pad_Kind(source);
+    return kind == Platform::PAD_KIND_DUALSHOCK4 || kind == Platform::PAD_KIND_DUALSENSE;
+}
+
 static void CallButton(Joystick& pad, int index, KeyState& key)
 {
     if (key.state == KEYSTATE_UP)
         return;
     if (key.state == KEYSTATE_PRESSED)
         pad.m_anyPressed = 1;
-    if (pad.m_buttonCallbacks[index].fn && g_padCallbacksOn == 1)
-        pad.m_buttonCallbacks[index].fn(&key, pad.m_buttonCallbacks[index].arg);
+    if (g_padCallbacksOn != 1)
+        return;
+    // Both are looked up first: a callback may bind others or change the
+    // setting.
+    Joystick::Callback own = pad.m_buttonCallbacks[index];
+    Joystick::Callback traded = {};
+    if (g_padAcceptWithO == 1 && (index == PADBUTTON_A || index == PADBUTTON_B) && IsSonyPad(g_padInUse)) {
+        traded = pad.m_buttonCallbacks[index == PADBUTTON_A ? PADBUTTON_B : PADBUTTON_A];
+        if (traded.fixed)
+            traded.fn = nullptr;
+        if (!own.fixed)
+            own.fn = nullptr;
+    }
+    if (own.fn)
+        own.fn(&key, own.arg);
+    if (traded.fn)
+        traded.fn(&key, traded.arg);
 }
 
 // 0x0052e350: one XInput reading into the pad, calling its callbacks.
@@ -260,27 +309,116 @@ static void ApplyReading(const Platform::PadState& in, Joystick& pad)
     lastPoll = now;
 }
 
-// 0x0052eb70. A pad not yet seen is asked for every poll; one that goes
-// away is marked unplugged and asked for again.
+// What is held on a pad, for telling which one is in use: the buttons, the
+// triggers past a third and the sticks past a half.
+static uint32_t HeldMask(const Platform::PadState& in)
+{
+    uint32_t held = in.buttons;
+    if (in.leftTrigger > 85)
+        held |= 1u << 16;
+    if (in.rightTrigger > 85)
+        held |= 1u << 17;
+    const int16_t axes[4] = { in.leftX, in.leftY, in.rightX, in.rightY };
+    for (int i = 0; i < 4; ++i) {
+        if (axes[i] >= 16384)
+            held |= 1u << (18 + i * 2);
+        else if (axes[i] <= -16384)
+            held |= 1u << (19 + i * 2);
+    }
+    return held;
+}
+
+static const char* PadKindName(Platform::PadKind kind)
+{
+    switch (kind) {
+    case Platform::PAD_KIND_XBOXONE:    return "Xbox One";
+    case Platform::PAD_KIND_DUALSHOCK4: return "DualShock 4";
+    case Platform::PAD_KIND_DUALSENSE:  return "DualSense";
+    default:                            return "Xbox 360";
+    }
+}
+
+static void UsePad(int source, DWORD now)
+{
+    g_padInUse = source;
+    g_padChosen = true;
+    g_padLastPress = now;
+    g_padNext = -1;
+    g_promptPad = true;
+}
+
+// Which pad is in use, after a reading of all of them.
+static void ChoosePad(DWORD now)
+{
+    if (g_padInUse >= 0 && !g_padSources[g_padInUse].connected) {
+        g_padInUse = -1;
+        g_padChosen = false;
+    }
+    if (g_padNext >= 0 && !g_padSources[g_padNext].connected)
+        g_padNext = -1;
+    for (int i = 0; i < Platform::PAD_MAX && g_padInUse < 0; ++i)
+        if (g_padSources[i].connected)
+            g_padInUse = i;
+    if (g_padInUse < 0)
+        return;
+
+    if (g_padSources[g_padInUse].pressed != 0) {
+        UsePad(g_padInUse, now);
+        return;
+    }
+    for (int i = 0; i < Platform::PAD_MAX && g_padNext < 0; ++i) {
+        if (i == g_padInUse || g_padSources[i].pressed == 0)
+            continue;
+        if (!g_padChosen) {
+            UsePad(i, now);
+            return;
+        }
+        if (now - g_padLastPress >= kTwinPadMs) {
+            g_padNext = i;
+            g_padNextSince = now;
+        }
+    }
+    if (g_padNext >= 0 && now - g_padNextSince >= kTwinPadMs)
+        UsePad(g_padNext, now);
+}
+
+// 0x0052eb70. The original reads each XInput user into the pad of the same
+// number, calling the callbacks of all four.
 void Input_PollPads()
 {
     ++g_padPolls;
-    for (int i = 0; i < PAD_COUNT; ++i) {
-        Platform::PadState state;
-        Joystick& pad = g_pads[i];
-        if (g_padSlotConnected[i] == 0) {
-            if (Platform::Pad_Read(i, &state)) {
-                g_padSlotConnected[i] = 1;
-                pad.m_connected = 1;
-                // TODO: 0x00506c70 (a "pad plugged in" hook).
-                ApplyReading(state, pad);
-            }
-        } else if (Platform::Pad_Read(i, &state)) {
-            pad.m_connected = 1;
-            ApplyReading(state, pad);
+    Platform::PadState states[Platform::PAD_MAX];
+    for (int i = 0; i < Platform::PAD_MAX; ++i) {
+        PadSource& source = g_padSources[i];
+        bool connected = Platform::Pad_Read(i, &states[i]);
+        uint32_t held = connected ? HeldMask(states[i]) : 0;
+        if (connected && !source.connected) {
+            // TODO: 0x00506c70 (a "pad plugged in" hook).
+            if (g_engineLog)
+                Log_Printf(g_engineLog, "Gamepad plugged in: %s", PadKindName(Platform::Pad_Kind(i)));
+            g_promptPad = true;
+            source.pressed = 0;
         } else {
-            g_padSlotConnected[i] = 0;
-            pad.m_connected = 0;
+            source.pressed = held & ~source.held;
         }
+        source.connected = connected;
+        source.held = held;
     }
+    ChoosePad(timeGetTime());
+
+    // Without a pad the buttons still held are let go.
+    g_pads[0].m_connected = g_padInUse >= 0 ? 1 : 0;
+    ApplyReading(g_padInUse >= 0 ? states[g_padInUse] : Platform::PadState(), g_pads[0]);
+}
+
+int Input_PromptPad()
+{
+    if (!g_promptPad || g_padInUse < 0)
+        return -1;
+    return Platform::Pad_Kind(g_padInUse);
+}
+
+void Input_KeyboardUsed()
+{
+    g_promptPad = false;
 }

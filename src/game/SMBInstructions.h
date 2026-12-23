@@ -32,7 +32,9 @@ public:
     // 0x004d4b70
     void Update();
 
-    FlashLibrary*         m_library = nullptr;   // +0x00 inst.am (instxbox.am with a pad)
+    // +0x00 inst.am and instxbox.am. The original loads one, by whether a
+    // pad is plugged in when the game starts.
+    FlashLibrary*         m_libraries[2] = {};
     FlashLibraryInstance* m_page1 = nullptr;     // +0x04 "page%i-1"
     FlashLibraryInstance* m_page2 = nullptr;     // +0x08 "page%i-2", if the page has two parts
     FlashLibraryInstance* m_in = nullptr;        // +0x0c "page%iin"

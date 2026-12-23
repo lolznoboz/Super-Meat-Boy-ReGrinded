@@ -182,6 +182,7 @@ static void PollKeyboard()
             kb->m_callbacks[i].fn(&key, kb->m_callbacks[i].arg);
     }
     if (anyPressed) {
+        Input_KeyboardUsed();   // not in the original
         kb->m_anyState = kb->m_anyState != 0 ? KEYSTATE_HELD : KEYSTATE_PRESSED;
         // 0x0052dd50 turns the scan code into a character (MapVirtualKey).
         UINT vk = MapVirtualKeyA(pressedScan, MAPVK_VSC_TO_VK);

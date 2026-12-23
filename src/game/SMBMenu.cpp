@@ -243,8 +243,35 @@ void SetMenuCamera()
     camera.Apply(2);
 }
 
-// 0x004c1130: shows the keyboard (frame 1) or pad (frame 2) picture in
-// button clip `name` of `instance`'s clip.
+// The frame (from 1) of a button clip of `frames` frames that shows the
+// button of the pad in use. The original's clips have the keyboard, an Xbox
+// pad and a numbered pad; it uses the first two. A clip with more frames
+// (not in the original) has the keyboard, Xbox 360, Xbox One, PS3 / PS4, PS
+// Vita and PS5, then, only in accept and cancel buttons, the last three with
+// X and O reversed, and at the end Switch and Wii U, which nothing uses.
+static int ButtonFrame(int frames)
+{
+    enum { FRAME_KEYBOARD = 1, FRAME_XBOX360, FRAME_XBOXONE, FRAME_PS4, FRAME_VITA, FRAME_PS5,
+           FRAME_PS4_REVERSED, FRAME_VITA_REVERSED, FRAME_PS5_REVERSED,
+           FRAMES_ORIGINAL = 3, FRAMES_WITH_REVERSED = 11 };
+    const int pad = Input_PromptPad();
+    if (pad < 0)
+        return FRAME_KEYBOARD;
+    int frame = FRAME_XBOX360;
+    if (frames > FRAMES_ORIGINAL) {
+        const bool reversed = g_padAcceptWithO == 1 && frames >= FRAMES_WITH_REVERSED;
+        if (pad == Platform::PAD_KIND_XBOXONE)
+            frame = FRAME_XBOXONE;
+        else if (pad == Platform::PAD_KIND_DUALSHOCK4)
+            frame = reversed ? FRAME_PS4_REVERSED : FRAME_PS4;
+        else if (pad == Platform::PAD_KIND_DUALSENSE)
+            frame = reversed ? FRAME_PS5_REVERSED : FRAME_PS5;
+    }
+    return frame <= frames ? frame : frames;
+}
+
+// 0x004c1130: shows the keyboard's or the pad's picture in button clip
+// `name` of `instance`'s clip.
 static void SetButtonIcon(FlashLibrary* library, FlashLibraryInstance* instance, const char* name)
 {
     if (!instance || instance->m_entry == -1 || !library)
@@ -252,14 +279,21 @@ static void SetButtonIcon(FlashLibrary* library, FlashLibraryInstance* instance,
     FlashMovieClip* clip = (FlashMovieClip*)library->Entry(instance->m_entry);
     if (!clip)
         return;
-    FlashElement* element = clip->FindElement(library->FindClipIndex(name));
-    if (!element)
+    const int button = library->FindClipIndex(name);
+    if (button == -1)
         return;
-    // TODO: the pad pictures when the first pad is in use (*DAT_0070c0e4
-    // == 1): frame 2, and "buttona" moved 6 to the left.
-    element->SetFrame(1);
-    element->m_flipOffset = 0.0f;
-    element->m_flip = 1;
+    const float fps = library->Fps();
+    const int frames = (int)(ClipLength(library->Entry(button)) * fps + 0.5f);
+    const int frame = ButtonFrame(frames);
+    // The original only sets the clip's first element.
+    for (int i = 0; FlashElement* element = clip->FindElement(button, i); ++i) {
+        // The middle of the frame: keys an editor cut a little short add up
+        // to most of a frame over a longer clip.
+        element->SetFrame(frame);
+        element->m_time = ((float)frame - 0.5f) / fps;
+        element->m_flipOffset = Input_PromptPad() >= 0 && strcmp(name, "buttona") == 0 ? -6.0f : 0.0f;
+        element->m_flip = 1;
+    }
 }
 
 // 0x004ccd40

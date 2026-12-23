@@ -108,8 +108,8 @@ void MeatBoyCharactor::BindKeys()
     }
     Joystick* pad = PlayerPad();   // 0x00505010
     pad->SetButtonCallback(PADBUTTON_Y, nullptr, nullptr);
-    pad->SetButtonCallback(g_padJump, JumpKeyCallback, this);
-    pad->SetButtonCallback(g_padSpecial, SpecialKeyCallback, this);
+    pad->SetMoveCallback(g_padJump, JumpKeyCallback, this);
+    pad->SetMoveCallback(g_padSpecial, SpecialKeyCallback, this);
     pad->SetPovCallback(PADPOV_LEFT, LeftKeyCallback, this);
     pad->SetPovCallback(PADPOV_RIGHT, RightKeyCallback, this);
     pad->SetButtonCallback(PADBUTTON_LT, SpecialKeyCallback, this);

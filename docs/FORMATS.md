@@ -269,3 +269,19 @@ file data
 
 The VFS searches loose files first, then the archive, so converted PS3 audio
 and mods can override archive files.
+
+## Button prompt clips (.am)
+
+The game picks the frame of the clips `buttona`, `buttonb`, `buttony`,
+`buttonax` and `dwbutton` in the menus and HUD by the pad in use
+(`SetButtonIcons`, `src/game/SMBMenu.cpp`). One frame of the clip each:
+
+| Clip | Frames |
+|---|---|
+| original (up to 3) | keyboard, Xbox, numbered pad (unused here) |
+| accept / cancel, 11 | keyboard, Xbox 360, Xbox One, PS3/PS4, PS Vita, PS5, PS3/PS4 reversed, PS Vita reversed, PS5 reversed, Switch, Wii U |
+| others, 8 | keyboard, Xbox 360, Xbox One, PS3/PS4, PS Vita, PS5, Switch, Wii U |
+
+"Reversed" is for the setting that makes O accept and X cancel. An original
+clip shows its Xbox picture for every pad. Vita, Switch and Wii U frames are
+never shown.

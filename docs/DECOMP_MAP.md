@@ -254,6 +254,7 @@ game and shows the intro player (state 3).
 | `0x0046a570` / `0x00466ff0` | show / hide the world map (game state 10) | `SuperMeatBoy.cpp` |
 | `0x004cc940` / `0x004c2010` / `0x004c5570` / `0x004cdba0` | world map show / hide / load chapter library / unload | `SMBMenu.cpp` |
 | `0x004cb0d0` / `0x004cb220` / `0x004ccd40` / `0x004c1130` | world map texts / pads / button icons | `SMBMenu.cpp` |
+| `0x0052eb70` / `0x0052e350` | reading the pads (XInput; DualShock 4 and DualSense over HID, and choosing the pad in use, are additions) | `src/engine/Joystick.cpp`, `src/platform/win32/PlatformInput_*.cpp`, `src/platform/SonyPadReport.cpp` |
 | `0x004c88d0` / `0x004c6b30` / `0x004c19a0` / `0x004cd0c0` / `0x004c93c0` / `0x004c9480` / `0x004c9590` | world map keys, next chapter, chapter slide | `SMBMenu.cpp` |
 | `0x004cd880` / `0x004c9a90` / `0x004c69b0` | back from the world map to the title | `SMBMenu.cpp` |
 | `0x0046f400` / `0x004710c0` / `0x00470970` / `0x0046fba0` / `0x00476f50` | SMBChapter ctor / load a .chapter file / level / warp zone / side | `src/game/SMBChapter.cpp` |

@@ -16,9 +16,8 @@ SMBInstructions* g_instructions = nullptr;   // DAT_0070b02c
 // 0x004d4530
 SMBInstructions::SMBInstructions()
 {
-    // The pad's pictures when the player holds a pad (0x00505010).
-    std::string path = PlatformPath(PlayerPad()->m_connected == 1 ? "/Inst/instxbox.am" : "/Inst/inst.am");
-    m_library = new FlashLibrary(path.c_str());
+    m_libraries[0] = new FlashLibrary(PlatformPath("/Inst/inst.am").c_str());
+    m_libraries[1] = new FlashLibrary(PlatformPath("/Inst/instxbox.am").c_str());
     m_cutScenes = new GSMBCutSceneManager(0);
     g_instructions = this;
 }
@@ -27,7 +26,8 @@ SMBInstructions::SMBInstructions()
 SMBInstructions::~SMBInstructions()
 {
     DeletePage();
-    delete m_library;
+    delete m_libraries[0];
+    delete m_libraries[1];
     delete m_cutScenes;
 }
 
@@ -44,10 +44,12 @@ void SMBInstructions::DeletePage()
 void SMBInstructions::LoadPage(int page)
 {
     DeletePage();
+    // The pad's pictures when the player holds a pad.
+    FlashLibrary* library = m_libraries[Input_PromptPad() >= 0 ? 1 : 0];
     auto find = [&](const char* format) {
         char name[32];
         snprintf(name, sizeof(name), format, page);
-        return m_library->FindMovieClip(name);
+        return library->FindMovieClip(name);
     };
     m_page1 = find("page%i-1");
     m_page2 = find("page%i-2");

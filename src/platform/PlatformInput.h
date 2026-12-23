@@ -1,16 +1,29 @@
 // Platform input: the small layer between the engine's game pad code
-// (Src\DIDevices.cpp / Src\Joystick.cpp) and the system's pad API. Only a
-// Windows backend exists (XInput 9.1.0, in win32/PlatformInput_XInput.cpp),
-// as the original read its pads.
+// (Src\DIDevices.cpp / Src\Joystick.cpp) and the system's pad APIs. Only
+// Windows backends exist: XInput 9.1.0 (win32/PlatformInput_XInput.cpp), as
+// the original read its pads, and the DualShock 4 and DualSense as HID
+// devices (win32/PlatformInput_Sony.cpp, not in the original).
 #pragma once
 
 #include <stdint.h>
 
 namespace Platform {
 
-enum { PAD_MAX = 4 };
+// Pads 0..3 are the XInput users, 4..7 the Sony pads.
+enum { PAD_XINPUT_MAX = 4, PAD_SONY_MAX = 4, PAD_MAX = PAD_XINPUT_MAX + PAD_SONY_MAX };
 
-// The buttons, as XInput numbers them.
+// What a pad is, for the pictures of its buttons.
+enum PadKind
+{
+    PAD_KIND_XBOX360 = 0,   // and any XInput pad not known better
+    PAD_KIND_XBOXONE,       // Xbox One and Xbox Series
+    PAD_KIND_DUALSHOCK4,
+    PAD_KIND_DUALSENSE,
+};
+
+// The buttons, as XInput numbers them. On a Sony pad A, B, X and Y are
+// cross, circle, square and triangle, BACK is Share / Create and START is
+// Options.
 enum PadButton : uint16_t
 {
     PAD_DPAD_UP = 0x0001,
@@ -44,5 +57,7 @@ struct PadState
 
 // Reads pad `index` (0..PAD_MAX-1); false when none is plugged in there.
 bool Pad_Read(int index, PadState* state);
+// The kind of a pad that Pad_Read just found plugged in.
+PadKind Pad_Kind(int index);
 
 } // namespace Platform

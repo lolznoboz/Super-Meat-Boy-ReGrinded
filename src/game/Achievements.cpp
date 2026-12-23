@@ -296,6 +296,22 @@ void AchievementList_Open()
     }
 }
 
+static bool IsSonyPad(int kind)
+{
+    return kind == Platform::PAD_KIND_DUALSHOCK4 || kind == Platform::PAD_KIND_DUALSENSE;
+}
+
+// The key or button that closes the list.
+static const wchar_t* BackKeyName()
+{
+    const int pad = Input_PromptPad();
+    if (pad < 0)
+        return L"Esc";
+    if (IsSonyPad(pad))
+        return g_padAcceptWithO == 1 ? L"X" : L"O";
+    return L"B";
+}
+
 static void RenderList()
 {
     const float dark[4] = { 0.03f, 0.03f, 0.03f, 1.0f };
@@ -316,14 +332,15 @@ static void RenderList()
         g_listNames[row].Draw(info.title, -0.92f, y, 0.022f, 1, got ? kGold : kGrey);
         g_listTexts[row].Draw(info.text, -0.18f, y, 0.017f, 1, got ? kWhite : kGrey);
     }
-    swprintf_s(text, L"Up / Down: page %i of %i     Esc: back", g_listPage + 1, (int)LIST_PAGES);
+    swprintf_s(text, L"Up / Down: page %i of %i     %ls: back", g_listPage + 1, (int)LIST_PAGES, BackKeyName());
     g_listHelp.Draw(text, -0.92f, -0.9f, 0.018f, 1, kWhite);
 }
 
 void AchievementList_DrawHint()
 {
     static TextLine s_hint;
-    s_hint.Draw(L"W: Achievements", 0.0f, -0.9f, 0.025f, 0, kWhite);
+    const int pad = Input_PromptPad();
+    s_hint.Draw(pad < 0 ? L"W: Achievements" : IsSonyPad(pad) ? L"Triangle: Achievements" : L"Y: Achievements", 0.0f, -0.9f, 0.025f, 0, kWhite);
 }
 
 } // namespace SMB_1
