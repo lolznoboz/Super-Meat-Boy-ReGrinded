@@ -229,4 +229,7 @@ public:
 
 extern SMBChapter* g_chapter;   // &g_game->m_chapter (DAT_0070a1a0 + 0x50)
 
+// 0x00476e20: any key or the pad's A button skips a boss cutscene.
+int BossCutSceneSkipPressed(void*);
+
 } // namespace SMB_1

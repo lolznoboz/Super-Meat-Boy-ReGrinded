@@ -50,6 +50,8 @@ add_executable(SuperMeatBoy WIN32
     src/game/ForestBoss.cpp
     src/game/HospitalBoss.cpp
     src/game/RaptureBoss.cpp
+    src/game/FinalBoss.cpp
+    src/game/SMBCreditRoll.cpp
     src/game/FactoryBoss.cpp
     src/game/HellBoss.cpp
     src/game/SMBPaletteObstacles.cpp

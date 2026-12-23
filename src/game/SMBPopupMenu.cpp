@@ -50,7 +50,7 @@ static void PutRow(FlashLibrary* library, const char* name, int row)
     PutText(library, name, LocalizedText_Get(row));   // 0x00452fd0
 }
 
-static void PutTextA(FlashLibrary* library, const char* name, const char* text)
+void PutTextA(FlashLibrary* library, const char* name, const char* text)
 {
     if (FlashTextField* field = library->FindTextField(name))
         field->SetTextA(text);   // 0x00503c40
@@ -191,7 +191,7 @@ void SMBCreditMenu::Init()
 
 // 0x004bbef0: the Xbox credits' fields (titlepopup.am does not have all of
 // them); `withTitle` 1 also puts the game's name in "title".
-static void PutXboxCredits(FlashLibrary* library, int withTitle)
+void PutXboxCredits(FlashLibrary* library, int withTitle)
 {
     PutTextA(library, "before", "Before");
     PutTextA(library, "after", "After");

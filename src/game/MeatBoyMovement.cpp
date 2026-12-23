@@ -409,9 +409,7 @@ void MeatBoyCharactor::Die()
         m_chunks->Spawn(m_position);   // 0x004d92f0
 }
 
-// 0x004e1830. TODO: the 0x20000000 flag's moves (only x is played back,
-// with the run speed at +0x868) and the online chapter's ghost (game
-// +0x240 == 10).
+// 0x004e1830. TODO: the online chapter's ghost (game +0x240 == 10).
 void MeatBoyCharactor::PlayBack()
 {
     if (m_anim == ANIM_APPEAR || m_anim == ANIM_DEATH || m_isClone != 1 || !m_recorder)
@@ -442,9 +440,12 @@ void MeatBoyCharactor::PlayBack()
         m_flags = (m_flags & ~0x40u) | (top & 0x40);
         SetAnim(frame->Anim());   // 0x004e2bd0
         m_position[0] = frame->position[0];
-        m_position[1] = frame->position[1];
+        if (!(m_flags & CHARF_PLAY_X_ONLY))
+            m_position[1] = frame->position[1];
         m_prevPosition[0] = m_position[0];
         m_prevPosition[1] = m_position[1];
+        m_cameraTarget[0] = m_position[0];
+        m_cameraTarget[1] = m_position[1];
         m_clipVariant = frame->Variant();
         // The effect started on this keyframe.
         int effect = (int)((bits >> 7) & 0xf);
@@ -458,6 +459,21 @@ void MeatBoyCharactor::PlayBack()
     }
     if (!next)
         return;
+    if (m_flags & CHARF_PLAY_X_ONLY) {
+        // Sideways as recorded, down by his own weight.
+        float t = (float)(m_playTime - 1) / ((float)frame->Hold() + 0.0f);
+        m_position[0] = (1.0f - t) * frame->position[0] + next->position[0] * t;
+        m_prevPosition[0] = m_position[0];
+        m_prevPosition[1] = m_position[1];
+        m_cameraTarget[0] = m_position[0];
+        m_cameraTarget[1] = m_position[1];
+        m_acceleration[1] += m_props.values[7];
+        Integrate(StepSeconds());   // 0x005177b0
+        m_velocity[0] = m_moveVelocity[0];
+        m_velocity[1] = m_moveVelocity[1];
+        g_game->m_level->Collide(this, &m_contacts);   // 0x0050e230
+        return;
+    }
     // Between keyframes: slide from this one to the next, unless it is
     // a jump (a respawn) of 100 or more.
     float dx = frame->position[0] - next->position[0];
@@ -472,6 +488,8 @@ void MeatBoyCharactor::PlayBack()
     m_position[1] = frame->position[1] * (1.0f - t) + next->position[1] * t;
     m_prevPosition[0] = m_position[0];
     m_prevPosition[1] = m_position[1];
+    m_cameraTarget[0] = m_position[0];
+    m_cameraTarget[1] = m_position[1];
 }
 
 // 0x004e2e00. TODO: the palette's ghost records (0x00494040) unless the
@@ -539,7 +557,7 @@ void MeatBoyCharactor::UpdateMovement()
             // The replay: the ghosts move instead.
             for (int i = 0; i < m_recorder->NumAttempts() && i < NUM_CLONES; ++i) {
                 MeatBoyCharactor* ghost = m_clones[i];
-                ghost->m_flags = (ghost->m_flags & ~0x20000000u) | (m_flags & 0x20000000u);
+                ghost->m_flags = (ghost->m_flags & ~(uint32_t)CHARF_PLAY_X_ONLY) | (m_flags & CHARF_PLAY_X_ONLY);
                 ghost->Update();   // vtable +0x1c
             }
         }
@@ -957,9 +975,11 @@ void MeatBoyCharactor::UpdateAirborne()
         m_flags |= CHARF_FACING_LEFT;
         if ((m_flags & (CHARF_NO_BLOOD | 0x8000)) == 0)
             g_game->m_bloodyTiles.Mark(left, 4, leftCentre, leftCorner, m_clips->effects[7]);   // 0x0046b760
-        // TODO: the crumbling blocks (0x00486160).
-        if (SMBPalette* palette = SMBPalette_Current())
+        if (SMBPalette* palette = SMBPalette_Current()) {
+            if ((leftWord & 0xc) == 0)
+                palette->TouchTile(left);            // 0x00486160
             palette->PushFromConveyor(left, this);   // 0x00485820
+        }
         GrabWall(4);
     }
     if (IsWallTile(right) && (rightWord & 0x200) && (*right & 0xff) != 0 && (rightWord & 0xc) != 0xc &&
@@ -967,8 +987,11 @@ void MeatBoyCharactor::UpdateAirborne()
         m_flags &= ~CHARF_FACING_LEFT;
         if ((m_flags & (CHARF_NO_BLOOD | 0x8000)) == 0)
             g_game->m_bloodyTiles.Mark(right, 8, rightCentre, rightCorner, m_clips->effects[7]);
-        if (SMBPalette* palette = SMBPalette_Current())
+        if (SMBPalette* palette = SMBPalette_Current()) {
+            if ((rightWord & 0xc) == 0)
+                palette->TouchTile(right);            // 0x00486160
             palette->PushFromConveyor(right, this);   // 0x00485820
+        }
         GrabWall(8);
     } else if (!onLeft) {
         m_flags &= ~CHARF_ON_WALL;

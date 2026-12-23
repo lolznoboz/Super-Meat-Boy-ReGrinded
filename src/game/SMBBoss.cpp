@@ -5,6 +5,7 @@
 #include "ForestBoss.h"
 #include "HellBoss.h"
 #include "HospitalBoss.h"
+#include "FinalBoss.h"
 #include "RaptureBoss.h"
 #include "MeatBoyCharactor.h"
 #include "SMBChapter.h"
@@ -86,7 +87,9 @@ void Boss_Create(int index)
     case 4:
         g_boss = new RaptureBoss;   // 0x004efb20
         break;
-    // TODO: 5 FinalBoss
+    case 5:
+        g_boss = new FinalBoss;   // 0x004ecba0
+        break;
     // (0x004ecba0).
     default:
         Log_Printf(g_engineLog, "TODO: boss %d", index);

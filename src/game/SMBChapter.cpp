@@ -594,7 +594,7 @@ bool SMBChapter::CanSwitchCharacter(int* forced) const
 // The bosses
 
 // 0x00476e20: any key or the pad's A button skips.
-static int BossCutSceneSkipPressed(void*)
+int BossCutSceneSkipPressed(void*)
 {
     if (g_keyboard && g_keyboard->m_anyDown == 1)
         return 1;

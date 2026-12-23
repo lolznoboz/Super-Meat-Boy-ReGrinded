@@ -138,4 +138,9 @@ public:
     void Open() override;   // 0x004cf580
 };
 
+// Puts `text` in the library's text field `name`, if it has one.
+void PutTextA(FlashLibrary* library, const char* name, const char* text);
+// 0x004bbef0: the credits' text fields; `withTitle` 1: the game's name too.
+void PutXboxCredits(FlashLibrary* library, int withTitle);
+
 } // namespace SMB_1

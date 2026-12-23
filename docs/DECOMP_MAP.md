@@ -324,7 +324,8 @@ then the "Chapter complete" screen, and the next chapter opens.
 | `0x004ec680` | chapter 3: Brownie, playing `Bosses/brownie.rpl` | `FactoryBoss.cpp` |
 | `0x004ee0c0` | chapter 4: Little Horn; `0x004d8720` his little Meat Boys | `HellBoss.cpp`, `SMBAnimal.cpp` |
 | `0x004efb20` | chapter 5: the maggots | `RaptureBoss.cpp` |
-| `0x004ecba0` | chapter 6: Dr. Fetus | TODO |
+| `0x004ecba0` | chapter 6: Dr. Fetus, playing `Bosses/drfetus.rpl`; the way out in `boss62` / `boss62x` (dark world) | `FinalBoss.cpp` |
+| `0x004bbd50` / `0x004bc1c0` | the credits after him | `SMBCreditRoll.cpp` |
 | `0x004c26e0` / `0x004cb480` | the chapter complete screen | `SMBMenuChapterEnd.cpp` |
 | `0x00477250` / `0x00475840` / `0x004706a0` | outro: load / play / end | `SMBChapter.cpp` |
 | `0x004bb2a0` | a run from an `.rpl` file | `ReplayRecorder.cpp` |

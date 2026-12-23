@@ -98,6 +98,8 @@ public:
     // it builds from the other objects (saws on rails, shooters, ...).
     void BuildObstacles(TileLevel* level);
     void AddBossMarker(TileLevelSetPiece* obj, int index);
+    // 0x00486160: a crumbling block that is touched starts to break.
+    void TouchTile(LevelTile* tile);
     // 0x00489d10
     void AddChecks(uint32_t mask) { m_checkMask |= mask; }
     // 0x00489cf0

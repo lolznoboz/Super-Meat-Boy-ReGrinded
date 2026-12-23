@@ -113,6 +113,8 @@ public:
     // 0x00479fe0: chapter `chapter`'s light boss was beaten: its pad says so
     // on the level select.
     void SetBossBeaten(int chapter);
+    // 0x00479fb0: the same for the dark boss.
+    void SetDarkBossBeaten(int chapter) { m_chapters[chapter].flags |= 8; }
     // 0x004794f0 / 0x004794b0: the light / dark levels chapter `chapter` has
     // (0 = current; as many of each). 0x00479520: its warp zones.
     int MaxLevels(int chapter) const;

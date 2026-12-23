@@ -421,6 +421,12 @@ public:
     void RecordFrame() override;           // 0x004dc5b0
     void PlayFrame() override;             // 0x004dc560
 
+    // For the final boss, who is played by the first ghost:
+    // 0x004dc4a0: where that is.
+    const float* RunnerPosition() const { return Clone(0)->m_position; }
+    // 0x004dc4b0: one of its missiles (radius 10) touches `box`.
+    bool MissileHits(const Bounds2D& box) const;
+
 private:
     // 0x004dc3a0: a missile at his position in the first free slot, moving
     // at 500 the way he faces.

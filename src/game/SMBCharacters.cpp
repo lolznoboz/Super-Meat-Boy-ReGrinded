@@ -1457,6 +1457,19 @@ void DrFetus::UpdateMissiles()
     }
 }
 
+bool DrFetus::MissileHits(const Bounds2D& box) const
+{
+    for (const Missile& missile : static_cast<const DrFetus*>(Clone(0))->m_missiles) {
+        if (missile.state == MISSILE_FREE)
+            continue;
+        Bounds2D circle;
+        circle.SetCircle(missile.body.m_position, 10.0f);
+        if (BoundsIntersect(circle, box))   // 0x005197d0
+            return true;
+    }
+    return false;
+}
+
 void DrFetus::DrawMissiles()
 {
     for (Missile& missile : m_missiles) {

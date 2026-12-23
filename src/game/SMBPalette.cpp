@@ -1977,12 +1977,43 @@ void SMBPalette::DrawLayerExtras(int layerIndex)
     EndTiles();
 }
 
+// 0x00486160, and inside 0x004864e0: `tile` is touched, by a side or by
+// holding on to it. A crumbling block starts to break; a missile's block
+// only when a missile touches it (check 0x80), together with the ones
+// above, below, left and right of it.
+void SMBPalette::TouchTile(LevelTile* tile)
+{
+    if (!(m_checkMask & 1))
+        return;
+    SpecialTile* special = FindSpecialTile(tile);
+    if (!special || special->state != SPECIALTILE_WHOLE)
+        return;
+    if (special->id == m_crumbleTile) {
+        special->state = SPECIALTILE_TOUCHED;
+        return;
+    }
+    TileLevel* level = g_game->m_level;
+    if (special->id != m_missileTile || !(m_checkMask & 0x80) || !level)
+        return;
+    special->state = SPECIALTILE_TOUCHED;
+    int column, row;
+    level->TileAt(special->position, &column, &row);
+    static const int kNext[4][2] = { { 0, 1 }, { 0, -1 }, { -1, 0 }, { 1, 0 } };
+    for (const int* next : kNext) {
+        LevelTile* other = level->TileAtCell(column + next[0], row + next[1]);
+        if (!other || (int)(*other & 0xff) != m_missileTile)
+            continue;
+        SpecialTile* neighbour = FindSpecialTile(other);
+        if (neighbour && neighbour->state == SPECIALTILE_WHOLE)
+            neighbour->state = SPECIALTILE_TOUCHED;
+    }
+}
+
 // 0x004864e0 (on the TilePalette part, palette + 8). A special tile that
 // is breaking or gone is passed through; a crumbling block (or a
 // missile's block) hit on a side starts to break. TODO: the tile groups
 // of the replay's ghosts (+0xda8 / +0xdac, each ghost with its own
-// special tiles) and the switch blocks' group (+0x2eb0); with check
-// 0x80, a missile's block takes its neighbours with it.
+// special tiles) and the switch blocks' group (+0x2eb0).
 int SMBPalette::CollideTile(LevelTile* tile, float* pos, const float* prevPos, float* velocity,
                             SceneObject2D* obj, const float* centre, int side, int useTileMask)
 {
@@ -2013,10 +2044,8 @@ int SMBPalette::CollideTile(LevelTile* tile, float* pos, const float* prevPos, f
     SpecialTile* special = FindSpecialTile(tile);
     if (special && (special->state == SPECIALTILE_BREAKING || special->state == SPECIALTILE_GONE))
         return 0;
-    if (special && (m_checkMask & 1) && (side == 1 || side == 2 || side == 4 || side == 8) &&
-        (special->id == m_crumbleTile || special->id == m_missileTile) &&
-        special->state == SPECIALTILE_WHOLE)
-        special->state = SPECIALTILE_TOUCHED;
+    if (side == 1 || side == 2 || side == 4 || side == 8)
+        TouchTile(tile);
 
     switch (side) {
     case 8:

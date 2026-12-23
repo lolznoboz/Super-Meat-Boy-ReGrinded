@@ -89,6 +89,7 @@ enum CharacterFlag : uint32_t
     CHARF_NO_BLOOD     = 0x4000,
     CHARF_CLIP_CHANGED = 0x8000000,
     CHARF_SECOND_PLAYER = 0x10000000,
+    CHARF_PLAY_X_ONLY  = 0x20000000,   // a replay gives only x: he falls by himself
     CHARF_FROZEN       = 0x40000000,
     CHARF_RESPAWN      = 0x80000000,  // the death clip has ended: Reset on the next step
 };
@@ -257,6 +258,9 @@ public:
     }
     // The boss Brownie plays a recorder of his own.
     void SetRecorder(ReplayRecorder* recorder) { m_recorder = recorder; }
+    // 0x004e5340: his replay only moves him sideways (Dr. Fetus at the end of
+    // the chase).
+    void SetPlayXOnly(int on) { m_flags = on ? m_flags | CHARF_PLAY_X_ONLY : m_flags & ~(uint32_t)CHARF_PLAY_X_ONLY; }
     void ResetDeaths()      { m_deaths = 0; m_timeAlive = 0.0f; }
     uint32_t m_flags = 0x50081;   // +0x7b4 bit 28: second player's slot
 
