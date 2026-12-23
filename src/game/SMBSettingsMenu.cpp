@@ -172,7 +172,7 @@ void SMBSettingsMenu::SetPage(int forward)
     } else {
         PutTextA(m_music, "Delete Save Game File");
         PutTextA(m_musicNumber, "");
-        PutTextA(m_sound, "PlayStation Accept");   // not in the original; Render writes its value
+        PutTextA(m_sound, "X/O Swap");   // not in the original; Render writes its value
         PutTextA(m_resolution, "");
         PutTextA(m_resNumber, "");
         PutTextA(m_fullscreen, "Go to Audio Settings");
@@ -198,7 +198,7 @@ void SMBSettingsMenu::Render()
                                     g_displayModes[g_displayMode].second);
         PutText(m_soundNumber, g_fullscreenChoice == 1 ? L"On" : L"Off");
     } else {
-        PutText(m_soundNumber, g_padAcceptWithO == 1 ? L"O" : L"X");
+        PutText(m_soundNumber, g_padAcceptWithO == 1 ? L"On" : L"Off");
     }
     SMBPopupMenu::Render();   // 0x004d0e10
 }
@@ -373,7 +373,7 @@ static void OnDeleteSaveKey(KeyState* key, void* arg)
     PopupMessage_Show(desc);   // 0x00454a20
 }
 
-// Not in the original: which of X and O accepts on a Sony pad.
+// Not in the original: X/O Swap makes O accept and X cancel on a Sony pad.
 static void OnPadAcceptKey(KeyState* key, void*)
 {
     if (key->state != KEYSTATE_PRESSED)
