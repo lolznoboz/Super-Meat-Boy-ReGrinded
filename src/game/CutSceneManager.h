@@ -56,6 +56,11 @@ public:
     // 0x00463c60: the loading screen stays up for one more second.
     void HideLoading() { m_loadingTime = 0; }
 
+    // 0x00464400: the icon ("loading2") over a loading screen. It hides the
+    // word next to the icon, for good: the game's first load (the save
+    // notice) already does, so "Loading" / "Saving" is never seen after it.
+    void DrawLoadingIcon();
+
 private:
     // 0x00464580: the "loading1" clip, on a 853 x 480 ortho camera, while
     // m_loadingTime > 0 or for the first second after.

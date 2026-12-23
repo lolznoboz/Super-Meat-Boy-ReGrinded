@@ -1264,7 +1264,7 @@ static void DrawLevelLoading()
     AudioFixedVolumeScope fixedVolume;   // 0x004fb230 / 0x004fb240
     if (g_menu->m_gameTransLoad)
         g_menu->m_gameTransLoad->Render();
-    // TODO: 0x00464400 (the cutscene manager's library at +0x3b8).
+    g_cutSceneManager->DrawLoadingIcon();   // 0x00464400
 }
 
 // 0x004c8e80: the level is showing.

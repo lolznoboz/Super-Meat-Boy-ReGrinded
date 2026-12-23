@@ -170,8 +170,24 @@ void GSMBCutSceneManager::Render()
 void GSMBCutSceneManager::DrawWhileLoading()
 {
     g_cutSceneManager->Render();
-    // TODO: 0x00464400 draws the library at +0x3b8 when one is set.
+    g_cutSceneManager->DrawLoadingIcon();
     g_cutSceneManager->DrawLoading();
+}
+
+// 0x00464400
+void GSMBCutSceneManager::DrawLoadingIcon()
+{
+    if (!m_loadingLibrary || !m_loading2)
+        return;
+    Set2DRenderStates();
+    Camera& camera = GameCamera();
+    camera.SetOrtho(240.0f, -240.0f, -426.5f, 426.5f, -1.0f, 1.0f);
+    camera.Apply(2);
+    g_graphics->EditMatrix(0).SetIdentity();
+    AudioFixedVolumeScope fixedVolume;   // 0x004fb230 / 0x004fb240
+    if (m_loadingText)
+        m_loadingText->m_unk10 = 0;   // not drawn
+    m_loading2->Render();
 }
 
 // 0x00464580
