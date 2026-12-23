@@ -83,8 +83,12 @@ folder as they are in `gamedata.dat` / `gameaudio.dat`, then drop the folder on
 ```
 datpack list gamedata.dat titlescreen                     find a file's path
 datpack extract gamedata.dat pc/Menus/titlescreen MyMod    copy it out
+datpack extractall gamedata.dat MyFolder                  copy every file out
 datpack MyMod mods\MyMod.dat                               pack the folder
 ```
+
+Dropping a `.dat` on `datpack.exe` also copies every file out, into a new
+folder next to it.
 
 - One archive can hold art, levels and sounds together, and new files too.
 - With several archives, the last in alphabetical order wins.

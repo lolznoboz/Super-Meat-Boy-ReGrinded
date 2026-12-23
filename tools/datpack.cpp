@@ -4,6 +4,12 @@
 //   datpack <folder> [out.dat]              packs a folder (default <folder>.dat)
 //   datpack list <archive.dat> [text]       lists the files whose path holds text
 //   datpack extract <archive.dat> <text> <folder>   unpacks those files
+//   datpack extractall <archive.dat> [folder]       unpacks every file
+//   datpack <archive.dat>                   the same, so a .dat can be dropped on the exe
+//
+// Without a folder, extractall makes a new one next to the archive, named
+// after it (gamedata, or gamedata_2 if that exists), so edited files are
+// never overwritten.
 //
 // Paths in the archive are relative to the packed folder, so it holds what
 // gamedata.dat holds: MyMod/pc/Animations/meatboyanim.am.
@@ -184,14 +190,38 @@ static int ListOrExtract(const char* archive, const char* text, const char* fold
     return count ? 0 : 1;
 }
 
-int main(int argc, char** argv)
+static int ExtractAll(const char* archive, const char* folder)
+{
+    fs::path to;
+    if (folder) {
+        to = folder;
+    } else {
+        fs::path base = fs::absolute(archive).lexically_normal();
+        base.replace_extension();
+        to = base;
+        for (int i = 2; fs::exists(to); ++i) {
+            to = base;
+            to += "_" + std::to_string(i);
+        }
+    }
+    int result = ListOrExtract(archive, "", to.string().c_str());
+    if (result == 0)
+        printf("unpacked to %s\n", to.string().c_str());
+    return result;
+}
+
+static int Run(int argc, char** argv)
 {
     try {
         if (argc >= 3 && argc <= 4 && !strcmp(argv[1], "list"))
             return ListOrExtract(argv[2], argc > 3 ? argv[3] : "", nullptr);
         if (argc == 5 && !strcmp(argv[1], "extract"))
             return ListOrExtract(argv[2], argv[3], argv[4]);
+        if ((argc == 3 || argc == 4) && !strcmp(argv[1], "extractall"))
+            return ExtractAll(argv[2], argc == 4 ? argv[3] : nullptr);
         std::error_code ec;
+        if (argc == 2 && fs::is_regular_file(argv[1], ec))
+            return ExtractAll(argv[1], nullptr);
         if ((argc == 2 || argc == 3) && fs::is_directory(argv[1], ec)) {
             fs::path folder = fs::absolute(argv[1]).lexically_normal();
             if (!folder.has_filename())
@@ -206,6 +236,19 @@ int main(int argc, char** argv)
     }
     printf("datpack <folder> [out.dat]\n"
            "datpack list <archive.dat> [text]\n"
-           "datpack extract <archive.dat> <text> <folder>\n");
+           "datpack extract <archive.dat> <text> <folder>\n"
+           "datpack extractall <archive.dat> [folder]\n");
     return 1;
+}
+
+int main(int argc, char** argv)
+{
+    int result = Run(argc, argv);
+    // Started by a drop or a double click, the window would close at once.
+    DWORD processes[2];
+    if (GetConsoleProcessList(processes, 2) == 1) {
+        printf("\nPress Enter to close.");
+        getchar();
+    }
+    return result;
 }
