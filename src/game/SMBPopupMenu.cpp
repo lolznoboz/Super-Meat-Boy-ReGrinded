@@ -7,6 +7,7 @@
 #include "SMBChapterData.h"
 #include "SMBMenu.h"
 #include "SuperMeatBoy.h"
+#include "ConsoleCharacters.h"
 #include "engine/Animation.h"
 #include "engine/Camera.h"
 #include "engine/Engine.h"
@@ -353,10 +354,44 @@ static CharSwitchFace g_charSwitchFaces[13] = {
 };
 static const int kCharSwitchFaces = 13;
 
+// Not in the original: with only the console characters (the Characters
+// setting), a replaced PC character's face picks its console one. The
+// faces' pictures are the PC ones.
+static void SetCharSwitchSet()
+{
+    static const struct { int pc, console, nameRow; } kSwaps[] = {
+        { 0x17, 0x08, 0x114 },   // HeadCrab -> Gish
+        { 0x0a, 0x1d, 0x106 },   // Naija -> Tim
+        { 0x0c, 0x09, 0x105 },   // Runman -> Spelunky
+        { 0x13, 0x0f, 0x112 },   // Captain Viridian -> Pink Knight
+        { 0x0e, 0x11, 0x115 },   // Steve -> The Ninja
+    };
+    static CharSwitchFace pcFaces[kCharSwitchFaces];
+    static bool saved = false;
+    if (!saved) {
+        for (int i = 0; i < kCharSwitchFaces; ++i)
+            pcFaces[i] = g_charSwitchFaces[i];
+        saved = true;
+    }
+    for (int i = 0; i < kCharSwitchFaces; ++i) {
+        g_charSwitchFaces[i].character = pcFaces[i].character;
+        g_charSwitchFaces[i].nameRow = pcFaces[i].nameRow;
+        if (g_characterSet != CHARSET_CONSOLE)
+            continue;
+        for (const auto& swap : kSwaps) {
+            if (swap.pc == pcFaces[i].character) {
+                g_charSwitchFaces[i].character = swap.console;
+                g_charSwitchFaces[i].nameRow = swap.nameRow;
+            }
+        }
+    }
+}
+
 // 0x004d0100
 void SMBCharSwitch::Init()
 {
     Load(nullptr, "charselectidle");
+    SetCharSwitchSet();
     m_title = LocalizedText_Get(0xde);   // "Switch Character"
     FlashMovieClip* clip = (FlashMovieClip*)m_library->Entry(m_idle->m_entry);   // 0x005016b0
     m_name = m_library->FindTextField("charname");
@@ -385,7 +420,7 @@ void SMBCharSwitch::ShowName()
     if (!m_name)
         return;
     const CharSwitchFace& face = g_charSwitchFaces[m_selection];
-    if (g_chapterData->IsFlagSet(face.character))   // 0x004798d0
+    if (CharacterUnlocked(face.character))   // 0x004798d0
         m_name->SetText(LocalizedText_Get(face.nameRow));
     else
         m_name->SetTextA("??????");
@@ -537,7 +572,7 @@ void SMBCharSwitch::MoveRight()
 void SMBCharSwitch::Pick()
 {
     int character = g_charSwitchFaces[m_selection].character;
-    if (!g_chapterData->IsFlagSet(character))
+    if (!CharacterUnlocked(character))
         return;
     m_picked = 1;
     g_game->SetCharacter(character);   // 0x004665c0
@@ -553,7 +588,7 @@ void SMBCharSwitch::Render()
         if (!element)
             continue;
         element->m_flip = 2;
-        bool unlocked = g_chapterData->IsFlagSet(g_charSwitchFaces[i].character);
+        bool unlocked = CharacterUnlocked(g_charSwitchFaces[i].character);
         if (m_selection == i)
             element->SetFrame(unlocked ? 1 : 5);   // 0x00501da0
         else

@@ -5,6 +5,7 @@
 #include "SMBChapterData.h"
 #include "SMBMenu.h"
 #include "SuperMeatBoy.h"
+#include "ConsoleCharacters.h"
 #include "engine/Animation.h"
 #include "engine/Audio.h"
 #include "engine/D3DGraphics.h"
@@ -173,7 +174,7 @@ void SMBSettingsMenu::SetPage(int forward)
         PutTextA(m_music, "Delete Save Game File");
         PutTextA(m_musicNumber, "");
         PutTextA(m_sound, "X/O Swap");   // not in the original; Render writes its value
-        PutTextA(m_resolution, "");
+        PutTextA(m_resolution, "Characters");   // not in the original, as is its value
         PutTextA(m_resNumber, "");
         PutTextA(m_fullscreen, "Go to Audio Settings");
         PutTextA(m_fullscreenOn, "");
@@ -199,6 +200,8 @@ void SMBSettingsMenu::Render()
         PutText(m_soundNumber, g_fullscreenChoice == 1 ? L"On" : L"Off");
     } else {
         PutText(m_soundNumber, g_padAcceptWithO == 1 ? L"On" : L"Off");
+        static const wchar_t* const kSets[CHARSET_COUNT] = { L"PC + Console", L"PC", L"Console" };
+        PutText(m_resNumber, kSets[g_characterSet]);
     }
     SMBPopupMenu::Render();   // 0x004d0e10
 }
@@ -213,7 +216,8 @@ void SMBSettingsMenu::SelectNext()
     ++m_selection;
     if (m_selection >= m_rowCount) {
         m_selection = 0;
-    } else if ((m_page == 1 || m_page == 2) && m_selection == 2) {
+    } else if (m_page == 1 && m_selection == 2) {
+        // (Not in the original: the game page's third row is Characters.)
         m_selection = m_rowCount - 1;
     }
     BindRowKeys();
@@ -229,7 +233,7 @@ void SMBSettingsMenu::SelectPrevious()
     --m_selection;
     if (m_selection < 0)
         m_selection = m_rowCount - 1;
-    else if ((m_page == 1 || m_page == 2) && m_selection == 2)
+    else if (m_page == 1 && m_selection == 2)
         m_selection = 1;
     BindRowKeys();
     Highlight(m_selection);
@@ -386,6 +390,21 @@ static void OnPadAcceptKey(KeyState* key, void*)
     g_registry->Save();   // 0x00455bd0
 }
 
+// Not in the original: the Characters setting, in turn PC + Console, PC
+// and Console (right and select), or back (left).
+static void OnCharacterSetKey(KeyState* key, void* arg)
+{
+    if (key->state != KEYSTATE_PRESSED)
+        return;
+    int step = arg ? 1 : CHARSET_COUNT - 1;
+    g_characterSet = (g_characterSet + step) % CHARSET_COUNT;
+    Registry::Entry* entry = nullptr;
+    g_registry->Get("characterset", &entry);
+    entry->value.i = g_characterSet;
+    entry->type = Registry::TYPE_INT;
+    g_registry->Save();   // 0x00455bd0
+}
+
 // 0x004d42e0 (with 0x004d4040, 0x004d4220, 0x004d4440, 0x004d3f90,
 // 0x004d4100, 0x004d3ee0 and 0x004d3e30 for each row). The pads' d-pad
 // left / right and A do the same on every pad.
@@ -432,6 +451,8 @@ void SMBSettingsMenu::BindRowKeys()
             bind(nullptr, nullptr, nullptr, nullptr, OnDeleteSaveKey, nullptr);   // 0x004d3e30
         else if (m_selection == 1)
             bind(OnPadAcceptKey, nullptr, OnPadAcceptKey, nullptr, OnPadAcceptKey, nullptr);
+        else if (m_selection == 2)
+            bind(OnCharacterSetKey, nullptr, OnCharacterSetKey, next, OnCharacterSetKey, next);
     }
 }
 

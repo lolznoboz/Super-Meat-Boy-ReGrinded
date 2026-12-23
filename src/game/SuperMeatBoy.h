@@ -144,10 +144,6 @@ void SetAnimalLayerColour(const float* colour, float shaderParam);
 
 extern GSuperMeatBoy* g_game;   // DAT_0070a1a0
 
-// Not in the original: "-consolecharacters" on the command line lists and
-// unlocks the console characters (Gish, Spelunky, Pink Knight, The Ninja)
-// on the character menu. Off, the menu is the PC game's.
-extern bool g_consoleCharacters;
 extern int g_gameShown;         // DAT_0070a1c8 1 between ShowGame and HideGame
 
 // 0x0046a0d0: "p" and escape in a level: opens or closes the pause menu.

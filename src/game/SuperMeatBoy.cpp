@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\SuperMeatBoy.cpp
 #include "SuperMeatBoy.h"
+#include "ConsoleCharacters.h"
 #include "engine/Joystick.h"
 #include "SMBAnimal.h"
 #include "SMBBoss.h"
@@ -132,7 +133,6 @@ void LoadButtonMap()
 }
 
 GSuperMeatBoy* g_game = nullptr;   // DAT_0070a1a0
-bool g_consoleCharacters = false;
 
 // LastLayer
 class LastLayer : public RenderLayer
@@ -412,6 +412,13 @@ void GSuperMeatBoy::Init()
         g_padAcceptWithO = entry->value.i == 1 ? 1 : 0;
     } else {
         entry->value.i = 0;
+        entry->type = Registry::TYPE_INT;
+    }
+    // The Characters setting (not in the original; see ConsoleCharacters.h).
+    if (g_registry->Get("characterset", &entry)) {
+        g_characterSet = entry->value.i >= 0 && entry->value.i < CHARSET_COUNT ? entry->value.i : CHARSET_BOTH;
+    } else {
+        entry->value.i = CHARSET_BOTH;
         entry->type = Registry::TYPE_INT;
     }
 

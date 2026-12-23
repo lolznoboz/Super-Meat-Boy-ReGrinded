@@ -7,6 +7,7 @@
 #include "SMBChapterData.h"
 #include "SuperMeatBoy.h"
 #include "MeatBoyCharactor.h"
+#include "ConsoleCharacters.h"
 #include "engine/Animation.h"
 #include "engine/Camera.h"
 #include "engine/Engine.h"
@@ -54,14 +55,6 @@ static const CharacterTexts kCharacterTexts[] = {
     { 0x1b, 0x90, 0xa0, 0x113, 0x11f },
 };
 
-// The console characters' slots (not in the original).
-static bool IsConsoleCharacter(int character)
-{
-    return character == CHAR_GISH || character == CHAR_SPELUNKY ||
-           character == CHAR_PINKKNIGHT || character == CHAR_THENINJA ||
-           character == CHAR_TIM;
-}
-
 // The console characters' face clip names (Kyle's art, not in the
 // original data).
 static const char* ConsoleFacePrefix(int character)
@@ -77,7 +70,7 @@ static const char* ConsoleFacePrefix(int character)
 }
 
 // The menu's order with the console characters (not in the original,
-// which lists 0-29 in turn): stepping right (back through the list) from Meat
+// which lists 0-29 in turn; the PC set keeps that): stepping right (back through the list) from Meat
 // Boy, each comes just before the PC character Kyle asked for. The ids themselves (saves, replays) are unchanged.
 static const int kConsoleMenuOrder[] = {
     CHAR_MEATBOY, CHAR_MEATBOY_8BIT, CHAR_MEATBOY_4COLOR, CHAR_MEATBOY_4BIT,
@@ -150,9 +143,15 @@ void GSMBMenu::LoadCharacterMenu()
     char name[32];
     CharacterTexts texts = kCharacterTexts[0];
     for (int i = 0; i < 30; ++i) {
-        int c = g_consoleCharacters ? kConsoleMenuOrder[i] : i;
-        bool console = g_consoleCharacters && IsConsoleCharacter(c);
-        if (!g_chapterData->IsFlagSet(c) && !AlwaysListed(c) && !console)   // 0x004798d0 / 0x00479910
+        int c = g_characterSet == CHARSET_PC ? i : kConsoleMenuOrder[i];
+        // The Characters setting (not in the original) leaves out one set
+        // or the other; a console character is listed, locked, as its PC
+        // one is.
+        if (!CharacterOffered(c))
+            continue;
+        bool console = IsConsoleCharacter(c);
+        bool unlocked = CharacterUnlocked(c);   // 0x004798d0
+        if (!unlocked && !AlwaysListed(c) && !console)   // 0x00479910
             continue;
         CharacterMenuEntry entry;
         entry.character = c;
@@ -184,8 +183,13 @@ void GSMBMenu::LoadCharacterMenu()
                 entry.onClip = m_charLibrary->FindClipIndex("9-on");
                 entry.offClip = m_charLibrary->FindClipIndex("9-off");
             }
+            if (entry.lockedClip == -1) {
+                // The PC counterpart's locked face.
+                snprintf(name, sizeof(name), "%i-locked", ConsolePcCounterpart(c) + 1);
+                entry.lockedClip = m_charLibrary->FindClipIndex(name);
+            }
         }
-        entry.unlocked = (g_chapterData->IsFlagSet(c) || console) ? 1 : 0;
+        entry.unlocked = unlocked ? 1 : 0;
         entry.unk18 = 1;
         for (const CharacterTexts& t : kCharacterTexts) {
             if (t.character == c) {

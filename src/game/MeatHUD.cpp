@@ -538,6 +538,13 @@ static const UnlockInfo kUnlockInfo[] = {
     { "/HUD/bgirlunlocked.am",     0x101, -1 },
     { "/HUD/intertetsunlocked.am", 0x13a, -1 },
     { "/HUD/dwunlocked.am",        0x2b,  -1 },
+    { nullptr,                     -1,    -1 },      // the taunt (no library)
+    // The console characters (not in the original's table).
+    { "/HUD/gishunlocked.am",      0x114, 0x121 },
+    { "/HUD/timunlocked.am",       0x106, 0x11b },
+    { "/HUD/spelunkyunlocked.am",  0x105, 0x123 },
+    { "/HUD/ccunlocked.am",        0x112, 0x11e },
+    { "/HUD/nunlocked.am",         0x115, 0x122 },
 };
 
 static int g_volumeBeforeUnlocks = 0;   // DAT_00709938

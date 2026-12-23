@@ -5,6 +5,7 @@
 #include "MeatHUD.h"
 #include "SMBLeaderBoard.h"
 #include "SMBMenu.h"
+#include "ConsoleCharacters.h"
 #include "engine/Engine.h"
 #include "engine/GameLocalizedText.h"
 #include "engine/Log.h"
@@ -187,13 +188,30 @@ void SMBChapterData::CheckBandageUnlocks(int quiet)
         { 90,  0x80000,   UNLOCK_VVVVVV, ACH_CHAR_V },
         { 100, 0x4000,    UNLOCK_MRMINECRAFT, ACH_CHAR_MINECRAFT },
     };
+    // Not in the original: the console character a step also unlocks
+    // (it unlocks with its PC counterpart), and its message.
+    struct ConsoleStep { UnlockMessage pc, console; };
+    static const ConsoleStep kConsoleSteps[] = {
+        { UNLOCK_HEADCRAB, UNLOCK_GISH },          { UNLOCK_NAIJA, UNLOCK_TIM },
+        { UNLOCK_RUNMAN, UNLOCK_SPELUNKY },        { UNLOCK_VVVVVV, UNLOCK_PINKKNIGHT },
+        { UNLOCK_MRMINECRAFT, UNLOCK_THENINJA },
+    };
     for (const Step& step : kSteps) {
         if (step.bandages != total)
             continue;
         m_flags |= step.flags;
         Achievements_Unlock(step.achievement);
-        if (quiet == 0)
+        if (quiet != 0)
+            continue;
+        // The Characters setting picks which messages show.
+        int console = -1;
+        for (const ConsoleStep& c : kConsoleSteps)
+            if (c.pc == step.message)
+                console = c.console;
+        if (console == -1 || g_characterSet != CHARSET_CONSOLE)
             g_hud->QueueUnlock(step.message);   // 0x00460900
+        if (console != -1 && g_characterSet != CHARSET_PC)
+            g_hud->QueueUnlock((UnlockMessage)console);
     }
     // (The original sets this flag before it looks whether it was set, so
     // "You Unlocked Super Meat World!" never shows.)

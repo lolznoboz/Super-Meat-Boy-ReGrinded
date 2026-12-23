@@ -36,6 +36,13 @@ enum UnlockMessage
     UNLOCK_MEATWORLD = 16,
     UNLOCK_DARKWORLD = 17,          // never asked for
     UNLOCK_MEATNINJA_TAUNT = 18,    // Meat Ninja's rare taunt, no library of its own
+    // The console characters (not in the PC game; their libraries are in
+    // the PC data).
+    UNLOCK_GISH = 19,
+    UNLOCK_TIM = 20,
+    UNLOCK_SPELUNKY = 21,
+    UNLOCK_PINKKNIGHT = 22,
+    UNLOCK_THENINJA = 23,
 };
 
 class GMeatHUD : public RenderLayer
