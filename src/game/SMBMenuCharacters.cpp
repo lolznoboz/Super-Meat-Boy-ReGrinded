@@ -50,6 +50,7 @@ static const CharacterTexts kCharacterTexts[] = {
     { 0x16, 0x8d, 0x9d, 0x10e, 0x124 },
     { 0x17, 0xe3, 0xe4, 0x12c, 0x12d },
     { 0x18, 0x83, 0x93, 0x104, 0x11a },
+    { 0x1d, 0x85, 0x95, 0x106, 0x11b },  // Tim (console only: no row on PC)
     { 0x1b, 0x90, 0xa0, 0x113, 0x11f },
 };
 
@@ -57,8 +58,24 @@ static const CharacterTexts kCharacterTexts[] = {
 static bool IsConsoleCharacter(int character)
 {
     return character == CHAR_GISH || character == CHAR_SPELUNKY ||
-           character == CHAR_PINKKNIGHT || character == CHAR_THENINJA;
+           character == CHAR_PINKKNIGHT || character == CHAR_THENINJA ||
+           character == CHAR_TIM;
 }
+
+// The menu's order with the console characters (not in the original,
+// which lists 0-29 in turn): each is put just before the PC character
+// Kyle asked for. The ids themselves (saves, replays) are unchanged.
+static const int kConsoleMenuOrder[] = {
+    CHAR_MEATBOY, CHAR_MEATBOY_8BIT, CHAR_MEATBOY_4COLOR, CHAR_MEATBOY_4BIT,
+    CHAR_DRFETUS, CHAR_BROWNIE, CHAR_BANDAGEGIRL, CHAR_MEATNINJA,
+    CHAR_TIM, CHAR_NAIJA, CHAR_COMMANDERVIDEO,
+    CHAR_SPELUNKY, CHAR_RUNMAN, CHAR_GOOBALL,
+    CHAR_THENINJA, CHAR_MRMINECRAFT, CHAR_FLYWRENCH, CHAR_JILL,
+    CHAR_PINKKNIGHT, CHAR_VVVVVV, CHAR_TOFUBOY, CHAR_MACHINARIUM, CHAR_THEKID,
+    CHAR_GISH, CHAR_HEADCRAB, CHAR_OGMO, CHAR_POTATOBOY, CHAR_MEATBOY_ENDING,
+    CHAR_ALIENHOMINID, CHAR_SPRINTMEATBOY,
+};
+static_assert(sizeof(kConsoleMenuOrder) / sizeof(kConsoleMenuOrder[0]) == 30, "every character once");
 
 // 0x00479910: characters listed even while locked.
 static bool AlwaysListed(int character)
@@ -118,7 +135,8 @@ void GSMBMenu::LoadCharacterMenu()
     m_characters.clear();
     char name[32];
     CharacterTexts texts = kCharacterTexts[0];
-    for (int c = 0; c < 30; ++c) {
+    for (int i = 0; i < 30; ++i) {
+        int c = g_consoleCharacters ? kConsoleMenuOrder[i] : i;
         bool console = g_consoleCharacters && IsConsoleCharacter(c);
         if (!g_chapterData->IsFlagSet(c) && !AlwaysListed(c) && !console)   // 0x004798d0 / 0x00479910
             continue;
@@ -132,6 +150,12 @@ void GSMBMenu::LoadCharacterMenu()
         entry.lockedClip = m_charLibrary->FindClipIndex(name);
         snprintf(name, sizeof(name), "%i-blocked", c + 1);
         entry.blockedClip = m_charLibrary->FindClipIndex(name);
+        if (console && entry.onClip == -1) {
+            // The PC menu has no faces for Tim: the console characters'
+            // placeholder (slot 9's) stands in.
+            entry.onClip = m_charLibrary->FindClipIndex("9-on");
+            entry.offClip = m_charLibrary->FindClipIndex("9-off");
+        }
         entry.unlocked = (g_chapterData->IsFlagSet(c) || console) ? 1 : 0;
         entry.unk18 = 1;
         for (const CharacterTexts& t : kCharacterTexts) {
