@@ -177,6 +177,12 @@ void FinalBoss::Update()
     // TODO: the achievement (0x00505030 / 0x00456c70, 0x12 or 0x13).
     m_endClip = m_endLibrary->CreateInstance(0);   // 0x00501760
     g_escapeSound.Stop();                          // 0x004fca30
+    // Not in the original, where Bandage Girl could still be moved (and
+    // heard) behind the cutscene and the credits: the level goes, as it does
+    // for the bosses' outros (0x00475840).
+    g_game->m_player->UnbindKeys();
+    g_game->m_levelStarting = 1;
+    g_game->SetLevel(nullptr);
     CutSceneDesc desc;   // 0x00460390
     desc.width = 640.0f;
     desc.height = 480.0f;

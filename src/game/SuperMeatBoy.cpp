@@ -609,7 +609,11 @@ void GSuperMeatBoy::HideGame()
     }
     Pads_SetButtonCallback(PADBUTTON_START, nullptr, nullptr);
     // TODO: 0x00458390 (rich presence).
-    if (g_menuStartsLevel == 0)
+    // Not in the original: after a boss's intro (0x004c8bb0) the state is
+    // entered a second time, which started the boss's music over. It plays
+    // on instead.
+    bool bossIntroDone = m_startingLevel == 1 && m_chapter.m_side == 10;
+    if (g_menuStartsLevel == 0 && !bossIntroDone)
         m_chapter.StopLevelMusic();   // 0x004771b0
     if (g_audio)
         g_audio->SetAttenuation(0);   // 0x004fb230

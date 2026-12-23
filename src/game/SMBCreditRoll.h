@@ -13,12 +13,13 @@ public:
     explicit SMBCreditRoll(int light);
     ~SMBCreditRoll();   // 0x004bbeb0
 
-    // 0x004bc1c0: plays them as a cutscene that cannot be skipped.
+    // 0x004bc1c0: plays them as a cutscene.
     void Play(void (*onFinished)(void* arg, int skipped, int forced));
 
 private:
     FlashLibrary*         m_library = nullptr;   // +0x00
     FlashLibraryInstance* m_clip = nullptr;      // +0x04 "intro"
+    bool                  m_skipArmed = false;   // not in the original: no key is held since they started
 };
 
 } // namespace SMB_1

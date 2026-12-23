@@ -2,6 +2,7 @@
 #include "SMBCreditRoll.h"
 
 #include "CutSceneManager.h"
+#include "SMBChapter.h"
 #include "SMBPopupMenu.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
@@ -30,6 +31,20 @@ SMBCreditRoll::~SMBCreditRoll()
     delete m_library;
 }
 
+// Not in the original, whose credits cannot be skipped: the bosses' other
+// cutscenes' keys skip them, once let go of (a key that skipped the ending
+// is still down when the credits start).
+static int CreditsSkipPressed(void* arg)
+{
+    bool* armed = static_cast<bool*>(arg);
+    int pressed = BossCutSceneSkipPressed(nullptr);
+    if (!*armed) {
+        *armed = pressed == 0;
+        return 0;
+    }
+    return pressed;
+}
+
 // 0x004bc1c0
 void SMBCreditRoll::Play(void (*onFinished)(void*, int, int))
 {
@@ -40,7 +55,9 @@ void SMBCreditRoll::Play(void (*onFinished)(void*, int, int))
     desc.clip = m_clip;
     desc.onFinished = onFinished;
     desc.arg = this;
-    desc.skipPressed = nullptr;
+    m_skipArmed = false;
+    desc.skipPressed = CreditsSkipPressed;
+    desc.skipArg = &m_skipArmed;
     desc.loadingText = 0;
     desc.showLayers = 0;
     desc.clearScreen = 1;
