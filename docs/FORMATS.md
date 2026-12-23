@@ -114,6 +114,27 @@ PNG files at the absolute offsets
 An optional `"10XI"` magic (menus, intros), then 20-byte records:
 `f32 u, v, w, h, rotation` (UV units; rotation is 0 or pi/2 for packer-rotated sprites).
 
+### More than one sheet (this project's extension)
+
+An animation package can spread its sprites over several images of its `.tp`:
+image `i` is sheet `i`. The `.itx` then has, after the plain records:
+
+```
+M x { u32 rect; u32 sheet; f32 u, v, w, h, rotation; }     28 bytes each
+{ "SHX1"; u32 sheetCount; u32 M; u32 extSize = M*28 + 16 }  the last 16 bytes
+```
+
+Each entry replaces plain record `rect` and puts it on `sheet` (1 or more);
+records without an entry are on sheet 0. The file counts as extended only if
+the footer is there, `extSize` is right and fits, the bytes before the
+extension are whole records, and every entry has `rect` below the record count
+and `1 <= sheet < sheetCount`. Anything else is read as a plain file. A sprite
+whose sheet has no image is not drawn.
+
+The original game still loads such a package. It only uses image 0, and shows
+what the plain record points at: a transparent square, so the sprite is
+invisible there.
+
 ## .am: animation package (fully decoded)
 
 These are Flash-style timelines. 185 of the 193 files parse exactly to the

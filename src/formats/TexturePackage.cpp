@@ -40,27 +40,88 @@ bool loadTexturePackage(const std::vector<u8>& data, TexturePackage& out, std::s
     return r.ok();
 }
 
+static const size_t kRectSize = 20, kSheetEntrySize = 28, kSheetFooterSize = 16;
+
+static AtlasRect readRect(ByteReader& r)
+{
+    AtlasRect rect;
+    rect.u = r.f32_();
+    rect.v = r.f32_();
+    rect.w = r.f32_();
+    rect.h = r.f32_();
+    rect.rotation = r.f32_();
+    return rect;
+}
+
+// Looks for the sheet extension at the end of `size` bytes, of which the
+// first `header` are the magic. Returns its size, or 0 for a plain atlas.
+static size_t findSheetExtension(const u8* data, size_t size, size_t header, u32* sheetCount, u32* entryCount)
+{
+    const size_t body = size - header;
+    if (body < kSheetFooterSize)
+        return 0;
+    ByteReader r(data, size);
+    r.seek(size - kSheetFooterSize);
+    char magic[4];
+    r.readBytes(magic, 4);
+    if (memcmp(magic, "SHX1", 4) != 0)
+        return 0;
+    const u32 sheets = r.u32_();
+    const u32 entries = r.u32_();
+    const u32 extSize = r.u32_();
+    if ((u64)entries * kSheetEntrySize + kSheetFooterSize != extSize || extSize > body ||
+        (body - extSize) % kRectSize != 0)
+        return 0;
+    const size_t rects = (body - extSize) / kRectSize;
+    r.seek(size - extSize);
+    for (u32 i = 0; i < entries; ++i) {
+        const u32 rect = r.u32_();
+        const u32 sheet = r.u32_();
+        r.skip(kRectSize);
+        if (rect >= rects || sheet < 1 || sheet >= sheets)
+            return 0;
+    }
+    *sheetCount = sheets;
+    *entryCount = entries;
+    return extSize;
+}
+
+void readTextureAtlas(const void* data, size_t size, AtlasFile& out)
+{
+    // Newer files (menus, intros) start with "10XI"; older ones have no header.
+    out.packed = size >= 4 && memcmp(data, "10XI", 4) == 0;
+    const size_t header = out.packed ? 4 : 0;
+    u32 entries = 0;
+    out.sheetCount = 1;
+    const size_t extSize = findSheetExtension((const u8*)data, size, header, &out.sheetCount, &entries);
+
+    ByteReader r(data, size);
+    r.skip(header);
+    out.rects.resize((size - header - extSize) / kRectSize);
+    for (size_t i = 0; i < out.rects.size(); ++i)
+        out.rects[i] = readRect(r);
+    out.sheets.assign(out.rects.size(), 0);
+    if (extSize == 0)
+        return;
+    r.seek(size - extSize);
+    for (u32 i = 0; i < entries; ++i) {
+        const u32 rect = r.u32_();
+        out.sheets[rect] = r.u32_();
+        out.rects[rect] = readRect(r);
+    }
+}
+
 bool loadTextureAtlas(const std::vector<u8>& data, std::vector<AtlasRect>& out, std::string* error)
 {
     out.clear();
-    ByteReader r(data);
-    // Newer files (menus, intros) start with "10XI"; older ones have no header.
-    size_t header = 0;
-    if (data.size() >= 4 && memcmp(&data[0], "10XI", 4) == 0) header = 4;
-    if ((data.size() - header) % 20 != 0) {
+    AtlasFile file;
+    readTextureAtlas(data.empty() ? NULL : &data[0], data.size(), file);
+    if (file.sheetCount == 1 && (data.size() - (file.packed ? 4 : 0)) % kRectSize != 0) {
         if (error) *error = "itx size is not a multiple of 20";
         return false;
     }
-    r.skip(header);
-    out.resize((data.size() - header) / 20);
-    for (size_t i = 0; i < out.size(); ++i) {
-        out[i].u = r.f32_();
-        out[i].v = r.f32_();
-        out[i].w = r.f32_();
-        out[i].h = r.f32_();
-        out[i].rotation = r.f32_();
-    }
-    return r.ok();
+    out.swap(file.rects);
+    return true;
 }
 
 } // namespace smb

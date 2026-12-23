@@ -125,7 +125,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Win32/UserProfile.cpp
 )
 target_include_directories(SuperMeatBoy PRIVATE src)
-target_link_libraries(SuperMeatBoy winmm shell32 ole32 dinput8 dxguid xinput9_1_0)
+target_link_libraries(SuperMeatBoy smbdata winmm shell32 ole32 dinput8 dxguid xinput9_1_0)
 
 # Audio: XAudio2 2.9 from Microsoft's XAudio2Redist NuGet package, which
 # ships xaudio2_9redist.dll next to the exe and runs on Windows 7 SP1 and

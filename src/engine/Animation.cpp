@@ -549,6 +549,10 @@ void FlashSymbol::Draw(float time, const float* colorOffset, const float* colorM
     g_graphics->PushMatrix(0);
     g_graphics->SetRenderState(RS_CULLMODE, 0);
     int slot = m_library->BindBitmap(m_bitmap);
+    if (slot < 0) {   // its sheet is missing (not in the original)
+        g_graphics->PopMatrix();
+        return;
+    }
     // texture * colorMult (c0) + colorOffset (c2)
     g_graphics->SetPixelStage(SourceTexture(slot), 1, SRC_CONSTANT1, 0, OP_MODULATE, OUT_NONE);
     g_graphics->SetPixelConstant(0, colorMult);
@@ -587,6 +591,8 @@ int FlashLibrary::BindBitmap(int bitmap)
 {
     bool marker = bitmap == m_dotSymbol || bitmap == m_dot1Symbol;
     int slot = m_atlas->Bind(0xff, bitmap, marker);
+    if (slot < 0)
+        return slot;
     g_graphics->SetSamplerState(slot, SS_MINFILTER, 2);
     g_graphics->SetSamplerState(slot, SS_MAGFILTER, 2);
     return slot;
@@ -1061,7 +1067,11 @@ void FlashLibrary::LoadTexturesJob(void* param)
 
     TexturePackage package(tpPath.c_str());
     Texture* texture = package.CreateTexture(0);
-    lib->m_atlas = new TextureAtlas(texture, coordsPath.c_str());
+    TextureAtlas* atlas = new TextureAtlas(texture, coordsPath.c_str());
+    // The original stops at image 0.
+    for (int i = 1; i < package.Count() && (uint32_t)i < atlas->SheetCount(); ++i)
+        atlas->AddSheet(package.CreateTexture(i));
+    lib->m_atlas = atlas;
     lib->m_loaderGroup = -1;
 }
 

@@ -3,6 +3,7 @@
 
 #include <d3d9.h>
 #include <stdint.h>
+#include <vector>
 #include "Matrix.h"
 
 // Creation block (0x2c bytes) passed to Texture_Create.
@@ -74,6 +75,8 @@ struct AtlasRect   // 0x14 bytes
 
 // A texture plus its _coords.itx sprite list (0x10 bytes, 0x00516300).
 // The file is an optional "10XI" magic, then AtlasRects to the end.
+// Not in the original: a sprite can be on another sheet than the first
+// (see formats/TexturePackage.h); a plain file has everything on sheet 0.
 class TextureAtlas
 {
 public:
@@ -84,11 +87,17 @@ public:
     const AtlasRect& Rect(int i) const { return m_rects[i]; }
     Texture*         GetTexture() const { return m_texture; }
 
+    // The sheets the file names, and the textures of those after the
+    // first. The atlas owns them.
+    uint32_t SheetCount() const { return m_sheetCount; }
+    void     AddSheet(Texture* texture) { m_moreSheets.push_back(texture); }
+
     // 0x00516d00: binds the atlas texture and sets texture-coordinate
     // generator 0 to map the 0..1 quad onto sprite `index`. A "10XI" atlas
     // insets each sprite by its padding (5, 3.75 or 3 texels by detail
     // level); for `singleTexel` (the "dot" marker sprites) it samples just
-    // the sprite's centre. Returns the texture slot.
+    // the sprite's centre. Returns the texture slot, or -1 (nothing bound,
+    // draw nothing) if the sprite's sheet has no texture.
     int Bind(int slot, int index, bool singleTexel) const;
 
     // 0x00516c50: the size of sprite `index` in texture coordinates, as
@@ -100,6 +109,11 @@ private:
     int        m_count = 0;         // +0x04
     uint32_t   m_magic = 0;         // +0x08 "10XI" or 0
     Texture*   m_texture = nullptr; // +0x0c
+
+    Texture* SheetTexture(int index) const;
+    uint32_t              m_sheetCount = 1;
+    std::vector<uint32_t> m_sheets;       // the sheet of each sprite
+    std::vector<Texture*> m_moreSheets;   // sheets 1, 2, ...
 };
 
 // A texture cut into a grid of equal cells, the level palette's tiles

@@ -315,6 +315,7 @@ public:
     int         LoaderGroup() const   { return m_loaderGroup; }
 
     // 0x00503b50: binds bitmap `bitmap` of the atlas with linear filtering.
+    // Returns -1 if there is nothing to draw (see TextureAtlas::Bind).
     int BindBitmap(int bitmap);
 
 private:
@@ -322,7 +323,8 @@ private:
     // layer's first key's first element, if that is a bitmap; else -1.
     int FindMarkerSymbol(const char* name);
 
-    // 0x005005f0 (Loader job): loads <dir>/<base>.tp texture 0 and
+    // 0x005005f0 (Loader job): loads <dir>/<base>.tp texture 0 (and
+    // the images of any further sheets, not in the original) and
     // <dir>/<base>_coords.itx into m_atlas.
     static void LoadTexturesJob(void* library);
     // 0x005005c0 / 0x00500990: device-created / device-released callbacks.

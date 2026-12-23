@@ -6,6 +6,7 @@
 #include "Log.h"
 #include "ResourcePool.h"
 #include "Win32/File.h"
+#include "formats/TexturePackage.h"
 
 #include <wincodec.h>
 #include <assert.h>
@@ -183,18 +184,19 @@ TextureAtlas::TextureAtlas(Texture* texture, const char* coordsPath)
     FileDesc desc;
     desc.path = coordsPath;
     File file(desc);
-    uint32_t bytes = file.Size();
-    file.ReadValue(m_magic);
-    if (m_magic == kAtlasMagic) {
-        bytes -= 4;
-    } else {
-        m_magic = 0;
-        file.Seek(0);
-    }
-    m_count = (int)(bytes / sizeof(AtlasRect));
+    std::vector<uint8_t> bytes(file.Size());
+    bytes.resize(file.Read(bytes.data(), (uint32_t)bytes.size()));
+    smb::AtlasFile atlas;
+    smb::readTextureAtlas(bytes.data(), bytes.size(), atlas);
+    m_magic = atlas.packed ? kAtlasMagic : 0;
+    m_count = (int)atlas.rects.size();
     m_rects = new AtlasRect[m_count];
-    for (int i = 0; i < m_count; ++i)
-        file.Read(&m_rects[i], sizeof(AtlasRect));
+    for (int i = 0; i < m_count; ++i) {
+        const smb::AtlasRect& r = atlas.rects[i];
+        m_rects[i] = { r.u, r.v, r.w, r.h, r.rotation };
+    }
+    m_sheetCount = atlas.sheetCount;
+    m_sheets.assign(atlas.sheets.begin(), atlas.sheets.end());
     // The original then takes a reference on the texture (vtable slot 1)
     // and the loading job drops its own one (0x00508e30), so the atlas
     // ends up the only owner. Reference counting is not rebuilt yet.
@@ -204,6 +206,21 @@ TextureAtlas::~TextureAtlas()
 {
     delete[] m_rects;
     delete m_texture;
+    for (Texture* sheet : m_moreSheets)
+        delete sheet;
+}
+
+// The texture sprite `index` is on; NULL if a sheet after the first is
+// missing or its image could not be read.
+Texture* TextureAtlas::SheetTexture(int index) const
+{
+    const uint32_t sheet = index >= 0 ? m_sheets[index] : 0;
+    if (sheet == 0)
+        return m_texture;
+    if (sheet > m_moreSheets.size())
+        return nullptr;
+    Texture* texture = m_moreSheets[sheet - 1];
+    return texture->m_d3d->texture ? texture : nullptr;
 }
 
 // 0x00516c50
@@ -227,8 +244,11 @@ int TextureAtlas::Bind(int slot, int index, bool singleTexel) const
     assert(m_texture && "No Texture Specified");
     if (index > m_count - 1)
         index = m_count - 1;
+    Texture* texture = SheetTexture(index);
+    if (!texture)
+        return -1;
     g_graphics->ClearTexGens();
-    int used = g_graphics->SetTexture(slot, m_texture);
+    int used = g_graphics->SetTexture(slot, texture);
     g_graphics->SetTexGen(0, 2, 8);   // 2x4 transform of texcoord 0
 
     // Centre the quad's 0..1 texcoords on the origin, then scale, rotate
@@ -237,8 +257,8 @@ int TextureAtlas::Bind(int slot, int index, bool singleTexel) const
     const float centre[2] = { -0.5f, -0.5f };
     m.SetScaleRotateTranslate(nullptr, nullptr, centre);
     const AtlasRect& r = m_rects[index];
-    const float texW = (float)(uint16_t)m_texture->m_width;
-    const float texH = (float)(uint16_t)m_texture->m_height;
+    const float texW = (float)(uint16_t)texture->m_width;
+    const float texH = (float)(uint16_t)texture->m_height;
     float scale[2], move[2];
     float rotation = r.rotation;
     if (m_magic == kAtlasMagic) {

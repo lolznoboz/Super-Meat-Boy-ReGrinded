@@ -650,6 +650,8 @@ void SMBPalette::DrawSetPiece(TileLevelSetPiece* obj)
     ZRotation(q, obj->m_rotation);
     g_graphics->EditMatrix(0).SetScaleQuatTranslate(scale, q, obj->m_position);   // 0x00451b50
     int slot = m_setPieces->Bind(0xff, index, false);   // 0x00516d00
+    if (slot < 0)
+        return;
     g_graphics->SetRenderState(RS_ALPHABLENDENABLE, 1);
     g_graphics->SetRenderState(RS_SRCBLEND, 4);
     g_graphics->SetRenderState(RS_DESTBLEND, 5);
