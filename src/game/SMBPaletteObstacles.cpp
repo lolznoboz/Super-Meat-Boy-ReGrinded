@@ -622,6 +622,7 @@ void SMBPalette::BuildObstacles(TileLevel* level)
     m_levelEnded = 0;
     m_obstacles.clear();
     m_obstacleRotations.clear();
+    m_goal = nullptr;
     m_shooters.clear();
     FreeLasers();
     FreeEmitters();
@@ -673,6 +674,8 @@ void SMBPalette::BuildObstacles(TileLevel* level)
         // order. TODO: the shots' trail emitters at detail 1 and 2
         // (0x0051c8e0, 0x0051c130).
         int clip = obj->m_id & 0xff;
+        if (clip == (m_levelEndClip & 0xff) && m_levelEndClip != -1)
+            m_goal = obj;   // +0x2e90: a saved replay ends here
         static const int kShooterOrder[6] = {
             SHOOTER_SHOOTER1, SHOOTER_LAUNCHER, SHOOTER_BUTTHOLE,
             SHOOTER_LAUNCHER2, SHOOTER_SHOOTER2, SHOOTER_TURRET,

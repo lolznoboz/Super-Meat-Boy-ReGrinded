@@ -4,6 +4,7 @@
 #include "MeatHUD.h"
 #include "CutSceneManager.h"
 #include "SMBChapterData.h"
+#include "SMBInstructions.h"
 #include "SMBMenu.h"
 #include "SMBPalette.h"
 #include "SuperMeatBoy.h"
@@ -340,8 +341,7 @@ void GMeatHUD::ShowIntro()
 }
 
 // 0x00461010. TODO: the portal HUD's "fun" frame (0x0049e3d0) in Super
-// Meat World, the race mode's clock (DAT_0070aca8) and the instructions
-// overlay (0x004d4740).
+// Meat World and the race mode's clock (DAT_0070aca8).
 void GMeatHUD::Render()
 {
     // TODO: 0x00452fa0 / 0x00452fc0 bracket this with a lock, and the
@@ -406,12 +406,15 @@ void GMeatHUD::Render()
         // TODO: the portal HUD's "fun" frame (0x0049e3d0, 0x00501da0).
         g_replayHud->Render();
     }
-    // TODO: 0x004d4740 (the instructions overlay) when not in a replay.
+    // TODO: not in the race mode (DAT_0070aca8).
+    if (g_instructions)
+        g_instructions->Render();   // 0x004d4740
 }
 
 // 0x00461cd0
 void GMeatHUD::Update()
 {
+    UpdateUnlocks();
     if (m_timerStopped == 0)
         m_time += (float)g_engine->TimeStep();   // 0x004f9950
     if ((m_mode == MODE_INTRO_DRAWN || m_mode == MODE_GAME) && g_intro1Clip) {
@@ -420,7 +423,8 @@ void GMeatHUD::Update()
             m_mode = MODE_GAME;
         }
     }
-    // TODO: 0x004d4b70 (the instructions).
+    if (g_instructions)
+        g_instructions->Update();   // 0x004d4b70
 }
 
 // The chapter and number in a level's file name ("1-4", "3-12x", "i-2";
@@ -507,10 +511,114 @@ void GMeatHUD::ShowReplayHud()
         g_replayHud->Restart();
 }
 
+// 0x006f6190: each unlock message's library and text rows ("You Unlocked
+// <who>", "From <game>").
+struct UnlockInfo
+{
+    const char* library;
+    int         who;
+    int         from;   // -1: none
+};
+static const UnlockInfo kUnlockInfo[] = {
+    { "/HUD/4bitunlocked.am",      0x10a, -1 },
+    { "/HUD/8bitunlocked.am",      0x109, -1 },
+    { "/HUD/gbunlocked.am",        0x108, -1 },
+    { "/HUD/crabunlocked.am",      0x12c, 0x12d },
+    { "/HUD/mechunlocked.am",      0x130, 0x131 },
+    { "/HUD/cvunlocked.am",        0x10c, 0x11d },
+    { "/HUD/rununlocked.am",       0x134, 0x135 },
+    { "/HUD/aquunlocked.am",       0x132, 0x133 },
+    { "/HUD/mineunlocked.am",      0x136, 0x137 },
+    { "/HUD/vunlocked.am",         0x138, 0x139 },
+    { "/HUD/ogmounlocked.am",      0x104, 0x11a },
+    { "/HUD/jillunlocked.am",      0x10f, 0x125 },
+    { "/HUD/kidunlocked.am",       0x10e, 0x124 },
+    { "/HUD/flyunlocked.am",       0x10d, 0x120 },
+    { "/HUD/meatninjaunlocked.am", 0x10b, -1 },
+    { "/HUD/bgirlunlocked.am",     0x101, -1 },
+    { "/HUD/intertetsunlocked.am", 0x13a, -1 },
+    { "/HUD/dwunlocked.am",        0x2b,  -1 },
+};
+
+static int g_volumeBeforeUnlocks = 0;   // DAT_00709938
+
 // 0x004614a0
 void GMeatHUD::AfterUnlocks(void (*then)(void*, int, int))
 {
-    then(nullptr, 1, 0);
+    if (m_unlocks.empty()) {
+        then(nullptr, 1, 0);
+        return;
+    }
+    m_showUnlocks = 1;
+    g_volumeBeforeUnlocks = g_musicVolume;
+    m_afterUnlocks = then;
+    Audio_SetMusicVolume(0);   // 0x004fc910
+}
+
+// 0x004618c0: between two messages.
+static void OnUnlockShown(void*, int, int)
+{
+}
+
+// The first part of 0x00461cd0.
+void GMeatHUD::UpdateUnlocks()
+{
+    if (m_showUnlocks != 1)
+        return;
+    if (m_unlockClip && !g_cutSceneManager->IsActive()) {
+        delete m_unlockClip;
+        m_unlockClip = nullptr;
+        delete m_unlockLibrary;
+        m_unlockLibrary = nullptr;
+        if (m_unlocks.empty()) {
+            Audio_SetMusicVolume(g_volumeBeforeUnlocks);
+            m_showUnlocks = 0;
+            m_afterUnlocks(nullptr, 0, 0);
+        }
+    }
+    if (m_unlocks.empty() || m_unlockClip)
+        return;
+
+    int message = m_unlocks.front();
+    if (message == UNLOCK_MEATNINJA_TAUNT) {
+        m_unlockClip = g_timerLibrary->FindMovieClip("meatninja");
+        if (FlashTextField* field = g_timerLibrary->FindTextField("unlock")) {
+            int pick = RandomInt(0, 125);   // 0x00452f00
+            int row = pick < 25 ? 0x127 : pick < 50 ? 0x128 : pick < 75 ? 0x129 : pick < 100 ? 0x12a : 0x12b;
+            field->SetText(LocalizedText_Get(row));
+        }
+    } else {
+        const UnlockInfo& info = kUnlockInfo[message];
+        m_unlockLibrary = LoadLibrary(info.library);
+        m_unlockClip = m_unlockLibrary->FindMovieClip("cvunlock");
+        if (FlashTextField* field = m_unlockLibrary->FindTextField("unlock"))
+            field->SetText(LocalizedText_Get(0x5d), LocalizedText_Get(info.who));
+        FlashTextField* from = m_unlockLibrary->FindTextField("info");
+        if (from && info.from != -1)
+            from->SetText(LocalizedText_Get(0x5e), LocalizedText_Get(info.from));
+        if (!m_unlockClip) {
+            delete m_unlockLibrary;
+            m_unlockLibrary = nullptr;
+        }
+    }
+    if (m_unlockClip) {
+        CutSceneDesc desc;   // 0x00460390
+        desc.width = 640.0f;
+        desc.height = 480.0f;
+        desc.fullSize = 1;
+        desc.clip = m_unlockClip;
+        desc.onFinished = m_unlocks.size() == 1 ? nullptr : OnUnlockShown;
+        desc.skipPressed = IntroSkipPressed;   // 0x004618d0: any key or button
+        desc.loadingText = 0;
+        g_cutSceneManager->Play(desc);   // 0x00463f40
+    }
+    m_unlocks.erase(m_unlocks.begin());   // 0x00460f50
+    // The original waits forever when the last message has no clip.
+    if (!m_unlockClip && m_unlocks.empty()) {
+        Audio_SetMusicVolume(g_volumeBeforeUnlocks);
+        m_showUnlocks = 0;
+        m_afterUnlocks(nullptr, 0, 0);
+    }
 }
 
 // 0x00460ce0

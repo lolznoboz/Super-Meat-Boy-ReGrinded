@@ -1,8 +1,10 @@
 #include "SMBChapterData.h"
 #include "SMBChapter.h"
 #include "CutSceneManager.h"
+#include "MeatHUD.h"
 #include "SMBMenu.h"
 #include "engine/Engine.h"
+#include "engine/GameLocalizedText.h"
 #include "engine/Log.h"
 #include "engine/Win32/File.h"
 #include "engine/Win32/UserProfile.h"
@@ -164,29 +166,36 @@ int SMBChapterData::DarkPercent() const
 // 0x00477f60
 void SMBChapterData::CheckBandageUnlocks(int quiet)
 {
-    (void)quiet;   // 0: the unlock popups (0x00460900, TODO) are shown
+    // quiet == 0: the unlock messages (0x00460900) are shown.
     if (g_menuStartsLevel == 1)
         return;
     int total = 0;
     for (const ChapterRecord& rec : m_chapters)
         total += rec.bandages;
     // Each step also gives an achievement (0x00456c70, TODO) where noted.
-    switch (total) {
-    case 10:  m_flags |= 0x800000; break;     // popup 3, achievement 0x17
-    case 20:  m_chapterUnlocks |= 0x100; break;
-    case 30:                                  // popup 4, achievement 0x18
-        m_flags |= 0x200000;
-        m_flags |= 0x8000000;                 // when DAT_0070a378 is 1 (always, see the constructor)
-        break;
-    case 40:  m_flags |= 0x2; break;          // popup 1
-    case 50:  m_flags |= 0x400; break;        // popup 7, achievement 0x19
-    case 60:  m_flags |= 0x8; break;          // popup 0
-    case 70:  m_flags |= 0x1000; break;       // popup 6, achievement 0x1b
-    case 80:  m_flags |= 0x4; break;          // popup 2
-    case 90:  m_flags |= 0x80000; break;      // popup 9, achievement 0x1c
-    case 100: m_flags |= 0x4000; break;       // popup 8, achievement 0x1a
-    default:  break;
+    struct Step { int bandages; uint32_t flags; UnlockMessage message; };
+    static const Step kSteps[] = {
+        { 10,  0x800000,  UNLOCK_HEADCRAB },               // achievement 0x17
+        { 30,  0x200000 | 0x8000000, UNLOCK_MACHINARIUM }, // 0x18; the second flag when DAT_0070a378 is 1 (always)
+        { 40,  0x2,       UNLOCK_8BIT },
+        { 50,  0x400,     UNLOCK_NAIJA },                  // 0x19
+        { 60,  0x8,       UNLOCK_4BIT },
+        { 70,  0x1000,    UNLOCK_RUNMAN },                 // 0x1b
+        { 80,  0x4,       UNLOCK_4COLOR },
+        { 90,  0x80000,   UNLOCK_VVVVVV },                 // 0x1c
+        { 100, 0x4000,    UNLOCK_MRMINECRAFT },            // 0x1a
+    };
+    for (const Step& step : kSteps) {
+        if (step.bandages != total)
+            continue;
+        m_flags |= step.flags;
+        if (quiet == 0)
+            g_hud->QueueUnlock(step.message);   // 0x00460900
     }
+    // (The original sets this flag before it looks whether it was set, so
+    // "You Unlocked Super Meat World!" never shows.)
+    if (total == 20)
+        m_chapterUnlocks |= 0x100;
     CheckCompletion(0);
 }
 
@@ -199,7 +208,8 @@ void SMBChapterData::CheckCompletion(int popups)
         // Achievement 0x14 (TODO).
         if (g_menuStartsLevel != 0 || (m_flags & 0x80) == 0) {
             m_flags |= 0x80;
-            // TODO: popup 0xe (0x00460900).
+            if (g_hud)   // not while an old save is converted
+                g_hud->QueueUnlock(UNLOCK_MEATNINJA);
         }
     }
     if (popups == 0)
@@ -691,7 +701,7 @@ void SMBChapterData::RecordLevel(LevelResult* result)
             record->flags |= LEVEL_BEATEN;
             if (!wasOpen && IsDarkBossUnlocked() && m_currentChapter == 6 && IsBossUnlocked()) {
                 g_bossPadOpened = 1;   // 0x004cb470
-                // TODO: the "boss unlocked" message (0x004c0690, row 0x4e).
+                g_menu->QueueMessage(LocalizedText_Get(0x4e));   // "Boss Unlocked"
             }
         } else if (m_side == 0) {
             bool wasOpen = IsBossUnlocked();
@@ -701,7 +711,7 @@ void SMBChapterData::RecordLevel(LevelResult* result)
             }
             if (!wasOpen && IsBossUnlocked()) {
                 g_bossPadOpened = 1;   // 0x004cb470
-                // TODO: the message (0x004c0690, row 0x4e).
+                g_menu->QueueMessage(LocalizedText_Get(0x4e));   // "Boss Unlocked"
             }
             record->flags |= LEVEL_BEATEN;
         }
@@ -741,7 +751,7 @@ void SMBChapterData::RecordLevel(LevelResult* result)
         if ((record->flags & LEVEL_FLAG8) == 0 && (got & LEVEL_FLAG8)) {
             if (g_menuStartsLevel == 0)
                 ++chapter.warps;
-            // TODO: the message (0x004c0690, row 0x4f).
+            g_menu->QueueMessage(LocalizedText_Get(0x4f));   // "Warp Zone Unlocked"
             record->flags |= LEVEL_FLAG8;
         }
         changed = m_warpCleared == 0 && g_menuStartsLevel == 0;
@@ -751,7 +761,9 @@ void SMBChapterData::RecordLevel(LevelResult* result)
         changed = m_warpCleared == 0 && g_menuStartsLevel == 0;
     }
     if (save && g_isDemo == 0) {
-        // TODO: 0x0047b940 (the leaderboard upload).
+        // 0x0047b940: once in a long while, Meat Ninja's taunt.
+        if (TotalPercent(1) > 25 && RandomInt(0, 2000) == 1000)
+            g_hud->QueueUnlock(UNLOCK_MEATNINJA_TAUNT);
     }
     if (changed) {
         if (newBest)

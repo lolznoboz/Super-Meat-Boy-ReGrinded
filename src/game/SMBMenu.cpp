@@ -173,10 +173,10 @@ GSMBMenu::GSMBMenu()
     for (int i : kPauseBuildOrder)
         BuildMenuItem(i, m_pauseLibrary, pauseClip, m_pauseItems, kPauseItemNames);
     m_pauseItems[0].element->m_entry = m_pauseItems[0].clipSelected;
-    // The online pause menu uses the first four.
+    // A saved replay's pause menu uses the first four.
     for (int i = 0; i < 4; ++i)
-        m_onlinePauseItems[i] = m_pauseItems[i];
-    m_onlinePauseItems[0].element->m_entry = m_pauseItems[0].clipSelected;
+        m_replayPauseItems[i] = m_pauseItems[i];
+    m_replayPauseItems[0].element->m_entry = m_pauseItems[0].clipSelected;
 
     m_titleLibrary = LoadLibrary("/Menus/titlescreen.am");
     m_mainMenu = m_titleLibrary->FindMovieClip("mainmenu1");
@@ -402,7 +402,7 @@ void GSMBMenu::Render()
 void GSMBMenu::Update()
 {
     // TODO: the HUD messages (0x00457090), the profile sign-in checks, the
-    // online chapter and the popup at +0x101c.
+    // online chapter.
     if (m_popup) {
         m_popup->Update();          // vtable +0x18
         if (m_popup->IsFinished())  // 0x004d1330
@@ -421,6 +421,7 @@ void GSMBMenu::Update()
     case MENU_LEVELS_BOSS_OPENS:
     case MENU_LEVELS_BOSS_BEATEN:
         m_boyTween.Update(g_engine ? (float)g_engine->TimeStep() : 0.0f);   // 0x004f9950
+        UpdateMessages();
         if (m_state == MENU_LEVELS_START)
             UpdateLevelStart();
         break;
@@ -710,7 +711,8 @@ void GSMBMenu::StartGame()
     g_game->ChangeState(GAMESTATE_WORLDMAP);
     g_chapterData->UnlockChapter(1);
     g_chapterData->UnlockChapter(9);
-    // TODO: +0x8d4 = 0 and the array at +0x101c cleared.
+    m_returnItem = nullptr;   // +0x8d4
+    m_messages.clear();
     CutSceneDesc desc;
     desc.width = 640.0f;
     desc.height = 480.0f;
@@ -906,6 +908,7 @@ void GSMBMenu::ShowWorldMap(int keepState)
     }
     BindWorldMapKeys();
     m_state = MENU_WORLDMAP;
+    m_messages.clear();
 }
 
 // 0x004c2010

@@ -1,6 +1,7 @@
 // SuperMeatBoy\Src\SMBMenu.cpp: the pause menu, "help & options" (on the
 // title and in the pause menu), and the menus' message boxes.
 #include "SMBMenu.h"
+#include "SMBInstructions.h"
 #include "engine/Joystick.h"
 #include "CutSceneManager.h"
 #include "SuperMeatBoy.h"
@@ -23,7 +24,7 @@ enum
     TEXT_LEADERBOARDS = 0x1d, TEXT_HELP_OPTIONS = 0x21, TEXT_HOW_TO_PLAY = 0x22,
     TEXT_CREDITS = 0x23, TEXT_SETTINGS = 0x26, TEXT_EXIT_TO_MAP = 0x28,
     TEXT_LEADERBOARDS_TEXT = 0x3b, TEXT_LEADERBOARDS_TITLE = 0x3c,
-    TEXT_UNLOCK = 0x48, TEXT_EXIT_GAME = 0x5c,
+    TEXT_UNLOCK = 0x48, TEXT_RETURN = 0x49, TEXT_EXIT_GAME = 0x5c,
     TEXT_RESUME = 0xb4, TEXT_CONTROLS = 0xb6, TEXT_SELECT = 0xb7,
     TEXT_CONFIRM_EXIT = 0xb8, TEXT_CONFIRM_EXIT_TEXT = 0xb9,
     TEXT_RETURN_TO_MAP = 0xba, TEXT_RETURN_TO_MAP_TEXT = 0xbb,
@@ -71,6 +72,23 @@ static void OnPauseUpKey(KeyState* key, void*)
 {
     if (key && key->state == KEYSTATE_PRESSED)
         g_menu->PauseUp();
+}
+
+// 0x004c9600 / 0x004c9790 / 0x004c96f0: a saved replay's pause menu.
+static void OnReplayPauseSelectKey(KeyState* key, void*)
+{
+    if (key->state == KEYSTATE_PRESSED)
+        g_menu->SelectReplayPause();
+}
+static void OnReplayPauseDownKey(KeyState* key, void*)
+{
+    if (key && key->state == KEYSTATE_PRESSED)
+        g_menu->MoveReplayPause(1);
+}
+static void OnReplayPauseUpKey(KeyState* key, void*)
+{
+    if (key && key->state == KEYSTATE_PRESSED)
+        g_menu->MoveReplayPause(-1);
 }
 
 // 0x004c9670 / 0x004c9750 / 0x004c96b0: "help & options" in the pause
@@ -137,7 +155,8 @@ void GSMBMenu::OpenPause(int keepState)
             RefreshPauseText();
             m_pauseItems[0].element->m_entry = m_pauseItems[0].clipSelected;
         } else {
-            // TODO: the online pause menu (0x004caba0, the items at +0x7ac).
+            RefreshReplayPauseText();
+            m_replayPauseItems[0].element->m_entry = m_replayPauseItems[0].clipSelected;
         }
     }
     if (m_unk1038 == 0) {
@@ -158,8 +177,20 @@ void GSMBMenu::OpenPause(int keepState)
         pad->SetButtonCallback(PADBUTTON_START, OnPauseKey, nullptr);
         pad->SetButtonCallback(PADBUTTON_B, OnPauseKey, nullptr);
     } else {
-        // TODO: the online pause menu's keys (0x004c9600, 0x004c9790,
-        // 0x004c96f0).
+        if (g_keyboard) {
+            g_keyboard->SetCallback(0x76, OnReplayPauseSelectKey, nullptr);
+            g_keyboard->SetCallback(0x6c, OnReplayPauseSelectKey, nullptr);
+            g_keyboard->SetCallback(0x1f, OnReplayPauseDownKey, nullptr);
+            g_keyboard->SetCallback(0x7f, OnReplayPauseUpKey, nullptr);
+            g_keyboard->SetCallback(0x61, OnPauseKey, nullptr);
+            g_keyboard->SetCallback(0x23, OnPauseKey, nullptr);
+        }
+        Joystick* pad = PlayerPad();
+        pad->SetButtonCallback(PADBUTTON_A, OnReplayPauseSelectKey, nullptr);
+        pad->SetPovCallback(PADPOV_DOWN, OnReplayPauseDownKey, nullptr);
+        pad->SetPovCallback(PADPOV_UP, OnReplayPauseUpKey, nullptr);
+        pad->SetButtonCallback(PADBUTTON_START, OnPauseKey, nullptr);
+        pad->SetButtonCallback(PADBUTTON_B, OnPauseKey, nullptr);
     }
     g_cutSceneManager->Release();   // 0x00463c40
 }
@@ -201,7 +232,8 @@ void GSMBMenu::RefreshPauseText()
 // 0x004c9240: yes to "return to the map?"
 static void OnReturnToMapYes(void*)
 {
-    g_cutSceneManager->Release();   // 0x004d4720 and 0x00463c40
+    g_instructions->Hide();         // 0x004d4720
+    g_cutSceneManager->Release();   // 0x00463c40
     g_game->ClosePauseMenu();       // 0x00466f20
     g_menu->UnbindMenuKeys();       // 0x004c69b0
     OnLevelQuitKey(nullptr, nullptr);   // 0x00469ee0
@@ -214,7 +246,8 @@ static void OnReturnToTitleYes(void*)
 {
     // TODO: the race mode's rich presence and lobby (0x00456f70,
     // 0x004771b0).
-    g_cutSceneManager->Release();   // 0x004d4720 and 0x00463c40
+    g_instructions->Hide();         // 0x004d4720
+    g_cutSceneManager->Release();   // 0x00463c40
     g_game->ClosePauseMenu();       // 0x00466f20
     g_game->QuitToTitle();          // 0x0046a460(0)
     PopupMessage_Close();           // 0x00454e50
@@ -305,6 +338,55 @@ void GSMBMenu::PauseUp()
 }
 
 // ---------------------------------------------------------------------------
+// The pause menu of a saved replay: resume, leaderboards, help & options
+// and exit game.
+
+// 0x004caba0
+void GSMBMenu::RefreshReplayPauseText()
+{
+    static const int kText[4] = { TEXT_RESUME, TEXT_LEADERBOARDS, TEXT_HELP_OPTIONS, TEXT_RETURN };
+    for (MainMenuItem& item : m_pauseItems) {
+        ClearText(item.text);
+        item.element->m_position[1] = item.y;
+    }
+    for (int i = 0; i < 4; ++i)
+        PutText(m_replayPauseItems[i].text, kText[i]);
+    for (MainMenuItem& item : m_replayPauseItems)
+        item.element->m_position[1] = item.y;
+    PutText(m_pauseLibrary, "cancel", TEXT_BACK);
+    PutText(m_pauseLibrary, "select", TEXT_SELECT);
+}
+
+// 0x004c9790 / 0x004c0e20: the next item down (1) or up (-1).
+void GSMBMenu::MoveReplayPause(int step)
+{
+    int previous = m_pauseSelection;
+    m_pauseSelection = (previous + step + 4) % 4;
+    m_replayPauseItems[previous].element->m_entry = m_replayPauseItems[previous].clip;
+    m_replayPauseItems[m_pauseSelection].element->m_entry = m_replayPauseItems[m_pauseSelection].clipSelected;
+}
+
+// Part of 0x004c9600
+void GSMBMenu::SelectReplayPause()
+{
+    switch (m_pauseSelection) {
+    case 0:
+        g_game->ClosePauseMenu();   // 0x00466f20
+        break;
+    case 1:
+        ShowLeaderboards();   // 0x004cbbb0
+        break;
+    case 2:
+        ShowPauseHelp();   // 0x004cbca0
+        break;
+    default:
+        AskYesNo(TEXT_RETURN_TO_TITLE, TEXT_RETURN_TO_TITLE_TEXT, OnReturnToTitleYes,
+                 OnReturnToTitleNo);   // 0x004cb3d0
+        break;
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Help & options
 
 // 0x004c0ac0, item 5
@@ -373,8 +455,9 @@ void GSMBMenu::BackToPause()
         m_pauseHelpItems[m_helpSelection].element->m_entry = m_pauseHelpItems[m_helpSelection].clip;
         m_pauseItems[m_pauseSelection].element->m_entry = m_pauseItems[m_pauseSelection].clipSelected;
     } else {
-        // TODO: the online pause menu (0x004caba0, the items at +0x7ac).
+        RefreshReplayPauseText();
         m_pauseHelpItems[m_helpSelection].element->m_entry = m_pauseHelpItems[m_helpSelection].clip;
+        m_replayPauseItems[m_pauseSelection].element->m_entry = m_replayPauseItems[m_pauseSelection].clipSelected;
     }
 }
 

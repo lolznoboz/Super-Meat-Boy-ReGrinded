@@ -2,6 +2,8 @@
 #include "SMBReplayManager.h"
 #include "engine/Joystick.h"
 #include "SMBChapter.h"
+#include "MeatBoyCharactor.h"
+#include "ReplayRecorder.h"
 #include "SMBMenu.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
@@ -277,13 +279,31 @@ void SMBReplayManager::SelectPrevious()
     Highlight(m_selection);
 }
 
-// 0x004d1c00: opens the replay picked through the replay loader
-// (DAT_006bde10 / DAT_006bde30). TODO: replay files are not rebuilt
-// (neither written at the end of a level nor read), so none loads.
-static bool LoadReplayFile(const std::string& name)
+// 0x004d1c00: whether the replay picked can be opened. (The original only
+// opens the file; here the header and the level it names must be good too,
+// since the original would go on without a level.)
+bool SMBReplayManager::CanWatch() const
 {
-    Log_Printf(g_engineLog, "TODO: load replay %s", name.c_str());
-    return false;
+    const ReplayListEntry& entry = m_entries[m_top];
+    if (entry.broken != 0 || entry.icon > CHAR_TIM)
+        return false;
+    std::string path = std::string("Levels/") + entry.name + ".smbl";
+    return File::Exists(path.c_str(), 0);
+}
+
+// 0x004d19d0 (through 0x004c18c0)
+const ReplayListEntry* SMBReplayManager::Selected() const
+{
+    return m_entries && m_files && m_top < (int)m_files->size() ? &m_entries[m_top] : nullptr;
+}
+
+// 0x004d1eb0
+void SMBReplayManager::LoadSelected()
+{
+    if (!Selected())
+        return;
+    std::string path = "UserData/" + (*m_files)[m_top];
+    g_replayRecorder->Load(path.c_str());   // 0x004bb2a0
 }
 
 // 0x004d1e20
@@ -291,7 +311,7 @@ void SMBReplayManager::Watch()
 {
     if (!m_files || m_files->empty())
         return;
-    if (LoadReplayFile((*m_files)[m_top])) {
+    if (CanWatch()) {
         m_watch = 1;
         Close();
         return;

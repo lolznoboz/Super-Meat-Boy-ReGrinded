@@ -10,6 +10,7 @@
 #include "engine/Audio.h"
 #include "engine/RenderLayer.h"
 #include <stdint.h>
+#include <string>
 #include <vector>
 
 namespace SMB_1 {
@@ -273,6 +274,10 @@ public:
     void RefreshLevelInfo();
     // 0x004c9c40: the boss pad's frame and the boss counters.
     void RefreshBossPad();
+    // 0x004c0690: "Boss Unlocked" or such, for the next time the level
+    // menu is up.
+    void QueueMessage(const wchar_t* text);
+    void UpdateMessages();   // part of 0x004cdd00
     // 0x004c2650 / 0x004ccdd0: light <-> dark world.
     void SwitchWorld();
     void SwitchWorldCovered();
@@ -345,6 +350,11 @@ public:
     void PauseSelect();
     void PauseDown();
     void PauseUp();
+    // 0x004caba0, 0x004c9790 / 0x004c0e20, 0x004c9600: the pause menu while
+    // a saved replay plays.
+    void RefreshReplayPauseText();
+    void MoveReplayPause(int step);
+    void SelectReplayPause();
     // The "help & options" part of 0x004c0ac0.
     void ShowPauseHelp();
     // 0x004ca780: the pause items become "help & options".
@@ -502,7 +512,7 @@ public:
     MainMenuItem          m_pauseItems[PAUSE_COUNT];        // +0x658 in "idle1"
     MainMenuItem          m_titleHelpItems[HELP_COUNT];     // +0x6e4 the main menu's first five
     MainMenuItem          m_pauseHelpItems[HELP_COUNT];     // +0x748 the pause menu's first five
-    MainMenuItem          m_onlinePauseItems[4];            // +0x7ac the pause menu's first four
+    MainMenuItem          m_replayPauseItems[4];            // +0x7ac the pause menu's first four
     FlashElement*         m_mainMenuButtonB = nullptr;      // +0x7fc "buttonb" in mainmenu1
     int                   m_mainMenuButtonBClip = -1;       // +0x804 its clip
     FlashLibrary*         m_chapterEndLibrary = nullptr;    // +0xafc Menus/chapterend.am
@@ -517,6 +527,7 @@ public:
     SMBControlsMenu       m_controls;                       // +0xef4
     SMBCharSwitch         m_charSwitch;                     // +0xf48
     SMBPopupMenu*         m_popup = nullptr;                // +0x1000 the popup shown
+    std::vector<std::wstring> m_messages;                   // +0x101c shown over the level menu, up to 31 characters each
     uint16_t              m_unk1038 = 0;                    // +0x1038 1: a replay from the replays popup plays
     class AudioCue*       m_worldMusic = nullptr;           // +0x874 audio/smbworldloop.wav
     SoundInstance         m_worldMusicInstance;             // +0x878

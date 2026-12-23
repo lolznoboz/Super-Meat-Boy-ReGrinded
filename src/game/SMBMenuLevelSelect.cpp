@@ -12,6 +12,7 @@
 #include "CutSceneManager.h"
 #include "SMBChapter.h"
 #include "SMBChapterData.h"
+#include "MeatHUD.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/D3DGraphics.h"
@@ -531,6 +532,38 @@ void GSMBMenu::UnloadLevelMenu()
 // ---------------------------------------------------------------------------
 // Showing it
 
+// 0x004c9560: the unlock messages are done (none: 1 when there were none).
+static void OnUnlocksShown(void*, int none, int)
+{
+    g_levelInputLock = 0;
+    if (none == 0) {
+        g_menuInputLock = 0;
+        g_chapter->RefreshMenuMusicVolume();   // 0x00476c70
+    }
+}
+
+// 0x004c0690
+void GSMBMenu::QueueMessage(const wchar_t* text)
+{
+    m_messages.push_back(std::wstring(text).substr(0, 31));
+}
+
+// The part of 0x004cdd00 that shows the waiting messages ("Boss
+// Unlocked") over the level menu, one after the other.
+void GSMBMenu::UpdateMessages()
+{
+    if (!m_levelPopup) {
+        m_messages.clear();
+        return;
+    }
+    if (m_messages.empty() || m_levelPopup->IsPlaying())
+        return;
+    if (m_unlockText)
+        m_unlockText->SetText(m_messages.front().c_str());
+    m_messages.erase(m_messages.begin());   // 0x004c68c0
+    m_levelPopup->Restart();
+}
+
 // 0x004cb520
 void GSMBMenu::ShowLevelMenu(int keepState)
 {
@@ -593,9 +626,9 @@ void GSMBMenu::ShowLevelMenu(int keepState)
     if (g_menuStartsLevel == 0 && g_chapterIntroPlaying == 0)
         g_chapter->PlayMenuMusic();
     RefreshLevelInfo();
-    // 0x004614a0: the HUD shows its waiting messages first, then lets the
-    // keys through (0x004c9560). TODO: the HUD's message queue.
-    g_levelInputLock = 0;
+    // The HUD shows its waiting messages first, then lets the keys through.
+    g_levelInputLock = 1;
+    g_hud->AfterUnlocks(OnUnlocksShown);   // 0x004614a0
 }
 
 // 0x004c1c80
@@ -1238,15 +1271,16 @@ static void DrawLevelLoading()
 static void OnLevelShown(void*, int, int)
 {
     g_menuInputLock = 0;
-    // TODO: 0x00468d50: the first levels' instructions (0x004d4a20,
-    // escape -> 0x00469e40), the character's layers (0x004e28e0) and
-    // DAT_0070a1dc = 1.
+    OnLevelUncovered(nullptr, 0, 0);   // 0x00468d50
 }
 
 // 0x004c53e0: from the menu to the level.
 static void EnterLevel()
 {
-    // TODO: +0x1038 (the replays) goes straight to the game.
+    if (g_menu->m_unk1038 != 0) {
+        g_game->ChangeState(GAMESTATE_GAME);   // a saved replay: ShowGame loads its level
+        return;
+    }
     int level = g_menu->m_selectedLevel;
     // (The boss's pad is gone by now, with the level select; the original
     // still reads its flags there.)
@@ -1299,8 +1333,12 @@ static void OnLevelCovered(void*, int, int)
 {
     g_engine->StartLoadingThread(&DrawLevelLoading);   // 0x004f85f0
     EnterLevel();
-    // TODO: 0x00511180; the replays (+0x1038) remove the menu and
-    // 0x004d1eb0 / 0x00469600(0).
+    // TODO: 0x00511180.
+    if (g_menu->m_unk1038 == 1) {
+        RenderLayer_Remove(g_menu);   // 0x004f4550
+        g_menu->m_replays.LoadSelected();   // 0x004d1eb0
+        g_game->StartReplay(0);             // 0x00469600
+    }
     g_engine->StopLoadingThread();   // 0x004f8470
     CutSceneDesc desc;
     desc.width = 640.0f;

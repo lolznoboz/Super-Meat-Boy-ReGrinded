@@ -93,11 +93,13 @@ bool IsWallTile(const LevelTile* tile)
 
 // 0x004e28e0: the keyboard, then the player's pad: the configured jump
 // and special buttons, the triggers run too, the d-pad (and, with
-// "useanalog", the left stick) moves. TODO: the online race
-// (DAT_0070ac90) and the race's chosen device (DAT_0070aca8 /
+// "useanalog", the left stick) moves; none in a saved replay. TODO: the
+// race's chosen device (DAT_0070aca8 /
 // DAT_006f83d4, which also binds start to pause).
 void MeatBoyCharactor::BindKeys()
 {
+    if (g_menu && g_menu->m_unk1038 == 1)   // 0x004c25b0
+        return;
     if (g_keyboard) {
         g_keyboard->SetCallback(g_keyJump, JumpKeyCallback, this);
         g_keyboard->SetCallback(g_keySpecial, SpecialKeyCallback, this);
@@ -388,10 +390,13 @@ void MeatBoyCharactor::Reset()
         Boss_Reset();                // 0x004f1a70
     }
     if (!m_isClone && m_recorder) {
-        // TODO: not in Super Meat World (0x004c25b0).
-        m_recorder->NextAttempt();   // 0x004baf60
+        // A saved replay's attempts (0x004c25b0) are left as they are.
+        const bool saved = g_menu && g_menu->m_unk1038 != 0;
+        if (!saved)
+            m_recorder->NextAttempt();   // 0x004baf60
         m_flags = (m_flags & ~(CHARF_RIGHT | CHARF_LEFT | CHARF_JUMP_HELD)) | CHARF_JUMP_FRESH;
-        m_recorder->ClearAttempt();  // 0x004bb610
+        if (!saved)
+            m_recorder->ClearAttempt();  // 0x004bb610
     }
     m_flags &= ~CHARF_DEAD;
     m_cameraTarget[0] = m_position[0];

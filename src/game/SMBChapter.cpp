@@ -989,17 +989,18 @@ void SMBChapter::FinishWarp()
     g_cutSceneManager->Play(desc);
     if (m_warp->index == 1) {
         // The character zone's character, the first time.
-        struct Unlock { int character, flag; };
+        struct Unlock { int character, flag; UnlockMessage message; };
         static const Unlock kUnlocks[5] = {
-            { 0x0c, 0x0b }, { 0x11, 0x10 }, { 0x13, 0x12 }, { 0x17, 0x16 }, { 0x19, 0x18 },
+            { 0x0c, 0x0b, UNLOCK_COMMANDERVIDEO }, { 0x11, 0x10, UNLOCK_FLYWRENCH },
+            { 0x13, 0x12, UNLOCK_JILL }, { 0x17, 0x16, UNLOCK_THEKID }, { 0x19, 0x18, UNLOCK_OGMO },
         };
         for (const Unlock& unlock : kUnlocks) {
             if (m_warp->character != unlock.character)
                 continue;
             if (!g_chapterData->IsFlagSet(unlock.flag)) {   // 0x004798d0
                 g_chapterData->m_flags |= 1u << unlock.flag;   // 0x0047b990
-                // TODO: the unlock popup (0x00460900: 5, 0xd, 0xb, 0xc, 10)
-                // and achievement (0x1d, 0x20, 0x1e, 0x21, 0x1f).
+                g_hud->QueueUnlock(unlock.message);   // 0x00460900
+                // TODO: the achievement (0x1d, 0x20, 0x1e, 0x21, 0x1f).
                 g_chapterData->Save(1);   // 0x0047b250
             }
             break;

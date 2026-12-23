@@ -68,7 +68,7 @@ FUN_004d1870,SMBReplayManager::SelectPrevious,src/game/SMBReplayManager.cpp,done
 FUN_004d1920,SMBReplayManager::DeleteSelected,src/game/SMBReplayManager.cpp,done
 FUN_004d19f0,SMBReplayManager::SelectNext,src/game/SMBReplayManager.cpp,done
 FUN_004d1a70,SMBReplayManager::Init,src/game/SMBReplayManager.cpp,done
-FUN_004d1c00,LoadReplayFile,src/game/SMBReplayManager.cpp,partial
+FUN_004d1c00,SMBReplayManager::CanWatch,src/game/SMBReplayManager.cpp,done
 FUN_004d1cc0,SMBReplayManager::ReadList,src/game/SMBReplayManager.cpp,done
 FUN_004d1e20,SMBReplayManager::Watch,src/game/SMBReplayManager.cpp,done
 FUN_004d1f00,SMBReplayManager::ShowRows,src/game/SMBReplayManager.cpp,partial
@@ -287,3 +287,26 @@ FUN_004dc4b0,DrFetus::MissileHits,src/game/SMBCharacters.cpp,done
 FUN_00486160,SMBPalette::TouchTile,src/game/SMBPalette.cpp,done
 FUN_004e5340,MeatBoyCharactor::SetPlayXOnly,src/game/MeatBoyCharactor.h,done
 FUN_00479fb0,SMBChapterData::SetDarkBossBeaten,src/game/SMBChapterData.h,done
+FUN_004d19d0,SMBReplayManager::Selected,src/game/SMBReplayManager.cpp,done
+FUN_004d1eb0,SMBReplayManager::LoadSelected,src/game/SMBReplayManager.cpp,done
+FUN_004661a0,LeaveSavedReplay,src/game/SMBGameLevel.cpp,done
+FUN_004666c0,OnSavedReplayCovered,src/game/SMBGameLevel.cpp,done
+FUN_00468d50,OnLevelUncovered,src/game/SMBGameLevel.cpp,done
+FUN_00469e40,OnInstructionsKey,src/game/SMBGameLevel.cpp,done
+FUN_00460900,GMeatHUD::QueueUnlock,src/game/MeatHUD.h,done
+FUN_004614a0,GMeatHUD::AfterUnlocks,src/game/MeatHUD.cpp,done
+FUN_004c0690,GSMBMenu::QueueMessage,src/game/SMBMenuLevelSelect.cpp,done
+FUN_00477f60,SMBChapterData::CheckBandageUnlocks,src/game/SMBChapterData.cpp,done
+FUN_0047b940,SMBChapterData::RecordLevel (inlined),src/game/SMBChapterData.cpp,done
+FUN_004d4530,SMBInstructions::SMBInstructions,src/game/SMBInstructions.cpp,done
+FUN_004d4680,SMBInstructions::~SMBInstructions,src/game/SMBInstructions.cpp,done
+FUN_004d46b0,SMBInstructions::DeletePage,src/game/SMBInstructions.cpp,done
+FUN_004d4720,SMBInstructions::Hide,src/game/SMBInstructions.cpp,done
+FUN_004d4740,SMBInstructions::Render,src/game/SMBInstructions.cpp,done
+FUN_004d4750,AfterPart1,src/game/SMBInstructions.cpp,done
+FUN_004d47f0,SlideOut,src/game/SMBInstructions.cpp,done
+FUN_004d4880,ShowPart1,src/game/SMBInstructions.cpp,done
+FUN_004d4940,ShowPart2,src/game/SMBInstructions.cpp,done
+FUN_004d4a20,SMBInstructions::LoadPage,src/game/SMBInstructions.cpp,done
+FUN_004d4af0,SMBInstructions::Show,src/game/SMBInstructions.cpp,done
+FUN_004d4b70,SMBInstructions::Update,src/game/SMBInstructions.cpp,done

@@ -199,6 +199,10 @@ static const int kMusicVolumeDefault = 50;   // DAT_006f915c
 static const int kSoundVolumeDefault = 70;   // DAT_006f9160
 extern int g_musicVolume;   // DAT_006f9154
 extern int g_soundVolume;   // DAT_006f9158
+// 0x00468d50: the cover over a level has gone: the keys, and the controls
+// help in 1-1 to 1-3.
+void OnLevelUncovered(void*, int, int);
+extern int g_levelUncovered;    // DAT_0070a1dc the level is in view (its cover has gone)
 extern int g_oldSaveFound;      // DAT_0070c168 "oldost": a savegame.dat existed on first run
 
 } // namespace SMB_1
