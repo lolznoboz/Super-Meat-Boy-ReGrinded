@@ -63,17 +63,17 @@ static bool IsConsoleCharacter(int character)
 }
 
 // The menu's order with the console characters (not in the original,
-// which lists 0-29 in turn): each is put just before the PC character
-// Kyle asked for. The ids themselves (saves, replays) are unchanged.
+// which lists 0-29 in turn): stepping right (back through the list) from Meat
+// Boy, each comes just before the PC character Kyle asked for. The ids themselves (saves, replays) are unchanged.
 static const int kConsoleMenuOrder[] = {
     CHAR_MEATBOY, CHAR_MEATBOY_8BIT, CHAR_MEATBOY_4COLOR, CHAR_MEATBOY_4BIT,
     CHAR_DRFETUS, CHAR_BROWNIE, CHAR_BANDAGEGIRL, CHAR_MEATNINJA,
-    CHAR_TIM, CHAR_NAIJA, CHAR_COMMANDERVIDEO,
-    CHAR_SPELUNKY, CHAR_RUNMAN, CHAR_GOOBALL,
-    CHAR_THENINJA, CHAR_MRMINECRAFT, CHAR_FLYWRENCH, CHAR_JILL,
-    CHAR_PINKKNIGHT, CHAR_VVVVVV, CHAR_TOFUBOY, CHAR_MACHINARIUM, CHAR_THEKID,
-    CHAR_GISH, CHAR_HEADCRAB, CHAR_OGMO, CHAR_POTATOBOY, CHAR_MEATBOY_ENDING,
-    CHAR_ALIENHOMINID, CHAR_SPRINTMEATBOY,
+    CHAR_NAIJA, CHAR_TIM, CHAR_COMMANDERVIDEO,
+    CHAR_RUNMAN, CHAR_SPELUNKY, CHAR_GOOBALL, CHAR_MRMINECRAFT,
+    CHAR_THENINJA, CHAR_FLYWRENCH, CHAR_JILL, CHAR_VVVVVV, CHAR_PINKKNIGHT,
+    CHAR_TOFUBOY, CHAR_MACHINARIUM, CHAR_THEKID, CHAR_HEADCRAB, CHAR_GISH,
+    CHAR_OGMO, CHAR_POTATOBOY, CHAR_MEATBOY_ENDING, CHAR_ALIENHOMINID,
+    CHAR_SPRINTMEATBOY,
 };
 static_assert(sizeof(kConsoleMenuOrder) / sizeof(kConsoleMenuOrder[0]) == 30, "every character once");
 

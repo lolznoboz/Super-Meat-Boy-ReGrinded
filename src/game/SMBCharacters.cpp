@@ -1190,7 +1190,14 @@ void Tim::Render()
     if ((m_rewinding & 1) && glow) {
         glow->m_position[0] = m_position[0];
         glow->m_position[1] = m_position[1];
+        // The glow plays silently: its keys' sounds are off while it draws
+        // (0x005009d0 / 0x005009e0 on the library).
+        FlashLibrary* library = m_clips ? m_clips->library : nullptr;
+        if (library)
+            library->ClearFlags(FlashLibrary::LIBRARY_SOUNDS);
         glow->Render();
+        if (library)
+            library->SetFlags(FlashLibrary::LIBRARY_SOUNDS);
     }
 }
 
@@ -1202,11 +1209,18 @@ void Tim::DrawAsGhost(const MeatBoyCharactor& owner)
     if (!(m_rewinding & 1) || !glow)
         return;
     Tim& player = const_cast<Tim&>(static_cast<const Tim&>(owner));
+    // Silent, as on the player (the player's library's sounds are off
+    // while it draws, then on again).
+    FlashLibrary* library = player.m_clips ? player.m_clips->library : nullptr;
+    if (library)
+        library->ClearFlags(FlashLibrary::LIBRARY_SOUNDS);
     glow->m_time = player.m_glowTime;
     glow->m_position[0] = m_position[0];
     glow->m_position[1] = m_position[1];
     glow->Render();
     player.m_glowTime = glow->m_time;
+    if (library)
+        library->SetFlags(FlashLibrary::LIBRARY_SOUNDS);
 }
 
 void Tim::Reset()
