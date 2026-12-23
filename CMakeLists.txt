@@ -90,6 +90,7 @@ add_executable(SuperMeatBoy WIN32
     src/platform/win32/PlatformUser_Win32.cpp
     src/platform/local/PlatformServices_Local.cpp
     src/platform/win32/PlatformInput_XInput.cpp
+    src/platform/win32/PlatformFile_Win32.cpp
     src/engine/Camera.cpp
     src/engine/D3DGraphics.cpp
     src/engine/Engine.cpp
@@ -105,6 +106,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Loader.cpp
     src/engine/PropertiesFile.cpp
     src/engine/RenderLayer.cpp
+    src/engine/OverridePackages.cpp
     src/engine/ResourcePool.cpp
     src/engine/ShaderFragments.cpp
     src/engine/ShaderLibrary.cpp
@@ -159,5 +161,10 @@ set_target_properties(SuperMeatBoy PROPERTIES OUTPUT_NAME "SuperMeatBoy_recon")
 # Checks the reconstructed locdb loader against tools/loccheck.py.
 add_executable(loctest tools/loctest.cpp
     src/engine/GameLocalizedText.cpp src/engine/Log.cpp src/engine/Window.cpp
-    src/engine/FilePackage.cpp src/engine/Win32/File.cpp)
+    src/engine/FilePackage.cpp src/engine/OverridePackages.cpp src/engine/Win32/File.cpp
+    src/platform/win32/PlatformFile_Win32.cpp)
 target_include_directories(loctest PRIVATE src)
+
+# Makes, lists and unpacks .dat archives (custom archives for the mods folder).
+add_executable(datpack tools/datpack.cpp)
+target_link_libraries(datpack smbdata)

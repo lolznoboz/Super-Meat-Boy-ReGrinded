@@ -2,6 +2,8 @@
 #include "File.h"
 #include "../FilePackage.h"
 #include "../Log.h"
+#include "../OverridePackages.h"
+#include "platform/PlatformFile.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,6 +44,29 @@ File::File(const FileDesc& desc)
         m_flags |= FILE_MEMORY;
         m_size = desc.memorySize;
         return;
+    }
+
+    // Custom archives come before the game's own (not in the original).
+    // Like loose files below, small files are read whole; sounds are not,
+    // since the game can keep many of them open.
+    if (desc.mode[0] == 'r' && desc.noPackage == 0) {
+        if (const OverrideFile* entry = OverridePackages_Find(desc.path)) {
+            Log_Printf(g_engineLog, "Using custom file: %s", desc.path);
+            m_size = entry->size;
+            if (m_size < 0x500000 && !IsAudioPath(desc.path)) {
+                m_data = (uint8_t*)malloc(m_size);
+                if (Platform::File_ReadAt(entry->archive, entry->offset, m_data, m_size) != m_size) {
+                    char msg[0x400];
+                    snprintf(msg, sizeof(msg), "Could not read custom file: %s", desc.path);
+                    FatalError(msg);
+                }
+                m_flags |= FILE_PRELOADED;
+            } else {
+                m_override = entry;
+                m_flags |= FILE_IN_OVERRIDE;
+            }
+            return;
+        }
     }
 
     if (desc.mode[0] == 'r') {
@@ -92,7 +117,7 @@ File::File(const FileDesc& desc)
 File::~File()
 {
     if (!(m_flags & FILE_PRELOADED) && !(m_flags & FILE_MEMORY)) {
-        if (!(m_flags & FILE_IN_PACKAGE) && m_handle != INVALID_HANDLE_VALUE && m_handle != nullptr)
+        if (!(m_flags & (FILE_IN_PACKAGE | FILE_IN_OVERRIDE)) && m_handle != INVALID_HANDLE_VALUE && m_handle != nullptr)
             CloseHandle(m_handle);
     } else if (m_flags & FILE_PRELOADED) {
         free(m_data);
@@ -102,6 +127,13 @@ File::~File()
 // 0x00454170
 uint32_t File::Read(void* dst, uint32_t size)
 {
+    if (m_flags & FILE_IN_OVERRIDE) {
+        uint32_t left = m_pos < m_size ? m_size - m_pos : 0;
+        uint32_t n = Platform::File_ReadAt(m_override->archive, (uint64_t)m_override->offset + m_pos, dst,
+                                           size < left ? size : left);
+        m_pos += n;
+        return n;
+    }
     const uint8_t* src;
     if (m_flags & (FILE_MEMORY | FILE_PRELOADED)) {
         src = m_data;
@@ -132,7 +164,7 @@ void File::Write(const void* src, uint32_t size)
 // 0x00454140
 void File::Seek(uint32_t pos)
 {
-    if ((m_flags & (FILE_MEMORY | FILE_PRELOADED | FILE_IN_PACKAGE)) == 0) {
+    if ((m_flags & (FILE_MEMORY | FILE_PRELOADED | FILE_IN_PACKAGE | FILE_IN_OVERRIDE)) == 0) {
         SetFilePointer(m_handle, (LONG)pos, nullptr, FILE_BEGIN);
         return;
     }
@@ -142,7 +174,7 @@ void File::Seek(uint32_t pos)
 // 0x00454120
 uint32_t File::Tell() const
 {
-    if ((m_flags & (FILE_MEMORY | FILE_PRELOADED | FILE_IN_PACKAGE)) == 0)
+    if ((m_flags & (FILE_MEMORY | FILE_PRELOADED | FILE_IN_PACKAGE | FILE_IN_OVERRIDE)) == 0)
         return SetFilePointer(m_handle, 0, nullptr, FILE_CURRENT);
     return m_pos;
 }
@@ -150,6 +182,8 @@ uint32_t File::Tell() const
 // 0x004544e0
 bool File::Exists(const char* path, int /*noPackage*/)
 {
+    if (OverridePackages_Find(path))   // custom archives (not in the original)
+        return true;
     FilePackage* package = IsAudioPath(path) ? g_gameAudio : g_gameData;
     if (package) {
         uint32_t size = 0, offset = 0;

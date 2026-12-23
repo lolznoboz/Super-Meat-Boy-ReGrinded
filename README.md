@@ -69,6 +69,33 @@ cd run & ..\build\Release\SuperMeatBoy_recon.exe
 to exit. Command-line switches from the original work (`-notest`,
 `-windowed`, `-lowdetail`, `-1280x720`, ...; see `Engine::ParseArgument`).
 
+## Custom archives (mods)
+
+Not in the original. Every `.dat` in a `mods` folder next to the exe is laid
+over `gamedata.dat` and `gameaudio.dat`: a file in it is used in the place of
+the game's file with the same path. The original archives are never written,
+and without a `mods` folder the game behaves as before.
+
+`datpack.exe` (built with the game) makes the archives. Lay the files out in a
+folder as they are in `gamedata.dat` / `gameaudio.dat`, then drop the folder on
+`datpack.exe`, or:
+
+```
+datpack list gamedata.dat titlescreen                     find a file's path
+datpack extract gamedata.dat pc/Menus/titlescreen MyMod    copy it out
+datpack MyMod mods\MyMod.dat                               pack the folder
+```
+
+- One archive can hold art, levels and sounds together, and new files too.
+- With several archives, the last in alphabetical order wins.
+- Art is under `pc/`, `pc_med/` or `pc_low/`, one for each quality setting.
+- The music exists twice: `audio/` for players whose save was there at the
+  first run, `newost/audio/` for the others. Replace both to be sure.
+- `UserData/` files (save, settings, replays) can't be replaced this way, nor
+  the pictures in the loose `resources` folder.
+- `UserData\TommunismEngine.log` lists the archives found, any that were
+  skipped and why, and a `Using custom file` line for each file used.
+
 ## Status
 
 - [x] Data loaders ported from SMB_PS3 and checked against the PC data (see docs/FORMATS.md)

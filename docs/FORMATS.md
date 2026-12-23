@@ -9,6 +9,8 @@ with the PC differences first. The loaders live in `src/formats/` and
 - **Archives.** All game data is in `gamedata.dat` (2770 files, 29 folders) and
   all audio in `gameaudio.dat` (616 files). Same archive format as the 360
   (`src/core/DatArchive.h`); there is no loose `gamedata/` folder.
+- **Custom archives.** `mods/*.dat` use the same format and go before both
+  (`src/engine/OverridePackages.h`; made with `tools/datpack.cpp`).
 - **Art folders.** `pc/`, `pc_med/` and `pc_low/` (one per graphics quality
   setting) instead of `xbox/`. Each has Animals, Animations, Bosses, HUD,
   Inst, Intro, LevelPalettes, Menus.

@@ -12,6 +12,7 @@
 #include "Texture.h"
 #include "VertexBuffer.h"
 #include "FilePackage.h"
+#include "OverridePackages.h"
 #include "GameInterface.h"
 #include "GameLocalizedText.h"
 #include "Log.h"
@@ -226,6 +227,7 @@ Engine::Engine(const EngineParams& params)
     if (m_usePackages) {
         g_gameData = new FilePackage("gamedata.dat");
         g_gameAudio = new FilePackage("gameaudio.dat");
+        OverridePackages_Load("mods");   // custom archives, not in the original
     }
     // 0x00454cf0: TODO
     CreateAudio();

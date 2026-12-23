@@ -8,6 +8,9 @@
 //   - a range inside an open FilePackage             (FILE_IN_PACKAGE): read
 //     mode files found in gamedata.dat / gameaudio.dat (".wav" ->
 //     gameaudio.dat, everything else -> gamedata.dat)
+//   - a file in a custom archive, which goes before the game's own (not in
+//     the original, see OverridePackages.h): FILE_PRELOADED if small, else
+//     FILE_IN_OVERRIDE
 #pragma once
 
 #include <windows.h>
@@ -15,6 +18,7 @@
 #include <string.h>
 
 class FilePackage;
+struct OverrideFile;
 
 enum FileFlags : uint32_t
 {
@@ -22,6 +26,7 @@ enum FileFlags : uint32_t
     FILE_PRELOADED  = 0x10,
     FILE_IN_PACKAGE = 0x20,
     FILE_PRELOAD    = 0x40,
+    FILE_IN_OVERRIDE = 0x80000000,   // not in the original
 };
 
 // Argument block for File::File (0x2c bytes in the original; built on the
@@ -108,7 +113,8 @@ private:
     uint32_t     m_pos;             // +0x10
     uint32_t     m_packageOffset;   // +0x14  FILE_IN_PACKAGE
     FILETIME     m_writeTime;       // +0x18
-    FilePackage* m_package;         // +0x20  (sizeof(File) == 0x24)
+    FilePackage* m_package;         // +0x20  (sizeof(File) == 0x24 in the original)
+    const OverrideFile* m_override = nullptr;   // FILE_IN_OVERRIDE
 };
 
 // Serialises CreateFileA calls (DAT_00711e34).
