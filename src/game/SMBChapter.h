@@ -148,6 +148,7 @@ public:
     // (dark world), the boss's or the warp zones'. TODO: the race mode's
     // (DAT_0070aca8) own choice by its level list.
     void PlayLevelMusic();
+    void SetPortalMusic(int index);
     // 0x004771b0 (also inlined in 0x004753e0, 0x00475840, 0x00477290):
     // stops it (unless +0x2fc).
     void StopLevelMusic();

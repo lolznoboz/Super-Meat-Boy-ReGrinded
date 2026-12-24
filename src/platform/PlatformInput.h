@@ -1,5 +1,5 @@
-// Platform input: the small layer between the engine's game pad code
-// (Src\DIDevices.cpp / Src\Joystick.cpp) and the system's pad APIs. Only
+// Platform input: the small layer between the engine's game pad and mouse
+// code (Src\DIDevices.cpp / Src\Joystick.cpp) and the system's APIs. Only
 // Windows backends exist: XInput 9.1.0 (win32/PlatformInput_XInput.cpp), as
 // the original read its pads, and the DualShock 4 and DualSense as HID
 // devices (win32/PlatformInput_Sony.cpp, not in the original).
@@ -59,5 +59,19 @@ struct PadState
 bool Pad_Read(int index, PadState* state);
 // The kind of a pad that Pad_Read just found plugged in.
 PadKind Pad_Kind(int index);
+
+// The mouse: where its pointer is in the window (-1..1, x to the right, y
+// down) and whether its left, right and middle buttons are down.
+struct MouseState
+{
+    float x = 0.0f;
+    float y = 0.0f;
+    bool  buttons[3] = {};
+};
+
+// False while `window` (the system's handle) is not in front.
+bool Mouse_Read(void* window, MouseState* state);
+// Milliseconds, for how long the buttons are held.
+uint32_t Mouse_Time();
 
 } // namespace Platform

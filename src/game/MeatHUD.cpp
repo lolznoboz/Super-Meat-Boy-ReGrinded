@@ -7,6 +7,7 @@
 #include "SMBInstructions.h"
 #include "SMBMenu.h"
 #include "SMBPalette.h"
+#include "SMBPortal.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Engine.h"
@@ -340,8 +341,7 @@ void GMeatHUD::ShowIntro()
     RenderLayer_Add(this);
 }
 
-// 0x00461010. TODO: the portal HUD's "fun" frame (0x0049e3d0) in Super
-// Meat World and the race mode's clock (DAT_0070aca8).
+// 0x00461010. TODO: the race mode's clock (DAT_0070aca8).
 void GMeatHUD::Render()
 {
     // TODO: 0x00452fa0 / 0x00452fc0 bracket this with a lock, and the
@@ -403,7 +403,8 @@ void GMeatHUD::Render()
             if (level && m_timeText)
                 m_timeText->SetText(L"%.02f", (double)level->par);
         }
-        // TODO: the portal HUD's "fun" frame (0x0049e3d0, 0x00501da0).
+        if (g_portalFun && g_portal)   // the rating given, 7 none yet
+            g_portalFun->SetFrame(g_portal->Rated() ? (int)g_portal->Rating() + 1 : 7);
         g_replayHud->Render();
     }
     // TODO: not in the race mode (DAT_0070aca8).
@@ -451,8 +452,7 @@ static void ParseLevelFile(const char* file, int* chapter, int* number)
     *number = atoi(second);
 }
 
-// 0x00461bb0. TODO: Super Meat World (chapter 9, 0x0049edf0) and the
-// race mode's levels.
+// 0x00461bb0. TODO: the race mode's levels.
 void GMeatHUD::ShowLevelName()
 {
     m_mode = MODE_TIMER;
@@ -467,6 +467,8 @@ void GMeatHUD::ShowLevelName()
     }
     if (g_menu && g_menu->m_unk1038 != 0) {
         g_levelName->SetText(LocalizedText_Get(0x32));
+    } else if (g_chapter->m_chapter == 9 && g_portal) {
+        g_levelName->SetTextA("%s", g_portal->LevelName().c_str());   // 0x0049edf0
     } else if (!(g_menu && g_menu->m_selectedItem && (g_menu->m_selectedItem->flags & LEVELITEM_BOSS))) {
         const ChapterLevel* level = g_chapter->Level(-1, 0xb);
         if (level) {
@@ -499,12 +501,11 @@ void GMeatHUD::ShowLevelComplete()
     g_gradeA->Restart();
 }
 
-// 0x00461c20. TODO: the demo's HUD (0x004539c0) and Super Meat World's
-// portal HUD (chapter 9).
+// 0x00461c20. TODO: the demo's HUD (0x004539c0).
 void GMeatHUD::ShowReplayHud()
 {
     m_mode = MODE_REPLAY;
-    g_replayHud = g_replayHudXbox;
+    g_replayHud = g_chapter->m_chapter == 9 && g_portalHud ? g_portalHud : g_replayHudXbox;
     if (g_menu && g_menu->m_unk1038 == 1)
         g_replayHud = g_replayViewer;
     if (g_replayHud)

@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\SMBChapter.cpp
 #include "SMBChapter.h"
+#include "SMBPortal.h"
 #include "engine/Joystick.h"
 #include "CutSceneManager.h"
 #include "SMBBoss.h"
@@ -253,14 +254,16 @@ void SMBChapter::Load(int chapter)
 // 0x00470970
 const ChapterLevel* SMBChapter::Level(int index, int side, int raw) const
 {
-    // TODO: the online chapter (9) takes its levels from DAT_0070a3fc
-    // unless `raw`.
-    (void)raw;
     if (index == -1) {
         // The level being played.
         index = g_levelIndex - 1;
         if (index == -1)
             index = 0;
+    }
+    if (m_chapter == 9 && raw == 0 && g_portalChapter) {
+        // Super Meat World's come from the site.
+        PortalLevel* level = g_portalChapter->Level(index);
+        return level ? &level->level : nullptr;
     }
     if (side == 0xb)
         side = m_side;
@@ -471,6 +474,23 @@ void SMBChapter::PlayLevelMusic()
         if (m_warpMusic && !m_warpMusicPlaying.IsPlaying())
             m_warpMusic->Play(1, g_musicVolume, 0, &m_warpMusicPlaying);
     }
+}
+
+// 0x004747c0: the music of the downloaded chapter, by its number.
+void SMBChapter::SetPortalMusic(int index)
+{
+    static const char* const kMusic[14] = {   // PTR_006f69b0
+        "smbforest5", "smbforestalt", "ch2track", "ch2trackalt", "factory", "altfactory", "hell",
+        "hardhell", "ch5", "ch5hard", "ch6", "bgirl", "ch2retro", "retrohell",
+    };
+    index = index < 0 ? 0 : index > 13 ? 13 : index;
+    m_levelMusic.Stop();
+    delete m_music[9];
+    std::string path = std::string("audio/") + kMusic[index] + ".wav";
+    AudioCueDesc desc;
+    desc.flags = AUDIOCUE_MUSIC | AUDIOCUE_LOOP;
+    desc.path = path.c_str();
+    m_music[9] = AudioCue::Create(desc);
 }
 
 // 0x004771b0

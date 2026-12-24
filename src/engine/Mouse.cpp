@@ -1,0 +1,46 @@
+#include "Mouse.h"
+#include "Input.h"
+#include "Window.h"
+#include "platform/PlatformInput.h"
+
+Mouse* g_mouse = nullptr;   // DAT_0070c408
+
+// 0x0051d370
+Mouse::Mouse()
+{
+    g_mouse = this;
+}
+
+Mouse::~Mouse()
+{
+    g_mouse = nullptr;
+}
+
+// 0x0051d540
+void Mouse::SetCallback(int button, KeyCallback fn, void* arg)
+{
+    m_callbacks[button].fn = fn;
+    m_callbacks[button].arg = arg;
+}
+
+// 0x0052ef50
+void Mouse_Poll()
+{
+    if (!g_mouse || !g_window)
+        return;
+    static uint32_t s_last = Platform::Mouse_Time();
+    Platform::MouseState state;
+    if (!Platform::Mouse_Read(g_window->Handle(), &state))
+        return;
+    uint32_t now = Platform::Mouse_Time();
+    int elapsed = (int)(now - s_last);
+    s_last = now;
+    g_mouse->m_x = state.x;
+    g_mouse->m_y = state.y;
+    for (int i = 0; i < MOUSE_BUTTONS; ++i) {
+        KeyState& key = g_mouse->m_buttons[i];
+        Input_StepKey(key, state.buttons[i], elapsed);   // 0x00506aa0
+        if (key.state != KEYSTATE_UP && g_mouse->m_callbacks[i].fn)
+            g_mouse->m_callbacks[i].fn(&key, g_mouse->m_callbacks[i].arg);
+    }
+}

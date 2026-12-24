@@ -12,6 +12,7 @@
 #include "Log.h"
 #include "Texture.h"
 #include "TexturePackage.h"
+#include "UITextField.h"
 #include "Win32/File.h"
 
 #include <windows.h>
@@ -535,6 +536,29 @@ void FlashMovieClip::DrawTimeline(float time, const float* colorOffset, const fl
             key->elements[e].DrawElement((float)t, tween, colorOffset, colorMult);
     }
     m_lastTime = t;
+}
+
+FlashEditableTextField::FlashEditableTextField()
+    : m_textField(new UITextField)
+{
+    m_type = FLASH_EDITABLE_TEXTFIELD;
+}
+
+FlashEditableTextField::~FlashEditableTextField()
+{
+    delete m_textField;
+}
+
+// 0x00503110
+void FlashEditableTextField::Draw(float time, const float* colorOffset, const float* colorMult,
+                                  FlashLibraryInstance* placement)
+{
+    FlashMovieClip::Draw(time, colorOffset, colorMult, placement);
+    float min[2] = { 1e8f, 1e8f }, max[2] = { -1e8f, -1e8f };
+    GetBounds(0.0f, min, max);
+    m_textField->m_halfSize[0] = (max[0] - min[0]) * 0.5f;
+    m_textField->m_halfSize[1] = (max[1] - min[1]) * 0.5f;
+    m_textField->Render(placement->m_position);
 }
 
 // 0x005034c0

@@ -12,6 +12,7 @@
 #include "SMBLeaderBoard.h"
 #include "SMBMenu.h"
 #include "SMBPalette.h"
+#include "SMBPortal.h"
 #include "SMBChapterData.h"
 #include "SMBAnimal.h"
 #include "SMBBoss.h"
@@ -235,6 +236,28 @@ static void UnbindLevelEndKeys()
         g_keyboard->SetCallback(k, nullptr, nullptr);
 }
 
+// 0x004665a0 / 0x00467040: left and right in the replay: the level's "fun"
+// rating, which only Super Meat World shows and uses.
+static void OnRateDownKey(KeyState* key, void*)
+{
+    if (key->state == KEYSTATE_PRESSED && g_portal)
+        g_portal->ChangeRating(-1);   // 0x0049d780
+}
+static void OnRateUpKey(KeyState* key, void*)
+{
+    if (key->state == KEYSTATE_PRESSED && g_portal)
+        g_portal->ChangeRating(1);    // 0x0049ee60
+}
+static void BindRatingKeys(bool on)
+{
+    PlayerPad()->SetPovCallback(PADPOV_LEFT, on ? OnRateDownKey : nullptr, nullptr);
+    PlayerPad()->SetPovCallback(PADPOV_RIGHT, on ? OnRateUpKey : nullptr, nullptr);
+    if (g_keyboard) {
+        g_keyboard->SetCallback(0x41, on ? OnRateDownKey : nullptr, nullptr);
+        g_keyboard->SetCallback(0x6d, on ? OnRateUpKey : nullptr, nullptr);
+    }
+}
+
 // 0x004666c0: the screen is covered: back to the title.
 static void OnSavedReplayCovered(void*, int, int)
 {
@@ -354,8 +377,7 @@ static void OnSaveReplayKey(KeyState* key, void*)
 
 // 0x00466250 (`warp` 1: the glitch level instead of the level's end).
 // TODO: the race mode
-// (DAT_0070aca8); the last layer's +0x388 = 2.0; the recorder's
-// death count (0x004a0d30); the
+// (DAT_0070aca8); the last layer's +0x388 = 2.0; the
 // level's leaderboard upload (0x00465260 / 0x0046b200).
 void GSuperMeatBoy::LevelComplete(int warp)
 {
@@ -397,13 +419,16 @@ void GSuperMeatBoy::LevelComplete(int warp)
     LevelCamera().ZoomIn();       // 0x00462760
     if (m_player)
         m_player->ShowLevelEnd();   // 0x004e17c0
+    if (g_portal && m_player)
+        g_portal->SetDeaths(m_player->Deaths());   // 0x004a0d30
     if (g_recordPending == 1) {
         g_recordPending = 0;
         LevelResult result;   // DAT_006f6abc
         result.time = g_hud->m_time;
         result.flags = (g_levelPickups & 1) ? LEVEL_BANDAGE : 0;
         result.character = m_character;
-        LeaderBoard_SubmitLevel(result.time, result.character);   // 0x0046b200
+        if (m_chapter.m_chapter != 9)
+            LeaderBoard_SubmitLevel(result.time, result.character);   // 0x0046b200
         g_chapterData->RecordLevel(&result);   // 0x0047b340
     }
 }
@@ -430,8 +455,7 @@ void GSuperMeatBoy::PickupDone()
 
 // 0x00469600: the replay of every attempt, played again each time the
 // winning ghost reaches Bandage Girl. TODO: the rest of the level reset
-// (0x0050da60, 0x004d69b0); left / right, the replay's speed
-// (0x004665a0 / 0x00467040); rich presence (0x00456f40).
+// (0x0050da60, 0x004d69b0); rich presence (0x00456f40).
 void GSuperMeatBoy::StartReplay(int force)
 {
     if (force == 0 && (m_devMode == 1 || g_levelLeaving == 1))
@@ -480,6 +504,7 @@ void GSuperMeatBoy::StartReplay(int force)
         }
         g_keyboard->SetCallback(0x83, OnReplayLevelKey, nullptr);
     }
+    BindRatingKeys(true);
 }
 
 // The key and the button that bring the controls help back.
@@ -557,8 +582,7 @@ static void OnNextLevelCovered(void*, int, int)
         g_game->m_player->BindKeys();
 }
 
-// 0x0046a770 (outside the race mode). TODO: Super Meat World's
-// levels (chapter 9, 0x004a0000 / 0x004a1140); the demo's end
+// 0x0046a770 (outside the race mode). TODO: the demo's end
 // (0x004539c0 / 0x004c65f0); the short at chapter +0x18.
 void GSuperMeatBoy::NextLevel()
 {
@@ -566,8 +590,19 @@ void GSuperMeatBoy::NextLevel()
     if (g_keyboard)
         g_keyboard->SetCallback(0x23, OnPauseKey, nullptr);   // not in the race mode
     g_recordPending = 1;
+    if (m_chapter.m_chapter == 9 && g_portal && !g_portalChapter) {
+        // Super Meat World's single level: back to the browser.
+        g_portal->FinishLevel(g_chapterData->CurrentLevel());   // 0x004a1140
+        g_menu->SelectLevel(0, 1);
+        g_chapterData->SetCurrentLevel(0);
+        g_levelLeaving = 0;
+        OnLevelQuitKey(nullptr, nullptr);
+        return;
+    }
     if (!m_chapter.HasNextLevel() && m_chapter.m_side < 2) {
         // The chapter's last level (or a dark one still locked).
+        if (m_chapter.m_chapter == 9 && g_portal)   // the original forgets the twentieth
+            g_portal->FinishLevel(g_chapterData->CurrentLevel());
         g_levelLeaving = 0;
         OnLevelQuitKey(nullptr, nullptr);   // 0x00469ee0
         return;
@@ -597,6 +632,8 @@ void GSuperMeatBoy::NextLevel()
     g_cutSceneManager->Play(desc);   // 0x00463f40
     g_hud->ShowTransition();   // 0x00460c00
     g_levelLeaving = 1;
+    if (m_chapter.m_chapter == 9 && g_portal)
+        g_portal->FinishLevel(g_chapterData->CurrentLevel());   // 0x004a1140
 }
 
 // 0x00469a30
@@ -652,7 +689,8 @@ void GSuperMeatBoy::ShowGame()
 // 0x00476440
 void GSuperMeatBoy::PreloadPalette(int first, int async)
 {
-    // TODO: the online chapter (9) takes its levels from DAT_0070a3fc.
+    if (m_chapter.m_chapter == 9)
+        return;   // (the original loads the first downloaded level's)
     int index = first == 1 ? 0 : g_levelIndex + 1;
     if (index >= m_chapter.NumLevelsOnSide())   // 0x00470bb0
         index = 0;
@@ -664,12 +702,59 @@ void GSuperMeatBoy::PreloadPalette(int first, int async)
         PalettePreload_Start(palette.c_str(), async);   // 0x0048d580
 }
 
-// 0x00474c90 (the chapter's own levels; the race mode, the online
-// chapter and the warp zones are TODO).
+// Part of 0x00474c90: the site had no such level (or it is broken).
+static void ShowInvalidLevel()
+{
+    PopupMessageDesc desc;   // 0x00454930
+    desc.flags = POPUP_HOLD_GAME | 0x04 | POPUP_BUTTON_A | POPUP_BUTTON_B;
+    desc.title = L"Invalid Level";
+    desc.text = L"Level Data could not be verified.\nDefaulting to 1-1";
+    desc.okText = LocalizedText_Get(4);
+    desc.cancelText = LocalizedText_Get(5);
+    desc.onAccept = PopupMessage_Close;
+    desc.onCancel = PopupMessage_Close;
+    PopupMessage_Show(desc);   // 0x00454a20
+}
+
+// The chapter 9 part of 0x00474c90.
+bool GSuperMeatBoy::LoadNextPortalLevel()
+{
+    if (!g_portalChapter) {
+        // A single level: the next one is picked in the browser again.
+        g_chapterData->SetCurrentLevel(0);
+        std::string data;
+        if (g_portal->FetchLevel(&data)) {   // 0x004a00a0
+            LoadPortalLevel(data, g_portal->LevelName().c_str());
+        } else {
+            g_portal->SetLevelName("Hello World");
+            LoadSMBLevel("1-1");
+            ShowInvalidLevel();
+        }
+        return true;
+    }
+    const PortalLevel* level = g_portalChapter->Level(g_levelIndex);   // 0x004c1950
+    if (!level) {
+        OnLevelQuitKey(nullptr, nullptr);   // 0x00469ee0
+        return false;
+    }
+    SetCharacter(level->character);                // 0x004665c0
+    g_portal->SetLevelName(level->level.name);     // 0x004a0db0
+    g_chapterData->SetCurrentLevel(g_levelIndex);
+    if (g_menu)
+        g_menu->SelectLevel(g_levelIndex, 1);
+    LoadPortalLevel(level->data, level->level.name);
+    ++g_levelIndex;
+    return true;
+}
+
+// 0x00474c90 (the chapter's own levels; the race mode and the warp zones
+// are TODO).
 bool GSuperMeatBoy::LoadNextLevel()
 {
     if (g_levelIndex == 99)
         return false;   // the boss (SMBChapter::StartBossLevel)
+    if (m_chapter.m_chapter == 9 && g_portal)
+        return LoadNextPortalLevel();
     const ChapterLevel* level = m_chapter.Level(g_levelIndex, 0xb);
     if (!level) {
         // TODO: past the chapter's last level: 0x0047b710 / 0x00476100
@@ -681,7 +766,6 @@ bool GSuperMeatBoy::LoadNextLevel()
     if (g_menu)
         g_menu->SelectLevel(g_levelIndex, 1);   // 0x004cace0
     LoadSMBLevel(level->file);
-    // TODO: 0x004a01e0
     ++g_levelIndex;
     return true;
 }
@@ -708,6 +792,28 @@ void GSuperMeatBoy::LoadSMBLevel(const char* name)
     // TODO: in the editor its layers are re-added (0x004f4550 / 0x004f3f50).
     if (g_editor)
         g_editor->m_levelName = name;   // +0xac
+    Log::Unindent(g_engineLog);
+}
+
+// 0x004aab80 for a level in memory.
+void GSuperMeatBoy::LoadPortalLevel(const std::string& data, const char* name)
+{
+    Log_Printf(g_engineLog, "Loading SMB Level: %s", name);
+    Log::Indent(g_engineLog);
+    FileDesc desc;
+    desc.path = "portal level";
+    desc.flags = FILE_MEMORY;
+    desc.memory = data.data();
+    desc.memorySize = (uint32_t)data.size();
+    std::string palette;
+    {
+        File file(desc);
+        palette = TileLevel::ReadPaletteName(file);
+    }
+    SMBPalette_Load(palette.c_str());   // 0x00469430
+    File file(desc);
+    if (TileLevel* level = TileLevel::Load(file, ReadLevelTrailer))   // 0x0050caa0
+        SetLevel(level);
     Log::Unindent(g_engineLog);
 }
 
@@ -774,6 +880,8 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
     // lives are each level's).
     if (m_player)
         m_player->ResetDeaths();
+    if (g_portal)
+        g_portal->ResetRating();   // 0x004a0740, from 0x004e2870
     // TODO: the palette's +0xdb0 = 0 (0x00494030).
     g_recordPending = 1;
 }

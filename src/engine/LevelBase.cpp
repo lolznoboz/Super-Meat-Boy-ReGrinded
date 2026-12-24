@@ -553,6 +553,11 @@ std::string TileLevel::ReadPaletteName(const char* path)
     FileDesc desc;
     desc.path = path;
     File file(desc);
+    return ReadPaletteName(file);
+}
+
+std::string TileLevel::ReadPaletteName(File& file)
+{
     uint32_t magic, version;
     ReadHeader(file, &magic, &version);
     return ReadName(file);
@@ -568,7 +573,11 @@ TileLevel* TileLevel::Load(const char* path, TrailerReader trailer)
     FileDesc desc;
     desc.path = path;
     File file(desc);
+    return Load(file, trailer);
+}
 
+TileLevel* TileLevel::Load(File& file, TrailerReader trailer)
+{
     TileLevel* level = new TileLevel;
     uint32_t magic, version;
     ReadHeader(file, &magic, &version);

@@ -24,6 +24,7 @@ class AudioCue;
 class FlashLibrary;
 class FontEmitter;
 class TextureAtlas;
+class UITextField;
 
 enum FlashEntryType
 {
@@ -135,11 +136,18 @@ public:
 class FlashEditableTextField : public FlashMovieClip
 {
 public:
-    FlashEditableTextField() { m_type = FLASH_EDITABLE_TEXTFIELD; }
-    // +0x38: a UITextField (0x0051d880, Src\UILabel.cpp-style UI element).
-    // TODO: created when the UI form elements are rebuilt.
-    void* m_textField = nullptr;
-    int   m_unk3c = 1;
+    FlashEditableTextField();   // 0x004fe900
+    ~FlashEditableTextField() override;
+
+    // 0x00503110: the clip, then the text typed in it.
+    void Draw(float time, const float* colorOffset, const float* colorMult,
+              FlashLibraryInstance* placement) override;
+
+    UITextField* Field() const { return m_textField; }
+
+private:
+    UITextField* m_textField;   // +0x38
+    int          m_unk3c = 1;
 };
 
 // A "*_ftex" text field: text drawn with g_font (0x14 bytes).

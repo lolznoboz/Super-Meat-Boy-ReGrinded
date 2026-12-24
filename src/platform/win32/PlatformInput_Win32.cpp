@@ -1,4 +1,4 @@
-// The Windows pads: the XInput users, then the Sony pads.
+// The Windows pads: the XInput users, then the Sony pads; and the mouse.
 #include "PadBackends.h"
 
 #include <windows.h>
@@ -17,6 +17,31 @@ PadKind Pad_Kind(int index)
     if (index < PAD_XINPUT_MAX)
         return XInputPad_Kind(index);
     return SonyPad_Kind(index - PAD_XINPUT_MAX);
+}
+
+// The original reads the buttons through DirectInput and the pointer from
+// the system; here the system gives both.
+bool Mouse_Read(void* window, MouseState* state)
+{
+    HWND hwnd = (HWND)window;
+    if (GetForegroundWindow() != hwnd)
+        return false;
+    POINT point;
+    RECT client;
+    if (!GetCursorPos(&point) || !ScreenToClient(hwnd, &point) || !GetClientRect(hwnd, &client) ||
+        client.right <= 0 || client.bottom <= 0)
+        return false;
+    state->x = (float)point.x / (float)client.right * 2.0f - 1.0f;
+    state->y = (float)point.y / (float)client.bottom * 2.0f - 1.0f;
+    static const int kButtons[3] = { VK_LBUTTON, VK_RBUTTON, VK_MBUTTON };
+    for (int i = 0; i < 3; ++i)
+        state->buttons[i] = (GetAsyncKeyState(kButtons[i]) & 0x8000) != 0;
+    return true;
+}
+
+uint32_t Mouse_Time()
+{
+    return GetTickCount();
 }
 
 std::vector<HidPad> ListHidPads()

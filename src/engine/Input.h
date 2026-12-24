@@ -3,13 +3,13 @@
 #pragma once
 
 // 0x00506540: creates the DirectInput interface (0x0052f230, on a hidden
-// "TOMMUNISMENGINE_HELPERWIN" window) and the keyboard.
+// "TOMMUNISMENGINE_HELPERWIN" window) and the keyboard and mouse.
 void Input_Init();
 void Input_Shutdown();   // 0x0052f380
 
 // 0x00507000 -> 0x0052f510: polls the devices: the pads (0x0052eb70,
-// engine/Joystick.h) and the keyboard (0x0052ecc0); the mouse (0x0052ef50)
-// is TODO.
+// engine/Joystick.h), the mouse (0x0052ef50, engine/Mouse.h) and the
+// keyboard (0x0052ecc0).
 void Input_Update();
 
 // Whether a button of any pad went down this poll (as 0x00461c90 checks).

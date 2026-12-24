@@ -35,7 +35,7 @@ enum Achievement
     ACH_GLITCH_1 = 0x22,             // .. 0x27: chapters 1 to 6
     ACH_CHAR_TOFU = 0x28,            // the character select's code
     ACH_TIME_1 = 0x29,               // .. 0x2d: chapters 1 to 5 (ACH_RARE .. ACH_WELLDONE)
-    ACH_KID_GIFT_1 = 0x2e,           // Super Meat World (not rebuilt)
+    ACH_KID_GIFT_1 = 0x2e,           // Super Meat World: "the kids xmas"
     ACH_KID_GIFT_2 = 0x2f,
     ACH_COUNT = 0x30,
 };

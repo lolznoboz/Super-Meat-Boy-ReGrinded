@@ -5,6 +5,7 @@
 #include "engine/Joystick.h"
 #include "CutSceneManager.h"
 #include "SMBChapterData.h"
+#include "SMBPortal.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Audio.h"
@@ -421,8 +422,7 @@ void GSMBMenu::Render()
 // 0x004cdd00 (the title, world map and level select states)
 void GSMBMenu::Update()
 {
-    // TODO: the HUD messages (0x00457090), the profile sign-in checks, the
-    // online chapter.
+    // TODO: the HUD messages (0x00457090), the profile sign-in checks.
     if (m_popup) {
         m_popup->Update();          // vtable +0x18
         if (m_popup->IsFinished())  // 0x004d1330
@@ -440,6 +440,11 @@ void GSMBMenu::Update()
     case MENU_LEVELS_START:
     case MENU_LEVELS_BOSS_OPENS:
     case MENU_LEVELS_BOSS_BEATEN:
+        if (m_levelMenuChapter == 9 && g_portal) {
+            g_portal->UpdateBrowser();   // 0x004a11d0
+            if (g_menuInputLock == 1)
+                break;
+        }
         m_boyTween.Update(g_engine ? (float)g_engine->TimeStep() : 0.0f);   // 0x004f9950
         UpdateMessages();
         if (m_state == MENU_LEVELS_START)

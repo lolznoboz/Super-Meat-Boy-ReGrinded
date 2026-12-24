@@ -309,8 +309,9 @@ Different on purpose:
   Steam's overlay. The titles marked `*` in `Achievements.cpp` are not the
   originals.
 
-Not reachable yet: Tofu Boy's (`0x28`, the character select's code) and
-the two of Super Meat World (`0x2e`, `0x2f`).
+Tofu Boy's (`0x28`) comes from the character select's code, and the two of
+Super Meat World (`0x2e`, `0x2f`) from its Christmas levels; see
+`SUPER_MEAT_WORLD.md` for the site and its protocol.
 
 ## Next targets
 

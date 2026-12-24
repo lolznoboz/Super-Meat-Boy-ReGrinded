@@ -5,6 +5,7 @@
 #include "Joystick.h"
 #include "KeyCombo.h"
 #include "Keyboard.h"
+#include "Mouse.h"
 #include "Engine.h"
 #include "Log.h"
 #include "Window.h"
@@ -121,7 +122,6 @@ void Input_Init()
     if (FAILED(DirectInput8Create(instance, DIRECTINPUT_VERSION, IID_IDirectInput8A,
                                   (void**)&g_directInput, nullptr)))
         FatalError("Couldn't create the DirectInput interface");
-    // TODO: EnumDevices(DI8DEVCLASS_GAMECTRL) for the pads, the mouse.
     if (SUCCEEDED(g_directInput->CreateDevice(GUID_SysKeyboard, &g_diKeyboard, nullptr))) {
         g_diKeyboard->SetDataFormat(&c_dfDIKeyboard);
         // The original asks for exclusive access (1) on the helper window
@@ -129,13 +129,14 @@ void Input_Init()
         // non-exclusive access gives the same result and always succeeds.
         g_diKeyboard->SetCooperativeLevel(g_helperWindow, DISCL_NONEXCLUSIVE | DISCL_BACKGROUND);
     }
-    // 0x0051d370 (the mouse, 0x50 bytes): TODO.
+    new Mouse();   // 0x0051d370
     new Keyboard();
 }
 
 // 0x0052f380
 void Input_Shutdown()
 {
+    delete g_mouse;
     if (g_diKeyboard) {
         g_diKeyboard->Unacquire();
         g_diKeyboard->Release();
@@ -208,7 +209,7 @@ static void PollKeyboard()
 void Input_Update()
 {
     Input_PollPads();
-    // TODO: the mouse (0x0052ef50).
+    Mouse_Poll();   // 0x0052ef50
     PollKeyboard();
     KeyCombo_Update();
 }

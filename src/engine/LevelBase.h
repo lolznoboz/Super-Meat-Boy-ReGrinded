@@ -166,9 +166,12 @@ public:
     // is missing.
     typedef void (*TrailerReader)(File& file, TileLevel* level, int version);
     static TileLevel* Load(const char* path, TrailerReader trailer);
+    // The same from an open file (or a downloaded one in memory).
+    static TileLevel* Load(File& file, TrailerReader trailer);
 
     // 0x0050c700: the palette name from a .smbl file's header.
     static std::string ReadPaletteName(const char* path);
+    static std::string ReadPaletteName(File& file);
 
     // 0x0050fb80: the layer with index `index` (0..7).
     LevelRenderLayer* Layer(int index);

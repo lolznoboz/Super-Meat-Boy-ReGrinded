@@ -73,6 +73,10 @@ add_executable(SuperMeatBoy WIN32
     src/game/SMBEditor.cpp
     src/game/SMBInstructions.cpp
     src/game/SMBPortal.cpp
+    src/game/SMBPortalBrowser.cpp
+    src/game/PortalRequests.cpp
+    src/game/EditorButton.cpp
+    src/engine/UITextField.cpp
     src/game/CutSceneManager.cpp
     src/game/BloodyTiles.cpp
     src/game/MeatChunks.cpp
@@ -96,6 +100,7 @@ add_executable(SuperMeatBoy WIN32
     src/platform/win32/PlatformInput_XInput.cpp
     src/platform/win32/PlatformInput_Sony.cpp
     src/platform/win32/PlatformFile_Win32.cpp
+    src/platform/win32/PlatformHttp_WinHttp.cpp
     src/engine/Camera.cpp
     src/engine/D3DGraphics.cpp
     src/engine/Engine.cpp
@@ -107,6 +112,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Input.cpp
     src/engine/Joystick.cpp
     src/engine/KeyCombo.cpp
+    src/engine/Mouse.cpp
     src/engine/PopupMessage.cpp
     src/engine/UILabel.cpp
     src/engine/Loader.cpp
@@ -131,7 +137,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Win32/UserProfile.cpp
 )
 target_include_directories(SuperMeatBoy PRIVATE src)
-target_link_libraries(SuperMeatBoy smbdata winmm shell32 ole32 dinput8 dxguid xinput9_1_0 hid)
+target_link_libraries(SuperMeatBoy smbdata winmm shell32 ole32 dinput8 dxguid xinput9_1_0 hid winhttp)
 
 # Audio: XAudio2 2.9 from Microsoft's XAudio2Redist NuGet package, which
 # ships xaudio2_9redist.dll next to the exe and runs on Windows 7 SP1 and

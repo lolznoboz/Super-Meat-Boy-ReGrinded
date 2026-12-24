@@ -1,4 +1,5 @@
 #include "SMBChapterData.h"
+#include "SMBPortal.h"
 #include "Achievements.h"
 #include "SMBChapter.h"
 #include "CutSceneManager.h"
@@ -623,11 +624,14 @@ bool SMBChapterData::IsFlagSet(int bit) const
 // 0x00479040
 LevelRecord* SMBChapterData::Record(int index, int side)
 {
-    // TODO: the online chapter (9) keeps its records with its levels
-    // (DAT_0070a3fc).
     static LevelRecord s_none = { kNotBeaten, 0, 0 };
     if (index == -1)
         index = m_currentLevel;
+    if (m_currentChapter == 9 && g_portalChapter) {
+        // Super Meat World's go with its levels.
+        PortalLevel* level = g_portalChapter->Level(index);
+        return level ? &level->record : &s_none;
+    }
     if (side == 0xb)
         side = m_side;
     if (side >= 2 && index > 2)

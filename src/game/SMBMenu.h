@@ -292,6 +292,12 @@ public:
     // 0x004ccfc0: plays "gametransin", which loads the level when the
     // screen is covered (0x004cd400).
     void CoverForLevel();
+    // Super Meat World: 0x004cd180: the chapter picked in the browser is
+    // downloaded behind the transition (0x004cd740); 0x004a0a00: the single
+    // level picked starts with `character`.
+    void OpenPortalChapter();
+    void PortalChapterCovered();
+    void StartPortalLevel(int character);
     // 0x004c17e0: "1-1 Hello World", "1-1x oh, hello".
     const char* LevelTitle() const;
     void RenderLevelMenu();
@@ -544,6 +550,8 @@ extern GSMBMenu* g_menu;   // DAT_0070ac90
 
 // The 853 x 480 menu camera and blending.
 void SetMenuCamera();
+// 0x004c8d80: back from the level select.
+void OnLevelBack(::KeyState* key, void* arg);
 // 0x004ccd40: the keyboard or pad pictures in the "buttony", "buttona",
 // "buttonax", "buttonb" and "dwbutton" clips of `instance`.
 void SetButtonIcons(FlashLibrary* library, FlashLibraryInstance* instance);

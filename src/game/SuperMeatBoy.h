@@ -62,9 +62,9 @@ public:
     void ShowGame();
     // 0x00474c90 (SMBChapter.cpp, through the chapter at +0x50): loads the
     // level g_levelIndex of the current chapter, then moves g_levelIndex on
-    // to the next one; false if there is none. Only a chapter's own levels
-    // are rebuilt.
+    // to the next one; false if there is none.
     bool LoadNextLevel();
+    bool LoadNextPortalLevel();
     // 0x00476440 (the chapter at +0x50): makes the palette of the side's
     // first level, or of the one after the level being loaded, ahead of
     // time (PalettePreload.h).
@@ -72,6 +72,8 @@ public:
     // 0x004aab80: logs "Loading SMB Level: %s"; Levels/<name>.smbl with
     // its palette.
     void LoadSMBLevel(const char* name);
+    // The same for a downloaded level (its .smbl file in memory).
+    void LoadPortalLevel(const std::string& data, const char* name);
     // 0x00469070: drops the current level and makes `level` current,
     // putting its layers around the game layer.
     void SetLevel(TileLevel* level);

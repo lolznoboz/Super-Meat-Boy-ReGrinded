@@ -12,6 +12,7 @@
 #include "CutSceneManager.h"
 #include "SMBChapter.h"
 #include "SMBChapterData.h"
+#include "SMBPortal.h"
 #include "MeatHUD.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
@@ -303,8 +304,9 @@ void GSMBMenu::LoadLevelMenu(int chapter)
     }
     if (!m_levelLibrary)
         return;
-    // TODO: the online chapter's name (DAT_0070a3fc + 0x50) and the demo's
-    // text (rows 0x16 and 0x48).
+    if (m_worldChapter == 9 && g_portalChapter)
+        m_levelLibrary->SetText("chaptername", "%s", g_portalChapter->name.c_str());
+    // TODO: the demo's text (rows 0x16 and 0x48).
     if (FlashTextField* text = m_levelLibrary->FindTextField("backtext"))
         text->SetText(LocalizedText_Get(10));
     if (FlashTextField* text = m_levelLibrary->FindTextField("select"))
@@ -630,11 +632,15 @@ void GSMBMenu::ShowLevelMenu(int keepState)
     // The HUD shows its waiting messages first, then lets the keys through.
     g_levelInputLock = 1;
     g_hud->AfterUnlocks(OnUnlocksShown);   // 0x004614a0
+    if (m_levelMenuChapter == 9 && g_portal && !g_portalChapter)
+        g_portal->Open();   // 0x0049ffd0
 }
 
 // 0x004c1c80
 void GSMBMenu::HideLevelMenu()
 {
+    if (g_portal)
+        g_portal->Close();   // a single level was picked in the browser
     if (g_menuStartsLevel == 0)
         UnloadLevelMenu();
     RenderLayer_Remove(this);   // 0x004f4550
@@ -676,7 +682,7 @@ static void OnLevelSwitchWorld(KeyState* key, void*)
 }
 
 // 0x004c8d80
-static void OnLevelBack(KeyState* key, void*)
+void OnLevelBack(KeyState* key, void*)
 {
     if (key && key->state != KEYSTATE_PRESSED)
         return;
@@ -782,7 +788,8 @@ void GSMBMenu::MoveLevel(int dir)
         return;
     LevelMenuItem* target = m_selectedItem->next[m_side][dir];
     if (target) {
-        // TODO: 0x004c08f0 also refuses the online chapter's empty slots.
+        if (m_levelMenuChapter == 9 && !g_chapter->Level(target->level, 0))   // 0x004c08f0
+            return;
         uint32_t flags = target->flags;
         if ((flags & LEVELITEM_WARP) && !(flags & LEVELITEM_WARP_FOUND))
             return;
@@ -887,7 +894,15 @@ void GSMBMenu::RefreshLevelInfo()
         }
         return;
     }
-    // TODO: the online chapter with no level list (DAT_0070a3fc).
+    if (m_levelMenuChapter == 9 && !g_portalChapter) {
+        // Nothing picked in the browser yet.
+        SetVisible(m_parTime, 0);
+        SetVisible(m_bestTime, 0);
+        SetText(m_levelGrade, L"");
+        if (hudBandage)
+            hudBandage->SetFrame(2);
+        return;
+    }
     const ChapterLevel* level = g_chapter->Level(m_selectedLevel, m_side);
     const LevelRecord* record = g_chapterData->Record(m_selectedLevel, 0xb);
     if (!level)
@@ -1038,7 +1053,15 @@ void GSMBMenu::LeaveLevelMenu()
 {
     if (g_menuInputLock != 0 || m_state == MENU_LEVELS_START)
         return;
-    // TODO: the online chapter asks first (0x004a0030).
+    if (m_levelMenuChapter == 9 && g_portal) {
+        if (!g_portal->IsOpen()) {   // 0x004a0030
+            // From a downloaded chapter back to the browser.
+            g_portal->Open();
+            RefreshLevelInfo();
+            return;
+        }
+        g_portal->Close();
+    }
     g_menuInputLock = 1;
     CutSceneDesc desc;
     desc.clip = m_worldTrans1;
@@ -1122,7 +1145,14 @@ void GSMBMenu::RenderLevelMenu()
         if (!pad)
             continue;
         const LevelRecord* record = g_chapterData->Record((int)i, m_side);
-        // TODO: the online chapter's empty slots ("leveldisabled").
+        if (m_levelMenuChapter == 9 && g_portalChapter && !g_portalChapter->Level((int)i)) {
+            if (m_levelDisabled) {
+                CopyPosition(m_levelDisabled, pad);
+                m_levelDisabled->m_time = menu->m_time;
+                m_levelDisabled->Render();
+            }
+            continue;
+        }
         if ((record->flags & LEVEL_BANDAGE) && m_levelBandage) {
             CopyPosition(m_levelBandage, pad);
             m_levelBandage->Render();
@@ -1170,7 +1200,8 @@ void GSMBMenu::RenderLevelMenu()
         RenderBossPad();
     if (m_levelPopup)
         m_levelPopup->Render();
-    // TODO: the online chapter's overlay (0x004a0230).
+    if (m_levelMenuChapter == 9 && g_portal)
+        g_portal->RenderBrowser();   // 0x004a0230
 }
 
 // The clip plays in the boss pad's place; when it ends the pad comes back
@@ -1213,7 +1244,8 @@ void GSMBMenu::StartLevel()
     if (m_state == MENU_LEVELS_START || m_state == MENU_LEVELS_FALL || g_bossPadBeaten == 1)
         return;
     g_levelIndex = m_selectedLevel;
-    // TODO: the online chapter (9) checks the level's data (0x004c1950).
+    if (m_levelMenuChapter == 9 && (!g_portalChapter || !g_portalChapter->Level(m_selectedLevel)))
+        return;   // 0x004c1950
     m_returnItem = nullptr;
     uint32_t flags = m_selectedItem->flags;
     if (flags & (LEVELITEM_WARP | LEVELITEM_GLITCH)) {
@@ -1405,6 +1437,60 @@ void GSMBMenu::CoverForLevel()
     desc.clearScreen = 0;
     g_cutSceneManager->Play(desc);
     g_menuInputLock = 1;
+}
+
+static void OnPortalChapterCovered(void* arg, int, int)   // 0x004c8ea0
+{
+    static_cast<GSMBMenu*>(arg)->PortalChapterCovered();
+}
+
+// 0x004cd180
+void GSMBMenu::OpenPortalChapter()
+{
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    desc.clip = m_gameTransIn;
+    desc.onFinished = OnPortalChapterCovered;
+    desc.arg = this;
+    desc.showLayers = 1;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);
+    g_menuInputLock = 1;
+    SelectLevel(0, 0);
+}
+
+// 0x004cd740
+void GSMBMenu::PortalChapterCovered()
+{
+    g_engine->StartLoadingThread(&DrawLevelLoading);   // 0x004f85f0
+    bool fetched = g_portal->FetchChapter();           // 0x004a0040
+    g_engine->StopLoadingThread();                     // 0x004f8470
+    CutSceneDesc desc;
+    desc.width = 640.0f;
+    desc.height = 480.0f;
+    desc.fullSize = 1;
+    desc.clip = m_gameTransOut;
+    desc.showLayers = 1;
+    desc.clearScreen = 0;
+    g_cutSceneManager->Play(desc);
+    g_menuInputLock = 0;
+    if (!fetched)
+        return;   // the browser is still up
+    BindLevelMenuKeys();
+    if (m_levelLibrary)
+        m_levelLibrary->SetText("chaptername", "%s", g_portalChapter->name.c_str());
+    RefreshLevelInfo();
+}
+
+// 0x004a0a00
+void GSMBMenu::StartPortalLevel(int character)
+{
+    m_selectedLevel = 0;
+    g_levelIndex = 0;
+    g_game->SetCharacter(character >= 0 && character <= 28 ? character : 0);   // 0x004665c0
+    CoverForLevel();   // 0x004ccfc0
 }
 
 // 0x004cdd00, state 7: Meat Boy has jumped: on to the level (or the
