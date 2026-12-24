@@ -8,6 +8,7 @@
 #include "SMBMenu.h"
 #include "SMBPalette.h"
 #include "SMBPortal.h"
+#include "TehInternets.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Engine.h"
@@ -467,11 +468,14 @@ void GMeatHUD::ShowLevelName()
     }
     if (g_menu && g_menu->m_unk1038 != 0) {
         g_levelName->SetText(LocalizedText_Get(0x32));
-    } else if (g_chapter->m_chapter == 9 && g_portal) {
+    } else if (IsSuperMeatWorld(g_chapter->m_chapter) && g_portal) {
         g_levelName->SetTextA("%s", g_portal->LevelName().c_str());   // 0x0049edf0
     } else if (!(g_menu && g_menu->m_selectedItem && (g_menu->m_selectedItem->flags & LEVELITEM_BOSS))) {
         const ChapterLevel* level = g_chapter->Level(-1, 0xb);
-        if (level) {
+        if (level && IsTehInternets(g_chapter->m_chapter)) {
+            // Its files have all kinds of names.
+            g_levelName->SetTextA("I-%i: %s", g_chapterData->CurrentLevel() + 1, level->name);
+        } else if (level) {
             int chapter = 0, number = 0;
             ParseLevelFile(level->file, &chapter, &number);
             bool dark = strstr(level->file, "x") != nullptr;
@@ -505,7 +509,7 @@ void GMeatHUD::ShowLevelComplete()
 void GMeatHUD::ShowReplayHud()
 {
     m_mode = MODE_REPLAY;
-    g_replayHud = g_chapter->m_chapter == 9 && g_portalHud ? g_portalHud : g_replayHudXbox;
+    g_replayHud = IsSuperMeatWorld(g_chapter->m_chapter) && g_portalHud ? g_portalHud : g_replayHudXbox;
     if (g_menu && g_menu->m_unk1038 == 1)
         g_replayHud = g_replayViewer;
     if (g_replayHud)

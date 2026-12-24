@@ -193,6 +193,7 @@ public:
     std::vector<ChapterLevel> m_altLevels;   // +0x150 (data +0x178)
     std::vector<WarpZone>     m_warps;    // +0x184 (data +0x1ac)
     int m_chapter = 0;                    // +0x1ec
+    std::string m_name;                   // the file's "name" (not in the original), Teh Internets' only use
     int m_side = 0;                       // +0x1f0
     BossLevel m_boss;                     // +0x1f4
     std::string m_warpTrans;              // +0x27c "<art>/LevelPalettes/<warptrans>"

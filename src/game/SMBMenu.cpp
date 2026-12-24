@@ -6,6 +6,8 @@
 #include "CutSceneManager.h"
 #include "SMBChapterData.h"
 #include "SMBPortal.h"
+#include "TehInternets.h"
+#include "engine/PopupMessage.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Audio.h"
@@ -50,23 +52,6 @@ static FlashLibrary* LoadLibrary(const char* path)
 // ---------------------------------------------------------------------------
 // Sub-menu libraries. Each sub-menu object's Load (vtable slot 2) is only
 // rebuilt as far as the libraries and clips it takes; their screens are TODO.
-
-// 0x004bc800: the online chapter list's loading screen.
-static FlashLibrary* g_chapterLoadLibrary = nullptr;
-
-static void InternetChapterSel_Load()
-{
-    FlashLibrary* lib = LoadLibrary("/Menus/iloading.am");
-    g_chapterLoadLibrary = lib;
-    lib->m_ignorePause = 1;
-    lib->FindMovieClip("loadchapter");
-    lib->FindMovieClip("loadchapterload");
-    lib->FindMovieClip("loadin");
-    lib->FindMovieClip("loadout");
-    lib->FindMovieClip("loadidle");
-    // TODO: 0x004d2480(5) builds the five rows ("selectbar", "name%i",
-    // "time%i") and the button captions (rows 1 to 5, 0x102).
-}
 
 // 0x004d03b0: the upsell ("buy the game") popup.
 static void Upsell_Load()
@@ -125,7 +110,7 @@ GSMBMenu::GSMBMenu()
     // statistics, online chapters, upsell, controls, character switch,
     // move on).
     TitlePopup_AddRef();
-    InternetChapterSel_Load();
+    m_internetChapters.Init();   // 0x004bc800
     Upsell_Load();
 
     m_menuMeatBoyLibrary = LoadLibrary("/Menus/menumeatboy.am");
@@ -208,8 +193,7 @@ GSMBMenu::GSMBMenu()
     title.path = "audio/smbtitleloop.wav";
     g_titleMusic = AudioCue::Create(title);
     // 0x004bed6b: the popups take their clips (vtable +0x08). TODO: the
-    // online chapter, upsell and "move on"
-    // popups.
+    // upsell and "move on" popups.
     m_leaderboards.Init();
     m_credits.Init();
     m_howToPlay.Init();
@@ -440,7 +424,7 @@ void GSMBMenu::Update()
     case MENU_LEVELS_START:
     case MENU_LEVELS_BOSS_OPENS:
     case MENU_LEVELS_BOSS_BEATEN:
-        if (m_levelMenuChapter == 9 && g_portal) {
+        if (IsSuperMeatWorld(m_levelMenuChapter) && g_portal) {
             g_portal->UpdateBrowser();   // 0x004a11d0
             if (g_menuInputLock == 1)
                 break;
@@ -790,8 +774,10 @@ void GSMBMenu::LoadWorldMap(int chapter)
         { "/Menus/dworldmenu.am", 0x103 },     // 8 the demo's
         { "/Menus/i2worldmenu.am", -1 },       // 9 Super Meat World
     };
+    static const WorldMenu kTehInternets = { "/Menus/iworldmenu.am", 0x102 };   // the 360's 9
     if (chapter >= 1 && chapter <= 9) {
-        const WorldMenu& menu = kWorldMenus[chapter - 1];
+        const WorldMenu& menu =
+            chapter == 9 && m_worldOnline == WORLD_TEHINTERNETS ? kTehInternets : kWorldMenus[chapter - 1];
         m_worldLibrary = LoadLibrary(menu.path);
         if (FlashTextField* name = m_worldLibrary->FindTextField("chaptername"))
             name->SetText(menu.nameRow >= 0 ? LocalizedText_Get(menu.nameRow) : L"Super Meat World");
@@ -829,10 +815,31 @@ void GSMBMenu::RefreshWorldMapText()
     // and 0x00456f50 / 0x00456f40.
     ChapterRecord& record = g_chapterData->Chapter(m_worldChapter);
     float percent = g_chapterData->ChapterPercent(m_worldChapter);
+    int bandages = record.bandages;
+    if (m_worldChapter == 9 && m_worldOnline == WORLD_TEHINTERNETS) {
+        percent = TehInternets_Percent(-1);
+        bandages = 0;
+    }
     if (FlashTextField* text = m_worldLibrary->FindTextField("percent"))
         text->SetText(L"%s: %i%s", LocalizedText_Get(0x18), (int)ceil((double)percent), L"%");
     if (FlashTextField* text = m_worldLibrary->FindTextField("bandaids"))
-        text->SetText(L"%i", record.bandages);
+        text->SetText(L"%i", bandages);
+}
+
+void GSMBMenu::OpenInternetChapters()
+{
+    TehInternets_Scan();
+    if (!TehInternets_Chapters().empty()) {
+        OpenPopup(&m_internetChapters);
+        return;
+    }
+    PopupMessageDesc desc;   // 0x00454930
+    desc.flags = POPUP_HOLD_GAME | 0x04 | POPUP_BUTTON_A;   // 0x0e
+    desc.title = LocalizedText_Get(0x102);
+    desc.text = L"No chapters were found in\nLevels/TehInternets";
+    desc.okText = LocalizedText_Get(4);
+    desc.onAccept = PopupMessage_Close;   // 0x00454e50
+    PopupMessage_Show(desc);              // 0x00454a20
 }
 
 // 0x004c8cd0: select on the world map.
@@ -842,6 +849,10 @@ static void OnWorldSelectKey(KeyState* key, void*)
         return;
     if (g_menu->m_state == MENU_LEVELSELECT || g_menu->m_state == 0x15)
         return;
+    if (g_menu->m_worldChapter == 9 && g_menu->m_worldOnline == WORLD_TEHINTERNETS) {
+        g_menu->OpenInternetChapters();
+        return;
+    }
     g_menu->PickChapter();
     PlayerPad()->SetButtonCallback(PADBUTTON_A, nullptr, nullptr);
     PlayerPad()->SetButtonCallback(PADBUTTON_B, nullptr, nullptr);
@@ -924,6 +935,12 @@ void GSMBMenu::ShowWorldMap(int keepState)
     if (keepState == 0) {
         g_bossPadBeaten = 0;
         g_bossPadOpened = 0;
+        TehInternets_Scan();
+        if (m_worldChapter == 9 && !OnlineWorldOffered(m_worldOnline)) {
+            // The setting changed, or the chapters are gone.
+            UnloadWorldMap();
+            m_worldOnline = m_worldOnline == WORLD_SUPERMEATWORLD ? WORLD_TEHINTERNETS : WORLD_SUPERMEATWORLD;
+        }
         if (!m_worldLibrary)
             LoadWorldMap(m_worldChapter);
         RenderLayer_Add(this);
@@ -970,6 +987,26 @@ int GSMBMenu::NextChapter(int direction) const
     return chapter;
 }
 
+void GSMBMenu::NextMapStop(int direction, int* chapter, int* world) const
+{
+    static const int kOrder[2] = { WORLD_SUPERMEATWORLD, WORLD_TEHINTERNETS };
+    *world = m_worldOnline;
+    if (m_worldChapter == 9) {
+        // To the other one, if it is on this side.
+        int other = kOrder[direction == 1 ? 1 : 0];
+        if (m_worldOnline != other && OnlineWorldOffered(other)) {
+            *chapter = 9;
+            *world = other;
+            return;
+        }
+    }
+    *chapter = NextChapter(direction);
+    if (*chapter == 9 && m_worldChapter != 9) {
+        int first = kOrder[direction == 1 ? 0 : 1], second = kOrder[direction == 1 ? 1 : 0];
+        *world = OnlineWorldOffered(first) ? first : second;
+    }
+}
+
 // 0x004c9590: the slide has ended.
 static void OnChapterSlideIn(void*, int, int)
 {
@@ -982,7 +1019,11 @@ static void OnChapterSlideIn(void*, int, int)
 static void OnChapterSlideOut(void* arg, int, int)
 {
     int direction = (int)(intptr_t)arg;
-    int chapter = g_menu->NextChapter(direction);
+    int chapter, world;
+    g_menu->NextMapStop(direction, &chapter, &world);
+    if (world != g_menu->m_worldOnline)
+        g_menu->UnloadWorldMap();
+    g_menu->m_worldOnline = world;
     g_menu->LoadWorldMap(chapter);
     CutSceneDesc desc;
     desc.width = 640.0f;
@@ -998,7 +1039,9 @@ static void OnChapterSlideOut(void* arg, int, int)
 // 0x004cd0c0
 void GSMBMenu::ChangeChapter(int direction)
 {
-    if (g_isDemo != 1 && NextChapter(direction) != m_worldChapter) {
+    int chapter, world;
+    NextMapStop(direction, &chapter, &world);
+    if (g_isDemo != 1 && (chapter != m_worldChapter || world != m_worldOnline)) {
         g_menuInputLock = 1;
         CutSceneDesc desc;   // 0x00460390 defaults
         desc.width = 640.0f;

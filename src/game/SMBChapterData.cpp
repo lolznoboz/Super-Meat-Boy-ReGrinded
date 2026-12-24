@@ -7,6 +7,7 @@
 #include "SMBLeaderBoard.h"
 #include "SMBMenu.h"
 #include "ConsoleCharacters.h"
+#include "TehInternets.h"
 #include "engine/Engine.h"
 #include "engine/GameLocalizedText.h"
 #include "engine/Log.h"
@@ -334,7 +335,7 @@ void SMBChapterData::Load(int chapter)
     if (m_loaded != 0) {
         // 0x004788a0: the chapter's bandage count, from its levels'
         // records (TODO: 0x00478c30 for the online chapter).
-        if (g_chapter && chapter >= 0 && chapter < kNumChapters) {
+        if (g_chapter && chapter >= 0 && chapter < kNumChapters && !IsTehInternets(chapter)) {
             int bandages = 0;
             for (int side = 0; side < 2; ++side)
                 for (int i = 0; const ChapterLevel* level = g_chapter->Level(i, side); ++i)
@@ -627,7 +628,7 @@ LevelRecord* SMBChapterData::Record(int index, int side)
     static LevelRecord s_none = { kNotBeaten, 0, 0 };
     if (index == -1)
         index = m_currentLevel;
-    if (m_currentChapter == 9 && g_portalChapter) {
+    if (IsSuperMeatWorld(m_currentChapter) && g_portalChapter) {
         // Super Meat World's go with its levels.
         PortalLevel* level = g_portalChapter->Level(index);
         return level ? &level->record : &s_none;
@@ -797,11 +798,33 @@ void SMBChapterData::Save(int async)
     }
 }
 
+// Teh Internets' levels only keep their records. The chapter's totals are
+// Super Meat World's, and none of the game's unlocks or achievements ask for
+// them. TODO: whether the 360 counted more.
+void SMBChapterData::RecordInternetLevel(const LevelResult& result)
+{
+    const ChapterLevel* level = g_chapter->Level(m_currentLevel, 0);
+    if (!level || level->id < 0 || result.time >= kNotBeaten)
+        return;
+    LevelRecord& record = m_levels[level->id];
+    uint32_t flags = record.flags | LEVEL_BEATEN | (result.flags & LEVEL_BANDAGE);
+    if (flags == record.flags && result.time >= record.time)
+        return;
+    record.flags = flags;
+    if (result.time < record.time)
+        record.time = result.time;
+    Save(1);
+}
+
 // 0x0047b340
 void SMBChapterData::RecordLevel(LevelResult* result)
 {
     if (result->character == 7 || result->character == 14)
         return;
+    if (IsTehInternets(m_currentChapter)) {
+        RecordInternetLevel(*result);
+        return;
+    }
     if (m_currentChapter == 9 && g_menuStartsLevel == 0)
         return;
     // TODO: when the menu started the level (g_menuStartsLevel) the

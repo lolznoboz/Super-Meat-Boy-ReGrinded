@@ -15,6 +15,7 @@
 #include "SMBPortal.h"
 #include "MeatHUD.h"
 #include "SuperMeatBoy.h"
+#include "TehInternets.h"
 #include "engine/Animation.h"
 #include "engine/D3DGraphics.h"
 #include "engine/Engine.h"
@@ -146,6 +147,8 @@ static void HopBetween(VectorTween& tween, const FlashElement* from, const Flash
 // 0x004c11c0
 void GSMBMenu::PickChapter()
 {
+    if (m_worldChapter == 9)
+        g_onlineWorld = m_worldOnline;
     g_chapter->Load(m_worldChapter);
     m_selectedLevel = 0;
     g_levelIndex = 0;
@@ -262,7 +265,10 @@ static void LinkItems(LevelMenuItem* item, LevelMenuItem* other, int side)
 // 0x004c2be0
 void GSMBMenu::LoadLevelMenu(int chapter)
 {
-    if (chapter == m_levelMenuChapter) {
+    // Chapter 9 has more than one menu: Super Meat World's and one for each
+    // chapter of Teh Internets.
+    const std::string online = IsTehInternets(chapter) ? g_chapter->m_name : std::string();
+    if (chapter == m_levelMenuChapter && online == m_levelMenuOnline) {
         g_chapter->LoadWarpTransitions();   // 0x00475350
         return;
     }
@@ -281,6 +287,7 @@ void GSMBMenu::LoadLevelMenu(int chapter)
     static const float kZero[4] = {};
     m_boyTween.Init(m_levelIdle->m_position, kZero, kZero, 0, 0.25f, 0.0f);
     m_levelMenuChapter = m_worldChapter;
+    m_levelMenuOnline = online;
 
     struct LevelMenuFile { const char* path; int nameRow; int number; };
     static const LevelMenuFile kMenus[9] = {
@@ -294,9 +301,10 @@ void GSMBMenu::LoadLevelMenu(int chapter)
         { "/Menus/demomenu.am", 0x103, 8 },
         { "/Menus/internets2menu.am", 0x13a, 1 },
     };
+    static const LevelMenuFile kTehInternets = { "/Menus/internetsmenu.am", 0x102, 1 };
     m_levelMenuNumber = 0;
     if (m_worldChapter >= 1 && m_worldChapter <= 9) {
-        const LevelMenuFile& menu = kMenus[m_worldChapter - 1];
+        const LevelMenuFile& menu = IsTehInternets(m_worldChapter) ? kTehInternets : kMenus[m_worldChapter - 1];
         m_levelMenuNumber = menu.number;
         m_levelLibrary = new FlashLibrary(PlatformPath(menu.path).c_str());
         if (FlashTextField* name = m_levelLibrary->FindTextField("chaptername"))
@@ -304,7 +312,9 @@ void GSMBMenu::LoadLevelMenu(int chapter)
     }
     if (!m_levelLibrary)
         return;
-    if (m_worldChapter == 9 && g_portalChapter)
+    if (IsTehInternets(m_worldChapter))
+        m_levelLibrary->SetText("chaptername", "%s", g_chapter->m_name.c_str());
+    else if (m_worldChapter == 9 && g_portalChapter)
         m_levelLibrary->SetText("chaptername", "%s", g_portalChapter->name.c_str());
     // TODO: the demo's text (rows 0x16 and 0x48).
     if (FlashTextField* text = m_levelLibrary->FindTextField("backtext"))
@@ -632,7 +642,7 @@ void GSMBMenu::ShowLevelMenu(int keepState)
     // The HUD shows its waiting messages first, then lets the keys through.
     g_levelInputLock = 1;
     g_hud->AfterUnlocks(OnUnlocksShown);   // 0x004614a0
-    if (m_levelMenuChapter == 9 && g_portal && !g_portalChapter)
+    if (IsSuperMeatWorld(m_levelMenuChapter) && g_portal && !g_portalChapter)
         g_portal->Open();   // 0x0049ffd0
 }
 
@@ -894,7 +904,7 @@ void GSMBMenu::RefreshLevelInfo()
         }
         return;
     }
-    if (m_levelMenuChapter == 9 && !g_portalChapter) {
+    if (IsSuperMeatWorld(m_levelMenuChapter) && !g_portalChapter) {
         // Nothing picked in the browser yet.
         SetVisible(m_parTime, 0);
         SetVisible(m_bestTime, 0);
@@ -1053,7 +1063,7 @@ void GSMBMenu::LeaveLevelMenu()
 {
     if (g_menuInputLock != 0 || m_state == MENU_LEVELS_START)
         return;
-    if (m_levelMenuChapter == 9 && g_portal) {
+    if (IsSuperMeatWorld(m_levelMenuChapter) && g_portal) {
         if (!g_portal->IsOpen()) {   // 0x004a0030
             // From a downloaded chapter back to the browser.
             g_portal->Open();
@@ -1129,7 +1139,10 @@ void GSMBMenu::RenderLevelMenu()
                                g_chapterData->MaxBandages(0));
     if (m_chapterPercent)
         m_chapterPercent->SetText(L"%ls: %i%ls", LocalizedText_Get(0x18),
-                                  (int)ceil((double)g_chapterData->ChapterPercent(0)), L"%");
+                                  (int)ceil((double)(IsTehInternets(m_levelMenuChapter)
+                                                          ? TehInternets_Percent(TehInternets_Picked())
+                                                          : g_chapterData->ChapterPercent(0))),
+                                  L"%");
 
     FlashLibraryInstance* menu = side == 0 ? m_levelMenu : m_levelMenuAlt;
     SetButtonIcons(m_levelLibrary, menu);
@@ -1145,7 +1158,7 @@ void GSMBMenu::RenderLevelMenu()
         if (!pad)
             continue;
         const LevelRecord* record = g_chapterData->Record((int)i, m_side);
-        if (m_levelMenuChapter == 9 && g_portalChapter && !g_portalChapter->Level((int)i)) {
+        if (IsSuperMeatWorld(m_levelMenuChapter) && g_portalChapter && !g_portalChapter->Level((int)i)) {
             if (m_levelDisabled) {
                 CopyPosition(m_levelDisabled, pad);
                 m_levelDisabled->m_time = menu->m_time;
@@ -1200,7 +1213,7 @@ void GSMBMenu::RenderLevelMenu()
         RenderBossPad();
     if (m_levelPopup)
         m_levelPopup->Render();
-    if (m_levelMenuChapter == 9 && g_portal)
+    if (IsSuperMeatWorld(m_levelMenuChapter) && g_portal)
         g_portal->RenderBrowser();   // 0x004a0230
 }
 
@@ -1244,8 +1257,15 @@ void GSMBMenu::StartLevel()
     if (m_state == MENU_LEVELS_START || m_state == MENU_LEVELS_FALL || g_bossPadBeaten == 1)
         return;
     g_levelIndex = m_selectedLevel;
-    if (m_levelMenuChapter == 9 && (!g_portalChapter || !g_portalChapter->Level(m_selectedLevel)))
+    if (IsSuperMeatWorld(m_levelMenuChapter) &&
+        (!g_portalChapter || !g_portalChapter->Level(m_selectedLevel)))
         return;   // 0x004c1950
+    if (IsTehInternets(m_levelMenuChapter)) {
+        const ChapterLevel* level = g_chapter->Level(m_selectedLevel, 0);
+        std::string data;
+        if (!level || !TehInternets_ReadLevel(level->file, &data))
+            return;
+    }
     m_returnItem = nullptr;
     uint32_t flags = m_selectedItem->flags;
     if (flags & (LEVELITEM_WARP | LEVELITEM_GLITCH)) {

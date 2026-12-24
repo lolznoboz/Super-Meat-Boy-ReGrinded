@@ -18,6 +18,8 @@
 #pragma once
 
 #include <stdint.h>
+#include <string>
+#include <unordered_map>
 
 namespace Platform { struct ReadFile; }
 
@@ -31,6 +33,12 @@ struct OverrideFile
 // Opens the archives in `folder`. Called once, right after the game's own
 // archives are opened and before any other thread loads files.
 void OverridePackages_Load(const char* folder);
+
+// The files of an open archive by OverridePackages_PathKey, added to `files`.
+// Returns nullptr, or what is wrong with the archive.
+const char* OverridePackages_ReadTable(Platform::ReadFile* file, std::unordered_map<std::string, OverrideFile>& files);
+// Lower case, single '/' between the parts, no leading "/" or "./".
+std::string OverridePackages_PathKey(const char* path);
 
 // The file that replaces `path` (any case, '/' or '\'), or nullptr.
 const OverrideFile* OverridePackages_Find(const char* path);

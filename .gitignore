@@ -10,6 +10,7 @@ out/
 *.dll
 *.pdb
 *.smbl
+*.chapter
 *.am
 *.tp
 *.itx

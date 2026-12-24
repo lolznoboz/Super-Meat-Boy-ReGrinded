@@ -88,6 +88,8 @@ add_executable(SuperMeatBoy WIN32
     src/game/SMBCharacters.cpp
     src/game/RibbonEmitter.cpp
     src/game/ConsoleCharacters.cpp
+    src/game/SMBInternetChapterSel.cpp
+    src/game/TehInternets.cpp
     src/engine/Animation.cpp
     src/engine/Audio.cpp
     src/engine/AudioEffects.cpp

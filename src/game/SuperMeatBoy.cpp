@@ -16,6 +16,7 @@
 #include "SMBChapterData.h"
 #include "SMBGameCamera.h"
 #include "SMBPalette.h"
+#include "TehInternets.h"
 #include "ReplayRecorder.h"
 #include "engine/LevelBase.h"
 #include "engine/Audio.h"
@@ -420,6 +421,14 @@ void GSuperMeatBoy::Init()
         g_characterSet = entry->value.i >= 0 && entry->value.i < CHARSET_COUNT ? entry->value.i : CHARSET_BOTH;
     } else {
         entry->value.i = CHARSET_BOTH;
+        entry->type = Registry::TYPE_INT;
+    }
+    // The Online Worlds setting (not in the original; see TehInternets.h).
+    if (g_registry->Get("onlineworlds", &entry)) {
+        g_onlineWorldSet =
+            entry->value.i >= 0 && entry->value.i < ONLINEWORLDS_COUNT ? entry->value.i : ONLINEWORLDS_BOTH;
+    } else {
+        entry->value.i = ONLINEWORLDS_BOTH;
         entry->type = Registry::TYPE_INT;
     }
 

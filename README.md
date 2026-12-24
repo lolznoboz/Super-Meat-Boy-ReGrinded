@@ -100,6 +100,13 @@ folder next to it.
 - `UserData\TommunismEngine.log` lists the archives found, any that were
   skipped and why, and a `Using custom file` line for each file used.
 
+## Teh Internets
+
+Not in the original PC game. The Xbox 360's online chapters can be played from
+the folder `Levels/TehInternets` next to the exe; "Worlds" in the settings
+picks whether the map has that world, Super Meat World or both. See
+docs/TEH_INTERNETS.md.
+
 ## Status
 
 - [x] Data loaders ported from SMB_PS3 and checked against the PC data (see docs/FORMATS.md)

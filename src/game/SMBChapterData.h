@@ -145,6 +145,7 @@ public:
     // in, time 1e8): keeps the best time, counts the level as beaten, the
     // bandage and flag 8, and saves when anything changed.
     void RecordLevel(LevelResult* result);
+    void RecordInternetLevel(const LevelResult& result);   // its part for Teh Internets
     // 0x0047b710: the current warp zone was finished: its bandages and
     // (for a cleared zone) its levels count now.
     void FinishWarpZone();

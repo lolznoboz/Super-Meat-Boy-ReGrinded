@@ -10,6 +10,7 @@
 #include "MeatBoyCharactor.h"
 #include "MeatHUD.h"
 #include "SMBPalette.h"
+#include "TehInternets.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Audio.h"
@@ -117,18 +118,30 @@ static bool ReadBoss(const PropertiesBlock* block, BossLevel* boss)
     return true;
 }
 
+// Chapter `chapter`'s file: one of the game's, or the Teh Internets one
+// picked (on the 360, the one downloaded). False when there is none.
+static bool ReadChapterFile(int chapter, PropertiesFile* file)
+{
+    if (IsTehInternets(chapter)) {
+        file->Load(TehInternets_Text().c_str(), 1);
+        return true;
+    }
+    const char* path = chapter >= 1 && chapter <= 9 ? kChapterFiles[chapter] : nullptr;   // DAT_006f6980
+    if (!path)
+        return false;
+    file->Load(path, 0);   // 0x00511620
+    return true;
+}
+
 // 0x004710c0
 void SMBChapter::Load(int chapter)
 {
     // TODO: DAT_0070a2e8 = 0 and DAT_006f690c = 0x1e; the demo's chapter 8
     // (0x004724c0) and the online chapter's level list (0x00476660).
-    const char* path = chapter >= 1 && chapter <= 9 ? kChapterFiles[chapter] : nullptr;
-    if (!path)
+    PropertiesFile file;
+    if (!ReadChapterFile(chapter, &file))
         return;
     DropBossIntro();   // its thread reads m_bossIntro
-
-    PropertiesFile file;
-    file.Load(path, 0);
 
     // 0x00477290: forget the last chapter.
     m_levels.clear();
@@ -158,7 +171,11 @@ void SMBChapter::Load(int chapter)
         const PropertiesValue* bossIntro = PropertiesFile::FindValue(header, "bossintro");
         const PropertiesValue* bossOutro = PropertiesFile::FindValue(header, "bossoutro");
         const PropertiesValue* overrideChar = PropertiesFile::FindValue(header, "overridechar");
+        const PropertiesValue* name = PropertiesFile::FindValue(header, "name");
+        m_name = name ? name->value : "";
         m_overrideChar = overrideChar ? atoi(overrideChar->value) - 1 : -1;
+        if (IsTehInternets(chapter))
+            m_overrideChar = TehInternets_Character(m_overrideChar);
         m_introPath = PlatformPath((std::string("/Intro/") + (intro ? intro->value : "")).c_str());
         m_bossIntro = PlatformPath((std::string("/Intro/") + (bossIntro ? bossIntro->value : "")).c_str());
         m_bossOutro = PlatformPath((std::string("/Intro/") + (bossOutro ? bossOutro->value : "")).c_str());
@@ -246,6 +263,11 @@ void SMBChapter::Load(int chapter)
         }
     }
 
+    if (IsTehInternets(chapter))
+        for (ChapterLevel& level : m_levels)
+            if (level.id < INTERNET_FIRST_ID || level.id > INTERNET_LAST_ID)
+                level.id = -1;   // never a story level's record
+
     // TODO: the online chapter's level list (0x00474950, DAT_0070aca8).
     m_chapter = chapter;
     g_chapterData->Load(chapter);
@@ -260,7 +282,7 @@ const ChapterLevel* SMBChapter::Level(int index, int side, int raw) const
         if (index == -1)
             index = 0;
     }
-    if (m_chapter == 9 && raw == 0 && g_portalChapter) {
+    if (IsSuperMeatWorld(m_chapter) && raw == 0 && g_portalChapter) {
         // Super Meat World's come from the site.
         PortalLevel* level = g_portalChapter->Level(index);
         return level ? &level->level : nullptr;
@@ -322,7 +344,7 @@ int SMBChapter::CharacterForLevel(int* character) const
 {
     int chapter = m_chapter;
     int side = m_side;
-    if (chapter == 9) {
+    if (IsSuperMeatWorld(chapter)) {
         *character = 0;
         return 0;
     }
@@ -561,10 +583,8 @@ void SMBChapter::ReloadMusic()
     m_menuNormal.Stop();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));   // Sleep(10)
     FreeMusicCues();
-    const char* path = m_chapter >= 1 && m_chapter <= 9 ? kChapterFiles[m_chapter] : nullptr;   // DAT_006f6980
-    if (path) {
-        PropertiesFile file;   // 0x00511620
-        file.Load(path, 0);
+    PropertiesFile file;
+    if (ReadChapterFile(m_chapter, &file)) {
         const PropertiesBlock* header = nullptr;
         file.FindBlock(&header, "chapter");
         if (header) {
@@ -587,7 +607,7 @@ bool SMBChapter::CanSwitchCharacter(int* forced) const
 {
     int chapter = m_chapter;
     int side = m_side;
-    if (chapter == 9) {   // Super Meat World
+    if (IsSuperMeatWorld(chapter)) {
         *forced = 0;
         return false;
     }

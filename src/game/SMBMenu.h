@@ -8,6 +8,7 @@
 #include "SMBPopupMenu.h"
 #include "SMBSettingsMenu.h"
 #include "SMBReplayManager.h"
+#include "SMBInternetChapterSel.h"
 #include "engine/Audio.h"
 #include "engine/RenderLayer.h"
 #include <stdint.h>
@@ -240,6 +241,12 @@ public:
     // 0x004c19a0: the unlocked chapter after (`direction` 1) or before (0)
     // the current one, wrapping and skipping chapter 8.
     int  NextChapter(int direction) const;
+    // Not in the original: chapter 9 is two stops, Super Meat World and Teh
+    // Internets (TehInternets.h). The stop after or before the current one.
+    void NextMapStop(int direction, int* chapter, int* world) const;
+    // 0x004cbb30 (never called in the original; 0x821a65f8): select on Teh
+    // Internets: the list of its chapters.
+    void OpenInternetChapters();
     // 0x004cd0c0: left / right on the world map: slides to the next
     // unlocked chapter.
     void ChangeChapter(int direction);
@@ -415,6 +422,7 @@ public:
     int m_state = MENU_NONE;   // +0x8e0
 
     int                   m_worldChapter = 0;               // +0x388 the chapter shown on the world map
+    int                   m_worldOnline = 0;                // OnlineWorld: which one chapter 9 is (not in the original)
     FlashLibrary*         m_worldLibrary = nullptr;         // +0x394 "worldmenu.am" etc.
     FlashLibraryInstance* m_worldMap = nullptr;             // +0x398 "worldmap"
     FlashElement*         m_worldPads[8] = {};              // +0x39c "worldpad1" .. "worldpad8"
@@ -422,6 +430,7 @@ public:
     FlashLibraryInstance* m_worldLevelSelect = nullptr;     // +0x40c "levelselect"
 
     int                   m_levelMenuChapter = 0;           // +0x384 the chapter the level menu was built for
+    std::string           m_levelMenuOnline;                // and the Teh Internets chapter's name (not in the original)
     int                   m_side = 0;                       // +0x38c 0 light, 1 dark world
     int                   m_levelMenuNumber = 0;            // +0x390 chapter number in pad names ("1-1")
     VectorTween           m_boyTween;                       // +0x3bc Meat Boy hopping between pads
@@ -534,6 +543,7 @@ public:
     SMBSettingsMenu       m_settings;                       // +0xba4
     SMBReplayManager      m_replays;                        // +0xca4
     SMBStatisticsMenu     m_statistics;                     // +0xd48
+    SMBInternetChapterSel m_internetChapters;               // +0xd94
     SMBControlsMenu       m_controls;                       // +0xef4
     SMBCharSwitch         m_charSwitch;                     // +0xf48
     SMBPopupMenu*         m_popup = nullptr;                // +0x1000 the popup shown

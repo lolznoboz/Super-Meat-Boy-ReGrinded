@@ -11,8 +11,9 @@ namespace {
 
 std::unordered_map<std::string, OverrideFile> s_files;   // by PathKey
 
-// Lower case, single '/' between the parts, no leading "/" or "./".
-std::string PathKey(const char* path)
+} // namespace
+
+std::string OverridePackages_PathKey(const char* path)
 {
     std::string key;
     for (const char* p = path; *p; ++p) {
@@ -29,6 +30,8 @@ std::string PathKey(const char* path)
     }
     return key;
 }
+
+namespace {
 
 uint32_t U32LE(const uint8_t* b)
 {
@@ -48,9 +51,9 @@ bool ReadBlock(Platform::ReadFile* file, uint64_t& pos, uint64_t size, std::vect
     return true;
 }
 
-// Adds the archive's files to `files`. Returns nullptr, or what is wrong
-// with the archive.
-const char* ReadTable(Platform::ReadFile* file, std::unordered_map<std::string, OverrideFile>& files)
+} // namespace
+
+const char* OverridePackages_ReadTable(Platform::ReadFile* file, std::unordered_map<std::string, OverrideFile>& files)
 {
     uint64_t pos = 0;
     std::vector<uint8_t> block;
@@ -84,7 +87,7 @@ const char* ReadTable(Platform::ReadFile* file, std::unordered_map<std::string, 
         entry.size = U32LE(&table[i * 12 + 4]);
         if ((uint64_t)entry.offset + entry.size > Platform::File_Size(file))
             return "a file reaches past the end of the archive";
-        std::string key = PathKey((const char*)&names[name]);
+        std::string key = OverridePackages_PathKey((const char*)&names[name]);
         name = end + 1;
         // Empty files count as missing in the game's own archives too.
         if (entry.size != 0 && key.compare(0, 9, "userdata/") != 0)
@@ -92,8 +95,6 @@ const char* ReadTable(Platform::ReadFile* file, std::unordered_map<std::string, 
     }
     return nullptr;
 }
-
-} // namespace
 
 void OverridePackages_Load(const char* folder)
 {
@@ -105,7 +106,7 @@ void OverridePackages_Load(const char* folder)
             continue;
         }
         std::unordered_map<std::string, OverrideFile> files;
-        if (const char* error = ReadTable(file, files)) {
+        if (const char* error = OverridePackages_ReadTable(file, files)) {
             Log_Printf(g_engineLog, "Custom archive %s skipped: %s", path.c_str(), error);
             Platform::File_Close(file);
             continue;
@@ -121,6 +122,6 @@ const OverrideFile* OverridePackages_Find(const char* path)
 {
     if (s_files.empty())
         return nullptr;
-    auto it = s_files.find(PathKey(path));
+    auto it = s_files.find(OverridePackages_PathKey(path));
     return it == s_files.end() ? nullptr : &it->second;
 }

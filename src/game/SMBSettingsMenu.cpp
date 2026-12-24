@@ -6,6 +6,7 @@
 #include "SMBMenu.h"
 #include "SuperMeatBoy.h"
 #include "ConsoleCharacters.h"
+#include "TehInternets.h"
 #include "engine/Animation.h"
 #include "engine/Audio.h"
 #include "engine/D3DGraphics.h"
@@ -83,7 +84,7 @@ void SMBSettingsMenu::Open()
     Unhighlight(3);
     BindRowKeys();
     m_busy = 0;
-    m_page = 2;
+    m_page = 3;   // on to the first page (the original has one less)
     SetPage(1);
 }
 
@@ -132,8 +133,9 @@ void SMBSettingsMenu::SetPage(int forward)
     }
 
     m_page += forward ? 1 : -1;
-    // The game page is only offered on the title.
-    int pages = g_game->m_state == GAMESTATE_MAINMENU ? 3 : 2;
+    // The game pages are only offered on the title. (The last, with the
+    // online worlds, is not in the original.)
+    int pages = g_game->m_state == GAMESTATE_MAINMENU ? 4 : 2;
     if (m_page >= pages)
         m_page = 0;
     else if (m_page < 0)
@@ -168,15 +170,24 @@ void SMBSettingsMenu::SetPage(int forward)
         PutText(m_music, LocalizedText_Get(0xf6));   // "Resolution"
         PutText(m_sound, LocalizedText_Get(0xf7));   // "Full Screen"
         PutTextA(m_resolution, "");
-        PutTextA(m_fullscreen, pages == 3 ? "Go to Game Settings" : "Go to Audio Settings");
+        PutTextA(m_fullscreen, pages > 2 ? "Go to Game Settings" : "Go to Audio Settings");
         m_title = L"Graphics Settings";
+    } else if (m_page == 3) {
+        PutTextA(m_music, "Worlds");   // Render writes its value
+        PutTextA(m_sound, "");
+        PutTextA(m_soundNumber, "");
+        PutTextA(m_resolution, "");
+        PutTextA(m_resNumber, "");
+        PutTextA(m_fullscreen, "Go to Audio Settings");
+        PutTextA(m_fullscreenOn, "");
+        m_title = L"World Settings";
     } else {
         PutTextA(m_music, "Delete Save Game File");
         PutTextA(m_musicNumber, "");
         PutTextA(m_sound, "X/O Swap");   // not in the original; Render writes its value
         PutTextA(m_resolution, "Characters");   // not in the original, as is its value
         PutTextA(m_resNumber, "");
-        PutTextA(m_fullscreen, "Go to Audio Settings");
+        PutTextA(m_fullscreen, "Go to World Settings");
         PutTextA(m_fullscreenOn, "");
         m_title = L"Game Settings";
     }
@@ -198,6 +209,9 @@ void SMBSettingsMenu::Render()
             m_musicNumber->SetTextA("%i x %i", g_displayModes[g_displayMode].first,
                                     g_displayModes[g_displayMode].second);
         PutText(m_soundNumber, g_fullscreenChoice == 1 ? L"On" : L"Off");
+    } else if (m_page == 3) {
+        static const wchar_t* const kWorlds[ONLINEWORLDS_COUNT] = { L"Both", L"Super Meat World", L"Teh Internets" };
+        PutText(m_musicNumber, kWorlds[g_onlineWorldSet]);
     } else {
         PutText(m_soundNumber, g_padAcceptWithO == 1 ? L"On" : L"Off");
         static const wchar_t* const kSets[CHARSET_COUNT] = { L"PC + Console", L"PC", L"Console" };
@@ -219,6 +233,8 @@ void SMBSettingsMenu::SelectNext()
     } else if (m_page == 1 && m_selection == 2) {
         // (Not in the original: the game page's third row is Characters.)
         m_selection = m_rowCount - 1;
+    } else if (m_page == 3 && m_selection == 1) {
+        m_selection = m_rowCount - 1;   // it has one row
     }
     BindRowKeys();
     Highlight(m_selection);
@@ -235,6 +251,8 @@ void SMBSettingsMenu::SelectPrevious()
         m_selection = m_rowCount - 1;
     else if (m_page == 1 && m_selection == 2)
         m_selection = 1;
+    else if (m_page == 3 && m_selection == 2)
+        m_selection = 0;
     BindRowKeys();
     Highlight(m_selection);
 }
@@ -405,6 +423,21 @@ static void OnCharacterSetKey(KeyState* key, void* arg)
     g_registry->Save();   // 0x00455bd0
 }
 
+// Not in the original: the Online Worlds setting, in turn both, Super Meat
+// World and Teh Internets (right and select), or back (left).
+static void OnOnlineWorldsKey(KeyState* key, void* arg)
+{
+    if (key->state != KEYSTATE_PRESSED)
+        return;
+    int step = arg ? 1 : ONLINEWORLDS_COUNT - 1;
+    g_onlineWorldSet = (g_onlineWorldSet + step) % ONLINEWORLDS_COUNT;
+    Registry::Entry* entry = nullptr;
+    g_registry->Get("onlineworlds", &entry);
+    entry->value.i = g_onlineWorldSet;
+    entry->type = Registry::TYPE_INT;
+    g_registry->Save();   // 0x00455bd0
+}
+
 // 0x004d42e0 (with 0x004d4040, 0x004d4220, 0x004d4440, 0x004d3f90,
 // 0x004d4100, 0x004d3ee0 and 0x004d3e30 for each row). The pads' d-pad
 // left / right and A do the same on every pad.
@@ -453,6 +486,9 @@ void SMBSettingsMenu::BindRowKeys()
             bind(OnPadAcceptKey, nullptr, OnPadAcceptKey, nullptr, OnPadAcceptKey, nullptr);
         else if (m_selection == 2)
             bind(OnCharacterSetKey, nullptr, OnCharacterSetKey, next, OnCharacterSetKey, next);
+    } else if (m_page == 3) {
+        if (m_selection == 0)
+            bind(OnOnlineWorldsKey, nullptr, OnOnlineWorldsKey, next, OnOnlineWorldsKey, next);
     }
 }
 

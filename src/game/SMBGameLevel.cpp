@@ -18,6 +18,7 @@
 #include "SMBBoss.h"
 #include "SMBEditor.h"
 #include "SMBInstructions.h"
+#include "TehInternets.h"
 #include "engine/GameLocalizedText.h"
 #include "Lighting2D.h"
 #include "engine/Animation.h"
@@ -491,7 +492,7 @@ void GSuperMeatBoy::StartReplay(int force)
     Joystick* pad = PlayerPad();
     pad->SetButtonCallback(PADBUTTON_A, OnNextLevelKey, nullptr);
     pad->SetButtonCallback(PADBUTTON_B, OnLevelQuitKey, nullptr);
-    if (m_chapter.m_chapter != 9)
+    if (!IsSuperMeatWorld(m_chapter.m_chapter))
         pad->SetButtonCallback(PADBUTTON_X, OnSaveReplayKey, nullptr);
     pad->SetButtonCallback(PADBUTTON_Y, OnReplayLevelKey, nullptr);
     if (g_keyboard) {
@@ -500,7 +501,7 @@ void GSuperMeatBoy::StartReplay(int force)
         g_keyboard->SetCallback(0x23, OnLevelQuitKey, nullptr);
         // Shift saves the replay (game +0x375 is never set on the PC, so
         // never "saved already" here); W plays the level again.
-        if (m_chapter.m_chapter != 9) {
+        if (!IsSuperMeatWorld(m_chapter.m_chapter)) {
             g_keyboard->SetCallback(0x43, OnSaveReplayKey, nullptr);
             g_keyboard->SetCallback(0x6f, OnSaveReplayKey, nullptr);
         }
@@ -592,7 +593,7 @@ void GSuperMeatBoy::NextLevel()
     if (g_keyboard)
         g_keyboard->SetCallback(0x23, OnPauseKey, nullptr);   // not in the race mode
     g_recordPending = 1;
-    if (m_chapter.m_chapter == 9 && g_portal && !g_portalChapter) {
+    if (IsSuperMeatWorld(m_chapter.m_chapter) && g_portal && !g_portalChapter) {
         // Super Meat World's single level: back to the browser.
         g_portal->FinishLevel(g_chapterData->CurrentLevel());   // 0x004a1140
         g_menu->SelectLevel(0, 1);
@@ -603,7 +604,7 @@ void GSuperMeatBoy::NextLevel()
     }
     if (!m_chapter.HasNextLevel() && m_chapter.m_side < 2) {
         // The chapter's last level (or a dark one still locked).
-        if (m_chapter.m_chapter == 9 && g_portal)   // the original forgets the twentieth
+        if (IsSuperMeatWorld(m_chapter.m_chapter) && g_portal)   // the original forgets the twentieth
             g_portal->FinishLevel(g_chapterData->CurrentLevel());
         g_levelLeaving = 0;
         OnLevelQuitKey(nullptr, nullptr);   // 0x00469ee0
@@ -634,7 +635,7 @@ void GSuperMeatBoy::NextLevel()
     g_cutSceneManager->Play(desc);   // 0x00463f40
     g_hud->ShowTransition();   // 0x00460c00
     g_levelLeaving = 1;
-    if (m_chapter.m_chapter == 9 && g_portal)
+    if (IsSuperMeatWorld(m_chapter.m_chapter) && g_portal)
         g_portal->FinishLevel(g_chapterData->CurrentLevel());   // 0x004a1140
 }
 
@@ -755,7 +756,7 @@ bool GSuperMeatBoy::LoadNextLevel()
 {
     if (g_levelIndex == 99)
         return false;   // the boss (SMBChapter::StartBossLevel)
-    if (m_chapter.m_chapter == 9 && g_portal)
+    if (IsSuperMeatWorld(m_chapter.m_chapter) && g_portal)
         return LoadNextPortalLevel();
     const ChapterLevel* level = m_chapter.Level(g_levelIndex, 0xb);
     if (!level) {
@@ -779,6 +780,18 @@ void GSuperMeatBoy::LoadSMBLevel(const char* name)
     Log::Indent(g_engineLog);
     // TODO: in the editor (state 1) 0x004f1600.
     std::string path = std::string("Levels/") + name + ".smbl";
+    // Teh Internets' levels: played, or in a saved replay. (Some have an
+    // unused twin in gamedata.dat.)
+    bool savedReplay = g_menu && g_menu->m_unk1038 == 1;
+    std::string data;
+    if (((IsTehInternets(m_chapter.m_chapter) && !savedReplay) || !File::Exists(path.c_str(), 0)) &&
+        TehInternets_ReadLevel(name, &data)) {
+        LoadPortalLevel(data, name);
+        if (g_editor)
+            g_editor->m_levelName = name;
+        Log::Unindent(g_engineLog);
+        return;
+    }
     std::string palette = TileLevel::ReadPaletteName(path.c_str());   // 0x0050c700
     if (!palette.empty())
         SMBPalette_Load(palette.c_str());   // 0x00469430
