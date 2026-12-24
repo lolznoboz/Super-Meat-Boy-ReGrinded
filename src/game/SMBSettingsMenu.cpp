@@ -17,6 +17,7 @@
 #include "engine/Registry.h"
 #include "engine/Window.h"
 #include "engine/Win32/UserProfile.h"
+#include "platform/PlatformDisplay.h"
 
 #include <windows.h>
 
@@ -116,12 +117,11 @@ void SMBSettingsMenu::SetPage(int forward)
     g_registry->Get("winwidth", &width);   // 0x00455a70
     g_registry->Get("winheight", &height);
     if (m_page == -1) {
-        DEVMODEA mode = {};
-        mode.dmSize = sizeof(mode);
-        for (DWORD i = 0; EnumDisplaySettingsA(nullptr, i, &mode); ++i) {
-            if (mode.dmDisplayFrequency <= 49)
+        Platform::DisplayMode mode;
+        for (int i = 0; Platform::Display_Mode(i, &mode); ++i) {
+            if (mode.refreshRate <= 49)
                 continue;
-            std::pair<int, int> size((int)mode.dmPelsWidth, (int)mode.dmPelsHeight);
+            std::pair<int, int> size((int)mode.width, (int)mode.height);
             size_t at = 0;
             while (at < g_displayModes.size() && g_displayModes[at] != size)
                 ++at;

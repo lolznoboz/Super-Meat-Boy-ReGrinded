@@ -45,7 +45,9 @@ public:
     void SetRenderTarget(struct D3DTexture* target);
     // 0x00628960: binds the back buffer again and resets the viewport.
     void RestoreBackBuffer(int viewportMode);
-    // 0x00628530: viewport for the window (mode 0 full; 1/2 letterbox, TODO).
+    // 0x00628530: viewport for the window. Mode 0 is all of it, 1 the
+    // 16:9 part in its middle (bars above and below on a taller screen), 2
+    // the 4:3 part (bars at the sides).
     void ResetViewport(int viewportMode);
 
     // 0x00627a70: sends the dirty parts of `desired` that differ from

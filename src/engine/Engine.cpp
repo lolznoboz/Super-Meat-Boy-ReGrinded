@@ -20,6 +20,7 @@
 #include "PopupMessage.h"
 #include "Registry.h"
 #include "Window.h"
+#include "platform/PlatformDisplay.h"
 
 #include <mmsystem.h>
 #include <math.h>
@@ -145,6 +146,28 @@ void Engine::ParseCommandLine(const char* commandLine)
         ParseArgument(args[i].c_str(), false);
 }
 
+// 0x004f8ef0: the video mode of the same size, or the one with the nearest
+// number of pixels.
+static void FitDisplayMode(uint16_t* width, uint16_t* height)
+{
+    const int wantedWidth = *width, wantedHeight = *height;
+    int nearest = 100000000;
+    Platform::DisplayMode mode;
+    for (int i = 0; Platform::Display_Mode(i, &mode); ++i) {
+        if ((int)mode.width == wantedWidth && (int)mode.height == wantedHeight) {
+            *width = (uint16_t)wantedWidth;
+            *height = (uint16_t)wantedHeight;
+            return;
+        }
+        int off = abs(wantedWidth * wantedHeight - (int)(mode.width * mode.height));
+        if (off < nearest) {
+            nearest = off;
+            *width = (uint16_t)mode.width;
+            *height = (uint16_t)mode.height;
+        }
+    }
+}
+
 // 0x004f6cd0
 Engine::Engine(const EngineParams& params)
 {
@@ -170,10 +193,9 @@ Engine::Engine(const EngineParams& params)
     bool haveSavedSize = g_registry->Get("winwidth", &regWidth) & g_registry->Get("winheight", &regHeight);
 
     // Widescreen if the desktop is closer to 16:9 than to 4:3.
-    DEVMODEA mode = {};
-    mode.dmSize = sizeof(mode);
-    EnumDisplaySettingsA(nullptr, ENUM_CURRENT_SETTINGS, &mode);
-    float desktopAspect = (float)mode.dmPelsWidth / (float)mode.dmPelsHeight;
+    Platform::DisplayMode mode;
+    Platform::Display_CurrentMode(&mode);
+    float desktopAspect = (float)mode.width / (float)mode.height;
     int widescreen = fabsf(1.7777778f - desktopAspect) <= fabsf(1.3333334f - desktopAspect) ? 1 : 0;
 
     WindowDesc desc;
@@ -255,7 +277,7 @@ Engine::Engine(const EngineParams& params)
     } else {
         res = Res((uint16_t)regWidth->value.i, (uint16_t)regHeight->value.i);
     }
-    // 0x004f8ef0(&width, &height): TODO, probably fits the size to a supported display mode.
+    FitDisplayMode(&res.width, &res.height);
     g_registry->Get("winwidth", &regWidth);
     regWidth->type = Registry::TYPE_INT;
     regWidth->value.i = res.width;
@@ -545,15 +567,19 @@ void Engine::Render()
     // The original never clears here (each screen draws over the whole
     // target); with nothing else drawn yet the back buffer is cleared so
     // the frame starts from black.
+    // That includes the bars beside a letterboxed picture.
     static const Color black = { 0.0f, 0.0f, 0.0f, 1.0f };
+    g_d3dGraphics->ResetViewport(0);
     g_graphics->Clear(black, 7);
+    g_d3dGraphics->ResetViewport(g_graphics->ViewportMode());
     if (m_ticked) {
         if (SMB_1::PopupMessage_DrawsLayers())
             SMB_1::RenderLayer_RenderAll();
         // The original skips the box while DAT_0070acb4 is set (the race
         // mode's text entry).
         SMB_1::PopupMessage_Render();   // 0x00454da0
-        // TODO: the letterbox bars (0x00512d10).
+        // 0x00512d10 (the guide lines of the 4:3 and 16:9 pictures and
+        // their title safe areas, a developer switch) is left out.
     }
     g_graphics->EndFrame();
 }

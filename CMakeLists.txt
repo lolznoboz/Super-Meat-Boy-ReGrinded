@@ -103,6 +103,7 @@ add_executable(SuperMeatBoy WIN32
     src/platform/win32/PlatformInput_XInput.cpp
     src/platform/win32/PlatformInput_Sony.cpp
     src/platform/win32/PlatformInput_DirectInput.cpp
+    src/platform/win32/PlatformDisplay_Win32.cpp
     src/platform/win32/PlatformFile_Win32.cpp
     src/platform/win32/PlatformHttp_WinHttp.cpp
     src/engine/Camera.cpp

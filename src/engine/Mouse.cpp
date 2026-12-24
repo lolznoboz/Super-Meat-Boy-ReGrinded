@@ -1,4 +1,5 @@
 #include "Mouse.h"
+#include "Graphics.h"
 #include "Input.h"
 #include "Window.h"
 #include "platform/PlatformInput.h"
@@ -37,6 +38,14 @@ void Mouse_Poll()
     s_last = now;
     g_mouse->m_x = state.x;
     g_mouse->m_y = state.y;
+    // With bars above and below the picture (D3DGraphics::ResetViewport) the
+    // pointer is measured against the picture. The original measures it
+    // against the window, so there its clicks land beside the pointer.
+    if (g_graphics && g_graphics->ViewportMode() == 1) {
+        float pictureHeight = (float)g_window->Width() / 1.7777778f;
+        if (pictureHeight < (float)g_window->Height())
+            g_mouse->m_y *= (float)g_window->Height() / pictureHeight;
+    }
     for (int i = 0; i < MOUSE_BUTTONS; ++i) {
         KeyState& key = g_mouse->m_buttons[i];
         Input_StepKey(key, state.buttons[i], elapsed);   // 0x00506aa0

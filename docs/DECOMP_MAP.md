@@ -257,6 +257,7 @@ game and shows the intro player (state 3).
 | `0x00506b80`, `0x00506d60`, `0x00506fa0`, `0x00507000` | key and button combinations typed in order (the character select codes) | `src/engine/KeyCombo.cpp` |
 | `0x0048d580`, `0x0048d470`, `0x0048ba20`, `0x0048e530`, `0x00493fa0`, `0x00476440` | making the next level's palette on a thread while a level is played | `src/game/PalettePreload.cpp` |
 | `0x0052eb70` / `0x0052e350` | reading the pads (XInput; DualShock 4 and DualSense over HID, and choosing the pad in use, are additions) | `src/engine/Joystick.cpp`, `src/platform/win32/PlatformInput_*.cpp`, `src/platform/SonyPadReport.cpp` |
+| `0x00628530` / `0x004f2680` / `0x004f8ef0` | the 16:9 or 4:3 part of the window the picture is drawn in / its switch / the nearest video mode. "Fullscreen" is a borderless window in the original too | `src/engine/D3DGraphics.cpp`, `Graphics.h`, `Engine.cpp`, `src/platform/win32/PlatformDisplay_Win32.cpp` |
 | `0x0052f230` / `0x0052e6a0` / `0x0052e840` / `0x0052df90` | the pads that are not XInput pads, through DirectInput 8 (finding pads plugged in later is an addition) | `src/platform/win32/PlatformInput_DirectInput.cpp`, `src/platform/JoystickReport.cpp` |
 | `0x004c88d0` / `0x004c6b30` / `0x004c19a0` / `0x004cd0c0` / `0x004c93c0` / `0x004c9480` / `0x004c9590` | world map keys, next chapter, chapter slide | `SMBMenu.cpp` |
 | `0x004cd880` / `0x004c9a90` / `0x004c69b0` | back from the world map to the title | `SMBMenu.cpp` |

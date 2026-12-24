@@ -8,6 +8,7 @@
 #include "Log.h"
 #include "ShaderLibrary.h"
 #include "Window.h"
+#include "platform/PlatformDisplay.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -93,7 +94,9 @@ D3DGraphics::D3DGraphics()
     g_presentParams.PresentationInterval = D3DPRESENT_INTERVAL_ONE;
     g_presentParams.Windowed = TRUE;
     g_presentParams.EnableAutoDepthStencil = TRUE;
-    // TODO: fullscreen goes through a device Reset later (0x004f8ef0 area).
+    // Always windowed: the original never takes the screen over either. Its
+    // "fullscreen" is a borderless window the size of the desktop, onto
+    // which Direct3D stretches the chosen resolution.
 
     DWORD behaviour = D3DCREATE_MULTITHREADED |
         ((caps.DevCaps & D3DDEVCAPS_HWTRANSFORMANDLIGHT) ? (D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_PUREDEVICE)
@@ -134,10 +137,9 @@ D3DGraphics::D3DGraphics()
     // The original also sets a "has shaders" flag in the Graphics object
     // (+0x3ec) here.
 
-    DEVMODEA mode = {};
-    mode.dmSize = sizeof(mode);
-    EnumDisplaySettingsA(nullptr, ENUM_CURRENT_SETTINGS, &mode);
-    g_refreshRate = mode.dmDisplayFrequency;
+    Platform::DisplayMode mode;
+    Platform::Display_CurrentMode(&mode);
+    g_refreshRate = mode.refreshRate;
 
     // Registers LoadShaderLibraries as a device-reset callback
     // (0x004f3570), then runs it once.
@@ -272,9 +274,17 @@ void D3DGraphics::ResetViewport(int viewportMode)
 {
     DWORD width = g_window->Width();
     DWORD height = g_window->Height();
-    // TODO: modes 1 and 2 shrink the height or width to keep the aspect
-    // ratio (the _ftol arguments are lost in the export).
-    (void)viewportMode;
+    if (viewportMode == 1)
+        height = (DWORD)((float)width / 1.7777778f);   // 0x00681c80
+    else if (viewportMode == 2)
+        width = (DWORD)((float)height * 1.3333334f);   // 0x00692ab0
+    // On a window wider than the shape (mode 1) or narrower (mode 2) the
+    // original asks for a viewport larger than the target, which Direct3D
+    // refuses, so the whole target stays in use.
+    if (width > g_window->Width() || height > g_window->Height()) {
+        width = g_window->Width();
+        height = g_window->Height();
+    }
     D3DVIEWPORT9 vp = { (g_window->Width() - width) >> 1, (g_window->Height() - height) >> 1,
                         width, height, 0.0f, 1.0f };
     m_device->SetViewport(&vp);
