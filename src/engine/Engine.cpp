@@ -240,7 +240,7 @@ Engine::Engine(const EngineParams& params)
     }
 
     // Window size for the real window.
-    g_detailLevel = DETAIL_HIGH;   // TODO: the render test's choice should survive; the export loses it
+    g_detailLevel = DETAIL_HIGH;   // as in the original (0x00711ed4 = 1): its detail switches do nothing
     Registry::Entry* regWide = nullptr;
     bool wideChanged = g_registry->Get("widescreen", &regWide) && ((regWide->value.i == 1) != (widescreen == 1));
     regWide->value.i = widescreen;

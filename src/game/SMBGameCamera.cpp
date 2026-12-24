@@ -97,7 +97,84 @@ void SMBGameCamera::Snap()
     c.UpdateIfDirty();   // 0x00504970
 }
 
-// 0x00462a90. Only the one-point camera is rebuilt: it follows Meat Boy.
+// The rail part of 0x00462a90, for a level with several camera points: the
+// camera goes from point to point, reaching each at its time, and stays at
+// the last. While Meat Boy is ahead of it, it follows him instead.
+float SMBGameCamera::FollowRail(float* from, float* to)
+{
+    if (m_current != m_last || m_railTime <= m_segmentEnd) {
+        if (m_railTime > m_segmentEnd) {
+            if (m_current && m_current->next)
+                m_current = m_current->next;
+            if (m_current && m_current->next) {
+                m_segmentStart = m_current->time;
+                m_segmentEnd = m_current->next->time;
+            } else {
+                m_segmentStart = m_railTime;
+            }
+        }
+    } else {
+        m_railTime = m_segmentEnd;
+    }
+    const CameraPoint* point = m_current ? m_current : m_first;
+    const CameraPoint* next = point->next ? point->next : point;
+    for (int i = 0; i < 4; ++i) {
+        from[i] = point->position[i];
+        to[i] = next->position[i];
+    }
+    float t = 0.0f;
+    if (m_segmentEnd > 0.0f && m_segmentEnd != m_segmentStart) {   // (the original divides by 0)
+        t = (m_railTime - m_segmentStart) / (m_segmentEnd - m_segmentStart);
+        if (t > 1.0f)
+            t = 1.0f;
+    }
+
+    float target[4] = {};
+    LevelTarget(target);
+    float at[4];
+    Lerp4(at, from, to, t);
+    float ahead = (to[0] - from[0]) * (target[0] - at[0]) + (to[1] - from[1]) * (target[1] - at[1]);
+    if (ahead > 0.0f) {
+        to[0] = target[0];
+        to[1] = target[1];
+    } else if (ahead == 0.0f && g_aspectMode == 2) {
+        // A window less wide than 16:9 pans sideways over what it cuts off.
+        const Camera& c = GameCamera();
+        float full = fabsf(tanf(c.m_fovY * 0.5f) * at[2]) * kWideAspect;
+        float shown = fabsf(tanf(c.m_fov * 0.5f) * at[2]) * c.m_aspect;
+        float reach = fabsf(shown - full);
+        float x = target[0];
+        if (x > from[0] + reach)
+            x = from[0] + reach;
+        if (x < from[0] - reach)
+            x = from[0] - reach;
+        to[0] = x;
+    } else {
+        return t;
+    }
+    to[2] = at[2];
+    to[3] = 0.0f;
+    for (int i = 0; i < 4; ++i)
+        from[i] = m_eye[i];
+    return 0.25f;
+}
+
+// 0x00466c60: what the boss wants shown, else Meat Boy's position; the
+// level start without him.
+void SMBGameCamera::LevelTarget(float* to) const
+{
+    if (g_boss) {
+        g_boss->CameraTarget(to);
+    } else if (g_game->m_player) {
+        to[0] = g_game->m_player->CameraTarget()[0];
+        to[1] = g_game->m_player->CameraTarget()[1];
+    } else if (g_game->m_level) {
+        to[0] = g_game->m_level->m_start[0];
+        to[1] = g_game->m_level->m_start[1];
+    }
+}
+
+// 0x00462a90
 void SMBGameCamera::Update()
 {
     Camera& c = GameCamera();
@@ -120,17 +197,7 @@ void SMBGameCamera::Update()
         float t = 0.0f;
         if (m_first && m_first->next == nullptr) {
             from[0] = m_eye[0]; from[1] = m_eye[1]; from[2] = m_eye[2]; from[3] = m_eye[3];
-            // 0x00466c60: what the boss wants shown, else Meat Boy's
-            // position; the level start without him.
-            if (g_boss) {
-                g_boss->CameraTarget(to);
-            } else if (g_game->m_player) {
-                to[0] = g_game->m_player->CameraTarget()[0];
-                to[1] = g_game->m_player->CameraTarget()[1];
-            } else {
-                to[0] = level->m_start[0];
-                to[1] = level->m_start[1];
-            }
+            LevelTarget(to);
             to[2] = m_first->position[2];
             t = 0.25f;
             if (m_jump) {
@@ -150,11 +217,8 @@ void SMBGameCamera::Update()
             if (z < -799.0f || (wide && z < -699.0f))
                 distance = z;
         } else if (m_first) {
-            // TODO: the rail (m_current, m_railTime): moves between points
-            // as Meat Boy passes them. Until then, the first point.
-            from[0] = m_eye[0]; from[1] = m_eye[1]; from[2] = m_eye[2];
-            to[0] = m_first->position[0]; to[1] = m_first->position[1]; to[2] = m_first->position[2];
-            t = 0.25f;
+            t = FollowRail(from, to);
+            distance = from[2] + (to[2] - from[2]) * t;
         }
 
         // Keep the view inside the level's bounds; a level smaller than

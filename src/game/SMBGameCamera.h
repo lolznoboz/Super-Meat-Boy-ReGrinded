@@ -48,6 +48,11 @@ public:
     // 0x00462980: shakes by `amount` for `time` seconds.
     void Shake(float amount, float time) { m_shake = amount; m_shakeTime = time; }
 
+private:
+    void LevelTarget(float* to) const;
+    // Fills where the camera moves from and to; returns how far along.
+    float FollowRail(float* from, float* to);
+public:
     CameraPoint  m_points[MAX_POINTS];   // +0x1e0
     CameraPoint* m_first = nullptr;      // +0xcd0
     CameraPoint* m_last = nullptr;       // +0xcd4

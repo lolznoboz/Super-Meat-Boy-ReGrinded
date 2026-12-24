@@ -20,7 +20,6 @@ body with `auth=TOKEN` last. Plain HTTP, as in the original.
 | `chaptersearch`, `levelsearch` | the search box |
 | `chapterlevels`, `chapter`, `level` | what is needed to play |
 | `unknown` | Enter the Unknown: 20 levels of a difficulty |
-| `ratings` | the stars and saws of a list |
 | `levelstats` | **writes**: deaths and rating of a finished level |
 | `upload`, `uploadchapter` | **write**: the level editor's, not rebuilt |
 

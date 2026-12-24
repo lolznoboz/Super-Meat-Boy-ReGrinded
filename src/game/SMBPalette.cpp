@@ -1439,8 +1439,8 @@ bool SMBPalette::InButtholeKiller(const Shot& shot)
 // turns an eighth of a round while it reloads.
 // A missile's trail gets a point each step, also while it breaks; a
 // straight shot bursts into ten sparks where it breaks.
-// TODO: a butthole shot's check against the portals (0x0048e550 with the
-// check mask 0x40).
+// A butthole's shot goes through the portals, like Meat Boy (0x0048e550
+// with the check mask 0x40, which leaves only them).
 void SMBPalette::UpdateShooters(float step)
 {
     const float kHalfPi = 1.5707964f;
@@ -1512,6 +1512,12 @@ void SMBPalette::UpdateShooters(float step)
                 TileContacts none;
                 none.skipWallTiles = 1;
                 CollidePlatforms(&shot, &contacts, &none);   // 0x0048f000
+                uint32_t mask = m_checkMask;
+                m_checkMask = PALCHECK_REPLAY;
+                Bounds2D box;
+                box.SetBox(shot.m_position, 0.0f, shot.m_halfSize);
+                CheckHazards(&shot, box);   // 0x0048e550
+                m_checkMask = mask;
                 shot.m_dirty = 1;
                 shot.rotation += shot.m_velocity[0] <= 0.0f ? 0.05f : -0.05f;
                 break;

@@ -72,13 +72,15 @@ static void ReadLevelTrailer(File& file, TileLevel* level, int version)
         for (int i = 0; i < numPoints; ++i) {
             if (i == 0) {
                 // The first point is the one ResetPoints made.
-                file.Read(camera.m_first->position, 12);
-                file.Read(&camera.m_first->time, 4);
+                for (int k = 0; k < 3; ++k)
+                    file.ReadF32LE(camera.m_first->position[k]);
+                file.ReadF32LE(camera.m_first->time);
             } else {
                 CameraPoint point;
                 point.position[2] = -500.0f;
-                file.Read(point.position, 12);
-                file.Read(&point.time, 4);
+                for (int k = 0; k < 3; ++k)
+                    file.ReadF32LE(point.position[k]);
+                file.ReadF32LE(point.time);
                 camera.AddPoint(point);   // 0x00462680
             }
         }
@@ -777,7 +779,6 @@ void GSuperMeatBoy::LoadSMBLevel(const char* name)
     Log::Indent(g_engineLog);
     // TODO: in the editor (state 1) 0x004f1600.
     std::string path = std::string("Levels/") + name + ".smbl";
-    // TODO: 0x0046f0e0 clears the lights.
     std::string palette = TileLevel::ReadPaletteName(path.c_str());   // 0x0050c700
     if (!palette.empty())
         SMBPalette_Load(palette.c_str());   // 0x00469430
