@@ -42,6 +42,8 @@
 namespace SMB_1 {
 
 static void OnMuteKey(KeyState* key, void*);   // 0x00468110
+static void OnEditorKey(KeyState* key, void*);
+static bool g_bossMode = false;   // DAT_0070a208 "-boss"
 
 int g_keyJump = 118;
 int g_keySpecial = 67;
@@ -344,7 +346,6 @@ void RenderSetupLayer::Render()
     g_graphics->SetRenderState(RS_ALPHABLENDENABLE, 1);
     int state = g_game->m_state;
     if ((state == GAMESTATE_GAME || state == 8) && g_game->m_level) {
-        // TODO: the editor's light toggle (+0x244 flips g_lightsOn).
         if (g_detailLevel == DETAIL_LOW || g_detailLevel == DETAIL_ULTRALOW)
             g_lightsOn = 0;
         // The original draws tile layers 2, 0 and 1 from their cached
@@ -359,7 +360,14 @@ void RenderSetupLayer::Render()
         if (g_lightsOn == 1 && g_game->m_lighting)
             g_game->m_lighting->Render();   // 0x0046cdf0
     }
-    // TODO: the editor (state 1) draws its grid (0x0046cdf0).
+    if (state == GAMESTATE_EDITOR && g_game->m_level) {
+        // The editor moves the camera itself.
+        g_game->m_level->m_renderMode = 0;
+        LevelCamera().m_following = 0;
+        GameCamera().Apply(1);
+        if (g_lightsOn == 1 && g_game->m_lighting)
+            g_game->m_lighting->Render();   // 0x0046cdf0
+    }
     g_graphics->SetRenderState(RS_ZWRITEENABLE, 0);
     g_graphics->SetRenderState(RS_ZFUNC, 3);
     g_graphics->SetRenderState(RS_ALPHAFUNC, 7);
@@ -374,6 +382,8 @@ GSuperMeatBoy::GSuperMeatBoy(const char* commandLine)
 {
     if (commandLine && strstr(commandLine, "-devmode"))
         m_devMode = 1;
+    if (commandLine && strstr(commandLine, "-boss"))
+        g_bossMode = true;
     // Not in the original, where nothing turns the demo on.
     if (commandLine && strstr(commandLine, "-demo"))
         g_isDemo = 1;
@@ -462,14 +472,18 @@ void GSuperMeatBoy::Init()
     // TODO: DAT_0070a268 = (0, 0, -800, 0).
 
     new SMBEditor();
-    g_editor->m_unkC8 = 0;   // TODO: 1 in dev mode when DAT_0070a208 is set
+    g_editor->m_unkC8 = m_devMode == 1 && g_bossMode ? 1 : 0;
     g_beforeIntro = m_devMode == 0 ? 1 : 0;
     new GMeatHUD();
     new GSMBMenu();
     Achievements_Init();
     new SMBInstructions();
     g_lastLayer = new LastLayer;   // colour DAT_006f6778, alpha 1
-    // TODO: in dev mode 0x004ab470 creates an empty 50 x 50 level.
+    if (m_devMode == 1) {
+        // The first player's character, and an empty level to start from.
+        SetCharacter(CHAR_MEATBOY);
+        g_editor->NewLevel(50, 50, "forest.lp");   // 0x004ab470
+    }
     g_graphics->SetViewportMode(m_devMode == 1 ? 0 : 1);
     new SMBPortal();
     // TODO: device callback 0x00468c70.
@@ -488,10 +502,15 @@ void GSuperMeatBoy::Init()
         RenderLayer_Add(g_resolutionLayer);
         m_state = GAMESTATE_INTRO;
     } else {
-        // TODO: 0x00469a30 shows the level.
+        ShowGame();   // 0x00469a30
         RenderLayer_Add(g_cutSceneManager);
         RenderLayer_Add(g_resolutionLayer);
         m_state = GAMESTATE_GAME;
+        g_levelUncovered = 1;
+        // The developer's keys. (F3, F4 and F5 open unfinished screens that
+        // are not rebuilt.)
+        if (g_keyboard)
+            g_keyboard->SetCallback(0x25, OnEditorKey, nullptr);   // F1
     }
     // TODO: 0x00512bd0(DAT_0070a20c); outside dev mode
     // 0x00462120 and 0x00453cf0; DAT_0070a1d8 = 1.
@@ -587,6 +606,13 @@ void SetAnimalLayerColour(const float* colour, float shaderParam)
 
 // 0x00468110: the M key turns every sound off, or back on (DAT_0070a278).
 static int g_soundMuted = 0;
+// F1 in the developer mode
+static void OnEditorKey(KeyState* key, void*)
+{
+    if (key->state == KEYSTATE_PRESSED)
+        g_editor->Toggle();   // 0x00469970
+}
+
 static void OnMuteKey(KeyState* key, void*)
 {
     if (key->state != KEYSTATE_PRESSED)
@@ -774,8 +800,11 @@ void GSuperMeatBoy::Update()
         // Only the pause menu runs (and the camera is left as it is).
         g_menu->Update();   // 0x004cdd00
         return;
+    case GAMESTATE_EDITOR:
+        g_editor->Update();   // 0x004b2800
+        break;
     default:
-        // TODO: the editor (1) and the other states.
+        // TODO: the other states.
         break;
     }
     GameCamera().Apply(1);   // 0x00504750(1)

@@ -31,8 +31,10 @@ void Mouse_Poll()
         return;
     static uint32_t s_last = Platform::Mouse_Time();
     Platform::MouseState state;
+    g_mouse->m_wheel = 0.0f;
     if (!Platform::Mouse_Read(g_window->Handle(), &state))
         return;
+    g_mouse->m_wheel = state.wheel;
     uint32_t now = Platform::Mouse_Time();
     int elapsed = (int)(now - s_last);
     s_last = now;

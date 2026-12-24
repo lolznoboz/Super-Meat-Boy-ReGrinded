@@ -72,4 +72,19 @@ std::vector<std::string> File_List(const char* folder, const char* extension)
     return names;
 }
 
+void File_MakeFolder(const char* folder)
+{
+    CreateDirectoryA(folder, nullptr);
+}
+
+bool File_CanWrite(const char* path)
+{
+    HANDLE file = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    CloseHandle(file);
+    return true;
+}
+
 } // namespace Platform

@@ -7,6 +7,7 @@
 #include "SMBChapter.h"
 #include "engine/GameInterface.h"
 
+class File;
 struct KeyState;
 
 namespace SMB_1 {
@@ -90,6 +91,8 @@ public:
     // 0x00467db0: replaces the player with the character m_character and,
     // unless `keepPosition` (1), puts it at the level start.
     void LoadPlayer(int keepPosition);
+    // The level from its start, after the editor has changed it.
+    void TryLevel();
     // The GAMESTATE_GAME part of 0x0046ab30: one step of the level.
     void UpdateLevel();
     // 0x004665c0: the character to play.
@@ -141,6 +144,10 @@ public:
     int m_devMode = 0;              // +0x370 "-devmode"
     char m_bossLevel = 0;           // +0x377 the level picked is the boss
 };
+
+// 0x0047bee0 (DAT_0070c18c): writes what ReadLevelTrailer reads, for the
+// newest version (7).
+void WriteLevelTrailer(File& file, TileLevel* level);
 
 // 0x00467ff0 / 0x00467ed0 through the game object (what the cutscene
 // player calls).

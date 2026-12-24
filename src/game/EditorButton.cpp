@@ -16,6 +16,7 @@ void EditorButton::Bind(FlashLibrary* library, FlashLibraryInstance* page, const
     if (!page || entry < 0)
         return;
     m_element = ((FlashMovieClip*)library->Entry(page->m_entry))->FindElement(entry);
+    m_entry = entry;
     if (textField && library->Entry(entry)->m_type == FLASH_EDITABLE_TEXTFIELD)
         m_field = ((FlashEditableTextField*)library->Entry(entry))->Field();
     if (!m_field)
@@ -31,7 +32,7 @@ void EditorButton::SetFrame(int frame)
 // 0x004aa9a0
 bool EditorButton::Hit() const
 {
-    if (!m_element || !g_mouse || !g_window)
+    if (!m_element || !m_enabled || !g_mouse || !g_window)
         return false;
     float x = g_mouse->m_x, y = -g_mouse->m_y;
     float width = (float)g_window->Width(), height = (float)g_window->Height();
@@ -46,18 +47,25 @@ bool EditorButton::Hit() const
 
 void EditorButton::Update(Pointer pointer)
 {
-    if (!m_element)
+    if (!m_element || !m_enabled)
         return;
     bool pressed = pointer == MOUSE && g_mouse && g_mouse->m_buttons[MOUSE_LEFT].state == KEYSTATE_PRESSED;
     if (pointer == MOUSE ? Hit() : pointer == PAD_ON_IT) {
         SetFrame(2);
+        if (m_hover)
+            m_hover(m_hoverArg);
         if (pressed)
             Click();
     } else {
-        if (pressed && m_field)
-            m_field->Unfocus();
+        if (pressed) {
+            m_latched = false;
+            if (m_field)
+                m_field->Unfocus();
+        }
         SetFrame(1);
     }
+    if (m_latched)
+        SetFrame(3);
     if (m_field)
         m_field->Update();
 }
@@ -69,6 +77,20 @@ void EditorButton::Click()
         m_click(m_clickArg);
 }
 
+void EditorButton::SetLatched(bool latched)
+{
+    m_latched = latched;
+    if (latched)
+        SetFrame(3);
+}
+
+void EditorButton::SetEnabled(bool enabled)
+{
+    m_enabled = enabled;
+    if (m_element)
+        m_element->m_entry = enabled ? m_entry : -1;
+}
+
 void EditorButton::Clear()
 {
     if (m_field)
@@ -78,7 +100,7 @@ void EditorButton::Clear()
 
 void EditorButton::Select()
 {
-    if (m_field)
+    if (m_field && m_field->m_enabled)
         m_field->Focus();
     SetFrame(3);
 }

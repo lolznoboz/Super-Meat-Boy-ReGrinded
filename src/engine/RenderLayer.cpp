@@ -167,6 +167,18 @@ void RenderLayer::InsertObject(RenderLayerObject* obj, RenderLayerObject* before
     obj->m_layer = this;
 }
 
+// 0x004f42c0
+void RenderLayer::InsertObjectAfter(RenderLayerObject* obj, RenderLayerObject* after)
+{
+    ScopedLock lock(m_lock);
+    RenderLayerObject* next = after ? after->m_next : m_first;
+    obj->m_prev = after;
+    obj->m_next = next;
+    if (after) after->m_next = obj; else m_first = obj;
+    if (next) next->m_prev = obj; else m_last = obj;
+    obj->m_layer = this;
+}
+
 // 0x004f4550
 void RenderLayer_Remove(RenderLayer* layer)
 {

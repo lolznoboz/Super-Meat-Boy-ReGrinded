@@ -527,13 +527,19 @@ int TileLevel::TileAt(const float* pos, int* column, int* row) const
 // ones start with the version.
 static void ReadHeader(File& file, uint32_t* magic, uint32_t* version)
 {
-    file.ReadValue(*magic);
+    file.ReadU32LE(*magic);
     if (*magic == kMagicTL01 || *magic == kMagicTL02) {
-        file.ReadValue(*version);
+        file.ReadU32LE(*version);
     } else {
         *version = *magic;
         *magic = 0xffffffff;
     }
+}
+
+static void ReadFloats(File& file, float* out, int count)
+{
+    for (int i = 0; i < count; ++i)
+        file.ReadF32LE(out[i]);
 }
 
 static std::string ReadName(File& file)
@@ -582,10 +588,9 @@ TileLevel* TileLevel::Load(File& file, TrailerReader trailer)
     uint32_t magic, version;
     ReadHeader(file, &magic, &version);
     level->m_paletteName = ReadName(file);
-    file.ReadValue(level->m_start[0]);
-    file.ReadValue(level->m_start[1]);
-    file.ReadValue(level->m_width);
-    file.ReadValue(level->m_height);
+    ReadFloats(file, level->m_start, 2);
+    file.ReadU16LE(level->m_width);
+    file.ReadU16LE(level->m_height);
 
     // The layers' colours and fog amounts, then their objects, come in
     // this order.
@@ -593,29 +598,23 @@ TileLevel* TileLevel::Load(File& file, TrailerReader trailer)
                                                 &level->m_layer2, &level->m_layer0, &level->m_layer1,
                                                 &level->m_layer6, &level->m_layer7 };
     for (LevelRenderLayer* layer : fileOrder) {
-        file.Read(layer->m_color, sizeof(layer->m_color));
-        file.ReadValue(layer->m_shaderParam);
+        ReadFloats(file, layer->m_color, 4);
+        file.ReadF32LE(layer->m_shaderParam);
     }
 
     // Tiles: one block for the three layers, run-length coded; each run
     // is a dword with the count in the top 10 bits.
     const int count = level->m_width * level->m_height;
-    LevelTile* tiles = new LevelTile[count * 3];
-    memset(tiles, 0, sizeof(LevelTile) * count * 3);
-    level->m_tileData[0] = tiles;
-    level->m_tileData[2] = tiles + count;
-    level->m_tileData[1] = tiles + count * 2;
-    level->m_layer0.m_tiles = level->m_tileData[0];
-    level->m_layer2.m_tiles = level->m_tileData[2];
-    level->m_layer1.m_tiles = level->m_tileData[1];
+    level->SetTiles(new LevelTile[count * 3](), count);
     LevelTile* fileTiles[NUM_TILE_LAYERS] = { level->m_tileData[0], level->m_tileData[2], level->m_tileData[1] };
     uint32_t runs[NUM_TILE_LAYERS] = {};
-    file.Read(runs, sizeof(runs));
+    for (uint32_t& n : runs)
+        file.ReadU32LE(n);
     for (int i = 0; i < NUM_TILE_LAYERS; ++i) {
         int at = 0;
         for (uint32_t r = 0; r < runs[i]; ++r) {
             uint32_t run = 0;
-            file.ReadValue(run);
+            file.ReadU32LE(run);
             uint32_t length = run >> 22;
             for (uint32_t n = 0; n < length && at < count; ++n)
                 fileTiles[i][at++] = run & 0x3fffff;
@@ -627,20 +626,27 @@ TileLevel* TileLevel::Load(File& file, TrailerReader trailer)
     // Objects
     level->m_objects = new TileLevelSetPiece[MAX_OBJECTS];
     uint32_t numObjects[NUM_LAYERS] = {};
-    file.Read(numObjects, sizeof(numObjects));
+    for (uint32_t& n : numObjects)
+        file.ReadU32LE(n);
     for (int list = 0; list < NUM_LAYERS; ++list) {
         for (uint32_t i = 0; i < numObjects[list]; ++i) {
             TileLevelSetPiece scratch;
             TileLevelSetPiece* obj = level->m_numObjects < MAX_OBJECTS ? &level->m_objects[level->m_numObjects] : &scratch;
-            file.Read(obj->m_position, 12);
-            file.Read(obj->m_scale, 8);
-            file.ReadValue(obj->m_rotation);
-            file.ReadValue(obj->m_id);
+            ReadFloats(file, obj->m_position, 3);
+            ReadFloats(file, obj->m_scale, 2);
+            file.ReadF32LE(obj->m_rotation);
+            file.ReadU16LE(obj->m_id);
             if (magic != 0xffffffff) {
-                file.ReadValue(obj->m_speed);
-                file.ReadValue(obj->m_timeOffset);
-                file.Read(&obj->m_interval, 8);   // and m_unk40
-                file.Read(&obj->m_delay, 8);      // and m_shotSpeed
+                file.ReadF32LE(obj->m_speed);
+                file.ReadF32LE(obj->m_timeOffset);
+                file.ReadF32LE(obj->m_interval);
+                file.ReadF32LE(obj->m_unk40);
+                uint32_t value = 0;
+                file.ReadU32LE(value);
+                obj->m_delay = (int32_t)value;
+                value = 0;
+                file.ReadU32LE(value);
+                obj->m_shotSpeed = (int32_t)value;
             }
             obj->m_level = level;
             if (obj != &scratch) {
@@ -650,8 +656,8 @@ TileLevel* TileLevel::Load(File& file, TrailerReader trailer)
         }
     }
 
-    file.Read(level->m_boundsMin, 8);
-    file.Read(level->m_boundsMax, 8);
+    ReadFloats(file, level->m_boundsMin, 2);
+    ReadFloats(file, level->m_boundsMax, 2);
     if (trailer)
         trailer(file, level, (int)version);   // DAT_0070c190
     level->m_loaded = 1;

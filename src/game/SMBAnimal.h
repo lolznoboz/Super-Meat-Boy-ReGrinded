@@ -86,6 +86,11 @@ public:
     // 0x004d8800: a new state; a walk picks a way point first.
     void SetState(int state);
 
+    // Where the level puts it, and its pull and speed there (the editor).
+    const float* Spawn() const { return m_spawn; }
+    float* SpawnGravity() { return m_spawnGravity; }
+    float* SpawnVelocity() { return m_spawnVelocity; }
+
     int  Type() const { return m_type; }
     int  Anim() const { return m_anim; }
     int  State() const { return m_state; }          // 0x004d59f0
@@ -159,6 +164,12 @@ public:
 
     size_t Count() const { return m_animals.size(); }             // 0x004d5b90
     SMBAnimal* At(int index) const { return m_animals[index]; }   // 0x004d59b0
+
+    // The editor's part.
+    void Remove(SMBAnimal* animal);              // 0x004d63d0
+    SMBAnimal* Nearest(const float* point);      // 0x004d5a10
+    bool HasType(int type) const;                // 0x004d62d0: the palette has clips of it
+    void DrawType(int type, const float* at);    // 0x004d5950: its first idle clip
 
 private:
     friend class SMBAnimal;

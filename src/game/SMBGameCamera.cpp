@@ -67,6 +67,22 @@ static void Lerp4(float* out, const float* a, const float* b, float t)   // 0x00
         out[i] = a[i] + (b[i] - a[i]) * t;
 }
 
+// 0x004627c0
+void SMBGameCamera::RemovePoint(CameraPoint* point)
+{
+    if (point->next)
+        point->next->prev = point->prev;
+    else
+        m_last = point->prev;
+    if (point->prev)
+        point->prev->next = point->next;
+    else
+        m_first = point->next;
+    if (m_current == point)
+        m_current = nullptr;
+    *point = CameraPoint();
+}
+
 void SMBGameCamera::Snap()
 {
     m_railTime = 0.0f;

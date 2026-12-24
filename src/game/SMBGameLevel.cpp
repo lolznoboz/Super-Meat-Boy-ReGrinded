@@ -113,6 +113,46 @@ static void ReadLevelTrailer(File& file, TileLevel* level, int version)
         level->m_paths.Load(file, level);   // 0x00514490 on DAT_0070c248
 }
 
+void WriteLevelTrailer(File& file, TileLevel* level)
+{
+    Lighting2D* lighting = g_game->m_lighting;
+    file.WriteU8(lighting ? (uint8_t)lighting->Count() : 0);   // 0x0046f1a0
+    for (int i = 0; lighting && i < Lighting2D::MAX_LIGHTS; ++i) {
+        const Light2D& light = lighting->Light(i);
+        if (light.type == LIGHT_OFF)
+            continue;
+        for (int k = 0; k < 3; ++k)
+            file.WriteF32LE(light.position[k]);
+        for (float c : light.colour)
+            file.WriteF32LE(c);
+        file.WriteF32LE(light.radius);
+        file.WriteF32LE(light.rotation);
+        file.WriteU32LE((uint32_t)light.type);
+    }
+    uint8_t points = 0;
+    for (const CameraPoint* point = LevelCamera().m_first; point; point = point->next)
+        ++points;
+    file.WriteU8(points);
+    for (const CameraPoint* point = LevelCamera().m_first; point; point = point->next) {
+        for (int k = 0; k < 3; ++k)
+            file.WriteF32LE(point->position[k]);
+        file.WriteF32LE(point->time);
+    }
+    SMBAnimals* animals = Animals_Current();
+    const uint32_t count = animals ? (uint32_t)animals->Count() : 0;
+    file.WriteU32LE(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        SMBAnimal* animal = animals->At((int)i);
+        file.WriteU32LE((uint32_t)animal->Type());
+        for (const float* pair : { animal->Spawn(), (const float*)animal->SpawnGravity(),
+                                   (const float*)animal->SpawnVelocity() }) {
+            file.WriteF32LE(pair[0]);
+            file.WriteF32LE(pair[1]);
+        }
+    }
+    level->m_paths.Save(file, level);   // 0x00515150
+}
+
 // 0x004665c0
 void GSuperMeatBoy::SetCharacter(int character)
 {
@@ -779,7 +819,6 @@ void GSuperMeatBoy::LoadSMBLevel(const char* name)
 {
     Log_Printf(g_engineLog, "Loading SMB Level: %s", name);
     Log::Indent(g_engineLog);
-    // TODO: in the editor (state 1) 0x004f1600.
     std::string path = std::string("Levels/") + name + ".smbl";
     // Teh Internets' levels: played, or in a saved replay. (Some have an
     // unused twin in gamedata.dat.)
@@ -799,13 +838,12 @@ void GSuperMeatBoy::LoadSMBLevel(const char* name)
     if (m_devMode != 1 && m_chapter.m_chapter != 9 && !(g_menu && g_menu->m_unk1038 == 1))   // 0x004c25b0
         PreloadPalette(0, 1);   // 0x00476440
     TileLevel* level = TileLevel::Load(path.c_str(), ReadLevelTrailer);   // 0x0050caa0
-    // TODO: in dev mode the popups "Level Loaded" / "Level Failed to Load"
-    // (0x005061e0); 0x004a9970 (the editor's palette); the editor's size
-    // (0x004b0e60).
     if (level)
         SetLevel(level);
-    // TODO: in the editor its layers are re-added (0x004f4550 / 0x004f3f50).
-    if (g_editor)
+    if (m_state == GAMESTATE_EDITOR)   // 0x005061e0
+        Editor_Notice(L"Load Level", level ? L"Level Loaded" : L"Level Failed to Load");
+    // (In the editor the original takes the name of a missing level too.)
+    if (g_editor && (level || m_state != GAMESTATE_EDITOR))
         g_editor->m_levelName = name;   // +0xac
     Log::Unindent(g_engineLog);
 }
@@ -899,6 +937,31 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
         g_portal->ResetRating();   // 0x004a0740, from 0x004e2870
     // TODO: the palette's +0xdb0 = 0 (0x00494030).
     g_recordPending = 1;
+    if (m_devMode && g_editor)
+        g_editor->OnLevelChanged();
+}
+
+void GSuperMeatBoy::TryLevel()
+{
+    if (m_characterChanged == 1)
+        LoadPlayer(0);   // 0x00467db0
+    g_levelPickups = 0;
+    g_hud->ResetTime();   // 0x00461560
+    RenderLayer* layer0 = m_level->Layer(0);
+    for (int i = 0; i < 4; ++i)
+        m_gameLayer->m_color[i] = layer0->m_color[i];
+    m_gameLayer->m_shaderParam = layer0->m_shaderParam;
+    SetAnimalLayerColour(layer0->m_color, layer0->m_shaderParam);
+    g_replayRecorder->Clear();           // 0x004bb590
+    g_replayRecorder->SetRecording(1);   // 0x004bb5e0
+    g_replayRecorder->ClearAttempt();    // 0x004bb610
+    g_recordPending = 1;
+    if (m_player) {
+        m_player->Reset();    // vtable +0x30
+        m_player->Appear();   // vtable +0x34
+        m_player->ResetDeaths();
+        m_player->BindKeys();   // 0x004e28e0
+    }
 }
 
 // ---------------------------------------------------------------------------

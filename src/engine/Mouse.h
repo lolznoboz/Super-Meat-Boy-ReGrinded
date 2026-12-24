@@ -1,6 +1,6 @@
 // The mouse (0x50 bytes, the mouse part of Src\Input.cpp), polled with the
-// other devices. Only Super Meat World's screens use it on the PC (and the
-// level editor, not rebuilt, whose wheel and movement are left out).
+// other devices. Only Super Meat World's screens and the level editor use
+// it on the PC. (Its movement, which nothing here needs, is left out.)
 #pragma once
 
 #include "Keyboard.h"
@@ -13,6 +13,9 @@ public:
     Mouse();   // 0x0051d370
     ~Mouse();
 
+    // How far the wheel turned since the last poll, away from the player
+    // above 0.
+    float    m_wheel = 0.0f;                 // +0x08
     // The pointer in the window, -1..1 (x to the right, y down).
     float    m_x = 0.0f;                     // +0x0c
     float    m_y = 0.0f;                     // +0x10

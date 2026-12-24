@@ -74,10 +74,13 @@ struct MouseState
     float x = 0.0f;
     float y = 0.0f;
     bool  buttons[3] = {};
+    float wheel = 0.0f;   // notches turned since the last read, away from the player above 0
 };
 
 // False while `window` (the system's handle) is not in front.
 bool Mouse_Read(void* window, MouseState* state);
+// The window says its wheel turned by `notches`.
+void Mouse_AddWheel(float notches);
 // Milliseconds, for how long the buttons are held.
 uint32_t Mouse_Time();
 

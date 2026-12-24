@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\SMBPalette.cpp (the parts that draw a level)
 #include "SMBPalette.h"
+#include "SMBEditor.h"
 #include "SMBMenu.h"
 #include "Lighting2D.h"
 #include "SMBAnimal.h"
@@ -414,6 +415,35 @@ bool SMBPalette::BandageCollected(int clip) const
     return record && (record->flags & LEVEL_BANDAGE) != 0;
 }
 
+// 0x0048ba60. (The original multiplies by the scale here, and its callers
+// do so again.)
+void SMBPalette::GetExtents(const TileLevelSetPiece* piece, float* half)
+{
+    half[0] = half[1] = 0.0f;
+    int index = piece->m_id & 0xff;
+    if (piece->m_id & 0x200)
+        return;
+    if (piece->m_id & 0x100) {
+        if (index >= (int)m_parallax.size())
+            return;
+        Texture* texture = m_parallax[index]->GetTexture();
+        half[0] = 100.0f * 1000.0f;
+        half[1] = (float)(uint16_t)texture->m_height / (float)(uint16_t)texture->m_width * 1000.0f;
+    } else if (piece->m_id & 0x1000) {
+        FlashLibraryInstance* clip = piece->m_id & 0x2000 ? m_obstacle : m_animation;
+        if (!clip || index >= clip->m_library->NumClips())
+            return;
+        clip->m_scale[0] = clip->m_scale[1] = 1.0f;
+        clip->m_skew[0] = clip->m_skew[1] = 0.0f;
+        clip->m_entry = index;
+        clip->m_time = piece->m_time;
+        float centre[2];
+        clip->GetExtents(&half[0], &half[1], centre);
+    } else if (m_setPieces && index < m_numSetPieces) {
+        m_setPieces->SpriteSize(index, &half[0], &half[1]);
+    }
+}
+
 // 0x00490b70, id & 0x200: a background, on its own fullscreen camera.
 void SMBPalette::DrawBackground(TileLevelSetPiece* obj)
 {
@@ -487,8 +517,8 @@ void SMBPalette::DrawParallax(TileLevelSetPiece* obj)
     g_graphics->SetPixelStage(SourceTexture(s), 1, SRC_CONSTANT2, 0, OP_LERP_X, OUT_NONE);
     g_graphics->SetPixelStage(SRC_OUTCOLOR, 0, SRC_CONSTANT2, 0, OP_LERP_Y, OUT_RESULT);
     RenderLayer* layer = obj->m_layer;
-    // TODO: in the editor (state 1) an object with no layer takes the
-    // colour of the layer being edited (DAT_0070a46c + 0x90).
+    if (!layer)   // what the editor is about to place: the layer being edited
+        layer = g_game->m_level->Layer(g_editor->Layer());
     float depth = fabsf(obj->m_position[2]);
     float fog[6] = { layer->m_color[0], layer->m_color[1], layer->m_color[2], layer->m_color[3], 0.002f, depth };
     g_graphics->SetShaderParams(layer->m_shaderParam, depth * 0.002f, 0.0f, 0.0f);

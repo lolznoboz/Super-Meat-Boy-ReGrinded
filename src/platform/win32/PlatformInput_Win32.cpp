@@ -25,13 +25,23 @@ PadKind Pad_Kind(int index)
     return PAD_KIND_XBOX360;
 }
 
-// The original reads the buttons through DirectInput and the pointer from
+static float g_wheel = 0.0f;   // turned since the last Mouse_Read
+
+void Mouse_AddWheel(float notches)
+{
+    g_wheel += notches;
+}
+
+// The original reads the buttons and the wheel through DirectInput and the pointer from
 // the system; here the system gives both.
 bool Mouse_Read(void* window, MouseState* state)
 {
     HWND hwnd = (HWND)window;
+    float wheel = g_wheel;
+    g_wheel = 0.0f;
     if (GetForegroundWindow() != hwnd)
         return false;
+    state->wheel = wheel;
     POINT point;
     RECT client;
     if (!GetCursorPos(&point) || !ScreenToClient(hwnd, &point) || !GetClientRect(hwnd, &client) ||

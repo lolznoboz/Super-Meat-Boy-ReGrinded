@@ -33,6 +33,7 @@ public:
     void SetText(const wchar_t* text);
 
     float m_halfSize[2] = {};   // +0x54 half the box
+    bool  m_enabled = true;     // +0x3c 0: the level editor's forms do not let it be clicked
 
 private:
     std::wstring m_text;                 // +0x28

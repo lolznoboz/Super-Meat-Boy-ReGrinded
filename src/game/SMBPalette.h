@@ -127,6 +127,16 @@ public:
     // Girl and the special tiles back), after a death and for the replay.
     // TODO: the obstacles' types, the bandages and the entities.
     void ResetLevel();
+    // The editor's part: how many there are of each thing it places.
+    int  NumTiles() const { return m_numTiles; }
+    int  NumSetPieces() const { return m_numSetPieces; }
+    int  NumParallax() const { return (int)m_parallax.size(); }
+    int  NumAnimations() const { return m_numAnimations; }
+    int  NumObstacles() const { return m_numObstacles; }
+    FlashLibrary* ObstacleLibrary() const { return m_obstacleLibrary; }
+    // 0x0048ba60 (vtable +0x1c): half the size of what `piece` shows, at
+    // scale 1.
+    void GetExtents(const TileLevelSetPiece* piece, float* half);
     // 0x0048cd40: whether `tile` stops light (any tile but the special
     // ones that have broken or are out).
     bool BlocksLight(const LevelTile* tile);

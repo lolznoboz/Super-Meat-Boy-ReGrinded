@@ -82,6 +82,9 @@ public:
     int32_t    m_delay = 0;           // +0x44 a shooter's milliseconds before it starts
     int32_t    m_shotSpeed = 0;       // +0x48 a butthole's speed added to its shots
     TileLevel* m_level = nullptr;     // +0x4c
+
+    // 0x004a5450: everything but the links to its layer and its level.
+    void CopyFrom(const TileLevelSetPiece& other);
 };
 
 // One point of an object's path (0x20 bytes): where the object is, its
@@ -107,8 +110,7 @@ struct LevelPath
 };
 
 // The level's moving objects (0x34 bytes, made by each level: 0x00513120;
-// the last made is DAT_0070c248). TODO: the editor's part (0x00513f30,
-// 0x00513ea0 / 0x00514c10 drawing a path, 0x00515150 saving).
+// the last made is DAT_0070c248).
 class LevelPaths
 {
 public:
@@ -123,6 +125,20 @@ public:
     void Update(float step);
     // 0x00514280
     LevelPath* Find(const TileLevelSetPiece* obj);
+
+    // The editor's part (LevelEdit.cpp).
+    enum { MAX_NODES = 10 };
+    // 0x00513b60: a path for `obj`, with its first point where it is.
+    LevelPath* Add(TileLevelSetPiece* obj);
+    // 0x00513a80
+    void Remove(const TileLevelSetPiece* obj);
+    // 0x00513f30: the first points follow the objects.
+    void MoveFirstNodes();
+    // 0x00513ea0 / 0x00514c10: every path as a line, `selected` in another
+    // colour, with its object at each of its points.
+    void Draw(const LevelPath* selected);
+    // 0x00515150
+    void Save(File& file, TileLevel* level) const;
 
     std::vector<LevelPath> m_paths;   // +0x18 count, +0x28 data
 };
@@ -172,6 +188,31 @@ public:
     // 0x0050c700: the palette name from a .smbl file's header.
     static std::string ReadPaletteName(const char* path);
     static std::string ReadPaletteName(File& file);
+
+    // What the editor does to a level (LevelEdit.cpp).
+    // 0x0050b6d0: an empty level with a border of tile 1.
+    static TileLevel* New(int width, int height);
+    // 0x0050c010: more cells around the ones there are; a level is never
+    // made smaller.
+    void Resize(int width, int height);
+    // 0x0050d460
+    void SetTile(int column, int row, LevelTile tile, int layer);
+    // 0x0050d3d0: a copy of `piece` in layer `layer`, in front of what is
+    // farther away; NULL when all MAX_OBJECTS are used.
+    TileLevelSetPiece* AddObject(const TileLevelSetPiece& piece, int layer);
+    // 0x0050d510
+    void RemoveObject(TileLevelSetPiece* object);
+    // One of m_objects (and not, say, the blood in layer 0).
+    bool Owns(const RenderLayerObject* object) const;
+    // 0x0050e0e0: the centre of the cell under `pos`; `step` 0.5 for
+    // cells half as big.
+    void SnapPoint(float* pos, float step) const;
+    // 0x0050c6a0
+    void CellCentre(int column, int row, float* centre) const;
+    // 0x0050daa0: writes a .smbl file, false if it cannot be made.
+    // `trailer` (the game's 0x0047bee0) writes what follows the objects.
+    typedef void (*TrailerWriter)(File& file, TileLevel* level);
+    bool Save(const char* path, const char* paletteName, int version, TrailerWriter trailer);
 
     // 0x0050fb80: the layer with index `index` (0..7).
     LevelRenderLayer* Layer(int index);
@@ -231,6 +272,10 @@ public:
     float        m_boundsMax[2] = { 1e8f, 1e8f };    // +0x1d40
     int          m_loaded = 0;                       // +0x1d48
     LevelPaths   m_paths;                            // allocated apart in the original (0x00513120)
+
+private:
+    // Takes over one block with the cells of the layers 0, 2 and 1.
+    void SetTiles(LevelTile* tiles, int count);
 };
 
 } // namespace SMB_1

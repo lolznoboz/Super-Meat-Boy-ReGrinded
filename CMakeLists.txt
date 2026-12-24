@@ -71,6 +71,9 @@ add_executable(SuperMeatBoy WIN32
     src/game/SMBChapter.cpp
     src/game/SMBChapterData.cpp
     src/game/SMBEditor.cpp
+    src/game/SMBEditorDraw.cpp
+    src/game/SMBEditorTools.cpp
+    src/game/SMBEditorForms.cpp
     src/game/SMBInstructions.cpp
     src/game/SMBPortal.cpp
     src/game/SMBPortalBrowser.cpp
@@ -115,6 +118,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Graphics.cpp
     src/engine/Keyboard.cpp
     src/engine/LevelBase.cpp
+    src/engine/LevelEdit.cpp
     src/engine/Input.cpp
     src/engine/Joystick.cpp
     src/engine/KeyCombo.cpp

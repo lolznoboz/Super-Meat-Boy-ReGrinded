@@ -30,6 +30,8 @@ public:
     void ResetPoints(const float* start);
     // 0x00462680: appends a point; NULL when all 100 are used.
     CameraPoint* AddPoint(const CameraPoint& point);
+    // 0x004627c0: takes a point out (the editor; never the first).
+    void RemovePoint(CameraPoint* point);
 
     // 0x00462a90 (from the render setup layer): moves towards its target
     // inside the level's bounds and sends the matrices.

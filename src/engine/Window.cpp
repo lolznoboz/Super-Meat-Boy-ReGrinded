@@ -1,5 +1,6 @@
 #include "Window.h"
 #include "Log.h"
+#include "platform/PlatformInput.h"
 
 Window* g_window = nullptr;   // DAT_00711dd8
 
@@ -10,6 +11,8 @@ LRESULT CALLBACK Window::DefaultProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (g_window && g_window->m_hwnd)
         ShowCursor(g_window->m_showCursor);
+    if (msg == WM_MOUSEWHEEL)
+        Platform::Mouse_AddWheel((float)GET_WHEEL_DELTA_WPARAM(wp) / (float)WHEEL_DELTA);
     if (msg == WM_CLOSE) {
         PostQuitMessage(0);
         return 0;

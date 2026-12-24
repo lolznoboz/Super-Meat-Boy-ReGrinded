@@ -26,4 +26,10 @@ uint32_t  File_ReadAt(ReadFile* file, uint64_t offset, void* dst, uint32_t size)
 // Empty if there is no such folder.
 std::vector<std::string> File_List(const char* folder, const char* extension);
 
+// Makes `folder` if there is none.
+void File_MakeFolder(const char* folder);
+// Whether a file can be written at `path`; makes an empty one if there is
+// none, and leaves one that exists as it is.
+bool File_CanWrite(const char* path);
+
 } // namespace Platform

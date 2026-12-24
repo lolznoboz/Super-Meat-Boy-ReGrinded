@@ -47,6 +47,8 @@ public:
     // 0x004f4370: puts `obj` before `before` (last if NULL). Unlike
     // AddObject, `obj` must not be in a layer already.
     void InsertObject(RenderLayerObject* obj, RenderLayerObject* before);
+    // 0x004f42c0: puts `obj` after `after` (first if NULL).
+    void InsertObjectAfter(RenderLayerObject* obj, RenderLayerObject* after);
 
     RenderLayerObject* m_first = nullptr;  // +0x04
     RenderLayerObject* m_last = nullptr;   // +0x08

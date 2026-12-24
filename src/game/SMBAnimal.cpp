@@ -964,6 +964,54 @@ bool SMBAnimals::HitsPlayer(const Bounds2D& box)
     return false;
 }
 
+// 0x004d63d0
+void SMBAnimals::Remove(SMBAnimal* animal)
+{
+    for (size_t i = 0; i < m_animals.size(); ++i) {
+        if (m_animals[i] == animal) {
+            m_animals.erase(m_animals.begin() + i);
+            delete animal;
+            return;
+        }
+    }
+}
+
+// 0x004d5a10
+SMBAnimal* SMBAnimals::Nearest(const float* point)
+{
+    SMBAnimal* nearest = nullptr;
+    float best = 1e8f;
+    for (SMBAnimal* animal : m_animals) {
+        float dx = animal->m_spawn[0] - point[0], dy = animal->m_spawn[1] - point[1];
+        float distance = dx * dx + dy * dy;
+        if (distance < best) {
+            best = distance;
+            nearest = animal;
+        }
+    }
+    return nearest;
+}
+
+// 0x004d62d0
+bool SMBAnimals::HasType(int type) const
+{
+    return !m_clips[type][ANIMAL_ANIM_IDLE].clips.empty();
+}
+
+// 0x004d5950
+void SMBAnimals::DrawType(int type, const float* at)
+{
+    FlashLibraryInstance* clip = Clip(m_clips[type][ANIMAL_ANIM_IDLE], 0);
+    if (!clip)
+        return;
+    clip->m_position[0] = at[0];
+    clip->m_position[1] = at[1];
+    clip->m_scale[0] = clip->m_scale[1] = 1.0f;
+    clip->m_skew[0] = clip->m_skew[1] = 0.0f;
+    clip->m_time = 0.0f;
+    clip->Render();
+}
+
 FlashLibraryInstance* SMBAnimals::Clip(ClipSet& set, int index)
 {
     if (index == -1)

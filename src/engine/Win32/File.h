@@ -88,6 +88,25 @@ public:
         return true;
     }
 
+    // The same for writing.
+    void WriteU8(uint8_t v) { Write(&v, 1); }
+    void WriteU16LE(uint16_t v)
+    {
+        uint8_t b[2] = { (uint8_t)v, (uint8_t)(v >> 8) };
+        Write(b, 2);
+    }
+    void WriteU32LE(uint32_t v)
+    {
+        uint8_t b[4] = { (uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24) };
+        Write(b, 4);
+    }
+    void WriteF32LE(float v)
+    {
+        uint32_t bits;
+        memcpy(&bits, &v, 4);
+        WriteU32LE(bits);
+    }
+
     uint32_t Size() const     { return m_size; }
     uint32_t Position() const { return m_pos; }
     // 0x00454140 / 0x00454120 / 0x00454100: seek, tell, rewind. Handle
