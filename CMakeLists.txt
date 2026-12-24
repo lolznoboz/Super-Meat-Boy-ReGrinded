@@ -105,6 +105,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/LevelBase.cpp
     src/engine/Input.cpp
     src/engine/Joystick.cpp
+    src/engine/KeyCombo.cpp
     src/engine/PopupMessage.cpp
     src/engine/UILabel.cpp
     src/engine/Loader.cpp

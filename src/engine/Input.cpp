@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include "Input.h"
 #include "Joystick.h"
+#include "KeyCombo.h"
 #include "Keyboard.h"
 #include "Engine.h"
 #include "Log.h"
@@ -209,7 +210,7 @@ void Input_Update()
     Input_PollPads();
     // TODO: the mouse (0x0052ef50).
     PollKeyboard();
-    // TODO: the rest of 0x00507000 steps the input module's mapped actions.
+    KeyCombo_Update();
 }
 
 // Part of 0x00461c90: a button of any pad went down this poll.

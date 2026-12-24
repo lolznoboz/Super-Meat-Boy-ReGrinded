@@ -330,6 +330,7 @@ public:
     void RefreshCharacterText();
     // The state 4 / 5 part of 0x004c6c30.
     void RenderCharacterMenu();
+    void UpdateCodeSound();
     CharacterMenuEntry& CharacterAt(int index) { return m_characters[index]; }   // 0x004c01c0
     int WrapCharacter(int index) const;
 
@@ -531,6 +532,9 @@ public:
     SMBCharSwitch         m_charSwitch;                     // +0xf48
     SMBPopupMenu*         m_popup = nullptr;                // +0x1000 the popup shown
     std::vector<std::wstring> m_messages;                   // +0x101c shown over the level menu, up to 31 characters each
+    // Bits 31 and 30 of +0x1038: "codesound" may still play, and plays.
+    int                   m_codeSoundReady = 0;
+    int                   m_codeSoundPlaying = 0;
     uint16_t              m_unk1038 = 0;                    // +0x1038 1: a replay from the replays popup plays
     class AudioCue*       m_worldMusic = nullptr;           // +0x874 audio/smbworldloop.wav
     SoundInstance         m_worldMusicInstance;             // +0x878

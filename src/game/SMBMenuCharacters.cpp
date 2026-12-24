@@ -2,12 +2,14 @@
 // level select and the level when more than one character is unlocked.
 #include "SMBMenu.h"
 #include "engine/Joystick.h"
+#include "engine/KeyCombo.h"
 #include "CutSceneManager.h"
 #include "SMBChapter.h"
 #include "SMBChapterData.h"
 #include "SuperMeatBoy.h"
 #include "MeatBoyCharactor.h"
 #include "ConsoleCharacters.h"
+#include "Achievements.h"
 #include "engine/Animation.h"
 #include "engine/Camera.h"
 #include "engine/Engine.h"
@@ -21,6 +23,30 @@ namespace SMB_1 {
 // DAT_006f79b4: the row's last turn: 0 towards the previous character,
 // 1 towards the next, 2 still (keys are only taken when still).
 static int g_characterRowTurn = 2;
+
+// The cheat codes, entered while the row is up (set up at the end of
+// 0x004be680). The words are spelled in engine key codes; other keys in
+// between do not matter. The character comes up whether or not it is
+// listed or unlocked.
+static KeyCombo g_codeUnused = {      // DAT_0070ade0: followed, but gives nothing
+    { { PADBUTTON_LB }, { PADBUTTON_LB }, { PADBUTTON_LB },
+      { PADBUTTON_B }, { PADBUTTON_B }, { PADBUTTON_B }, { PADBUTTON_X } }, 7, 2000, 0, 0 };
+static KeyCombo g_codeBrownie = {     // DAT_0070ae58
+    { { PADBUTTON_RB }, { PADBUTTON_RB }, { PADBUTTON_RB },
+      { PADBUTTON_B }, { PADBUTTON_B }, { PADBUTTON_B }, { PADBUTTON_X } }, 7, 2000, 0, 0 };
+static KeyCombo g_codeTofuBoy = {     // DAT_0070aeb8 "petaphile"
+    { { 0x61 }, { 0x20 }, { 0x7a }, { 0x0a }, { 0x61 }, { 0x36 }, { 0x38 }, { 0x3e }, { 0x20 } }, 9, 2500, 0, 1 };
+static KeyCombo g_codeGooBall = {     // DAT_0070af18 "ballgoo"
+    { { 0x12 }, { 0x0a }, { 0x3e }, { 0x3e }, { 0x34 }, { 0x5f }, { 0x5f } }, 7, 2500, 0, 1 };
+static KeyCombo g_codeTim = {         // DAT_0070ad60 "outatime"
+    { { 0x5f }, { 0x7c }, { 0x7a }, { 0x0a }, { 0x7a }, { 0x38 }, { 0x45 }, { 0x20 } }, 8, 2500, 0, 1 };
+static KeyCombo* const kCodes[] = { &g_codeBrownie, &g_codeUnused, &g_codeTofuBoy, &g_codeGooBall, &g_codeTim };
+
+// Brownie also needs chapter 4 open (0x004798a0).
+static bool BrownieCodeEntered()
+{
+    return g_codeBrownie.IsComplete() && g_chapterData->IsChapterUnlocked(4);
+}
 
 // The locdb rows of each character's pros, cons, name and game (the
 // switch in 0x004c4a30). A character missing here keeps the rows of the
@@ -221,7 +247,7 @@ void GSMBMenu::LoadCharacterMenu()
     }
     m_selectedCharacter = 0;
     RefreshCharacterText();
-    // TODO: +0x1038 |= 0x80000000 (the cheat code sound may play).
+    m_codeSoundReady = 1;
 }
 
 int GSMBMenu::WrapCharacter(int index) const
@@ -293,8 +319,7 @@ void GSMBMenu::OpenCharacterMenu()
     m_state = MENU_CHARACTERS_IN;
 }
 
-// 0x004cb8b0. TODO: the cheat code trackers (0x00506d60 on
-// DAT_0070ae58 ...); +0x101c and its list.
+// 0x004cb8b0. TODO: +0x101c and its list.
 void GSMBMenu::ShowCharacterMenu(int keepState)
 {
     UnbindMenuKeys();   // 0x004c69b0
@@ -308,6 +333,8 @@ void GSMBMenu::ShowCharacterMenu(int keepState)
         g_keyboard->SetCallback(0x76, OnCharacterSelect, nullptr);   // space
         g_keyboard->SetCallback(0x6c, OnCharacterSelect, nullptr);   // enter
     }
+    for (KeyCombo* code : kCodes)
+        KeyCombo_Watch(code);
     m_state = MENU_CHARACTERS;
     if (keepState == 0 && m_curtainOut)
         m_curtainOut->Restart();
@@ -362,17 +389,46 @@ void GSMBMenu::PickCharacter()
     }
 }
 
-// 0x004c9b10. TODO: the cheat codes typed on this screen pick a hidden
-// character instead (5, 0x14, 0xd, 0x1d; 0x00506b80 on DAT_0070ae58 ...).
+// 0x004c9b10. A cheat code entered on this screen picks its character
+// whichever one was selected.
 void GSMBMenu::StartWithCharacter()
 {
     CoverForLevel();   // 0x004ccfc0
     int character = CharacterAt(m_selectedCharacter).character;
+    if (BrownieCodeEntered())
+        character = CHAR_BROWNIE;
+    else if (g_codeTofuBoy.IsComplete())
+        character = CHAR_TOFUBOY;
+    else if (g_codeGooBall.IsComplete())
+        character = CHAR_GOOBALL;
+    else if (g_codeTim.IsComplete())
+        character = CHAR_TIM;
+    for (KeyCombo* code : kCodes)
+        KeyCombo_Forget(code);
     g_game->SetCharacter(character);   // 0x004665c0
 }
 
-// The state 4 / 5 part of 0x004c6c30. TODO: the cheat code sound
-// (0x004c6490, "codesound").
+// 0x004c6490: "codesound" plays once, until the menu is next loaded, when
+// a code is in; Tim's code has no sound. Tofu Boy's gives his achievement.
+void GSMBMenu::UpdateCodeSound()
+{
+    if (!m_codeSound || m_codeSoundReady == 0)
+        return;
+    if (BrownieCodeEntered() || g_codeTofuBoy.IsComplete() || g_codeGooBall.IsComplete())
+        m_codeSoundPlaying = 1;
+    if (g_codeTofuBoy.IsComplete())
+        Achievements_Unlock(ACH_CHAR_TOFU);   // 0x00456c70
+    if (m_codeSoundPlaying != 0) {
+        m_codeSound->Render();
+        if (!m_codeSound->IsPlaying()) {
+            m_codeSoundReady = 0;
+            m_codeSound->Restart();
+            m_codeSoundPlaying = 0;
+        }
+    }
+}
+
+// The state 4 / 5 part of 0x004c6c30.
 void GSMBMenu::RenderCharacterMenu()
 {
     Camera& camera = GameCamera();
@@ -417,6 +473,7 @@ void GSMBMenu::RenderCharacterMenu()
                 set(m_leftSlots[set_][i], faces[i]);
     }
 
+    UpdateCodeSound();
     if (m_selectIcon)
         SetButtonIcons(m_selectIcon->m_library, m_selectIcon);   // 0x004ccd40
     m_charSelect->Render();
