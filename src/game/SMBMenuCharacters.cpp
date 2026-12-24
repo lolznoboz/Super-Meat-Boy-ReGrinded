@@ -151,7 +151,9 @@ void GSMBMenu::LoadCharacterMenu()
             continue;
         bool console = IsConsoleCharacter(c);
         bool unlocked = CharacterUnlocked(c);   // 0x004798d0
-        if (!unlocked && !AlwaysListed(c) && !console)   // 0x00479910
+        // Alien Hominid is also listed while locked (not in the original,
+        // which leaves him out until he unlocks).
+        if (!unlocked && !AlwaysListed(c) && !console && c != CHAR_ALIENHOMINID)   // 0x00479910
             continue;
         CharacterMenuEntry entry;
         entry.character = c;
@@ -188,6 +190,12 @@ void GSMBMenu::LoadCharacterMenu()
                 snprintf(name, sizeof(name), "%i-locked", ConsolePcCounterpart(c) + 1);
                 entry.lockedClip = m_charLibrary->FindClipIndex(name);
             }
+        }
+        if (c == CHAR_ALIENHOMINID && entry.lockedClip == -1) {
+            // The PC data has no "28-locked": Josef's, who unlocks with
+            // him at 30 bandages, stands in.
+            snprintf(name, sizeof(name), "%i-locked", CHAR_MACHINARIUM + 1);
+            entry.lockedClip = m_charLibrary->FindClipIndex(name);
         }
         entry.unlocked = unlocked ? 1 : 0;
         entry.unk18 = 1;

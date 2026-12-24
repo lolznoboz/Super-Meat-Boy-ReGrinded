@@ -18,6 +18,8 @@
 #include "engine/PopupMessage.h"
 
 #include <stdio.h>
+#include <math.h>
+#include <algorithm>
 
 namespace SMB_1 {
 
@@ -329,89 +331,107 @@ void SMBControlsMenu::Render()
 // ---------------------------------------------------------------------------
 // Switch character
 
-// DAT_006f7a70: the thirteen faces: their element ("char<row>-<column>"),
-// the character (and the m_flags bit that unlocks it) and its name's row.
+// DAT_006f7a70: the faces: their element ("char<row>-<column>"), the
+// character (and the m_flags bit that unlocks it) and its name's row. The
+// original has the thirteen of "charselectidle"; the Characters setting
+// (not in the original) can pick Kyle's "charselectidle_console" or
+// "charselectidle_pcandconsole", with up to nineteen.
 struct CharSwitchFace
 {
     FlashLibraryInstance* element;
     int                   character;
     int                   nameRow;
 };
-static CharSwitchFace g_charSwitchFaces[13] = {
-    { nullptr, 0x00, 0x107 },   // Meat Boy
-    { nullptr, 0x0b, 0x10c },   // Commander Video
-    { nullptr, 0x10, 0x10d },   // Flywrench
-    { nullptr, 0x18, 0x104 },   // Ogmo
-    { nullptr, 0x12, 0x10f },   // Jill
-    { nullptr, 0x16, 0x10e },   // The Kid
-    { nullptr, 0x17, 0x12c },   // HeadCrab
-    { nullptr, 0x15, 0x130 },   // Josef
-    { nullptr, 0x0a, 0x132 },   // Naija
-    { nullptr, 0x0c, 0x134 },   // Runman
-    { nullptr, 0x13, 0x138 },   // Captain Viridian
-    { nullptr, 0x0e, 0x136 },   // Steve
-    { nullptr, 0x07, 0x10b },   // Meat Ninja
-};
-static const int kCharSwitchFaces = 13;
+static const int kMaxCharSwitchFaces = 19;
+static CharSwitchFace g_charSwitchFaces[kMaxCharSwitchFaces];
+static int g_charSwitchFaceCount = 0;
 
-// Not in the original: with only the console characters (the Characters
-// setting), a replaced PC character's face picks its console one. The
-// faces' pictures are the PC ones.
-static void SetCharSwitchSet()
-{
-    static const struct { int pc, console, nameRow; } kSwaps[] = {
-        { 0x17, 0x08, 0x114 },   // HeadCrab -> Gish
-        { 0x0a, 0x1d, 0x106 },   // Naija -> Tim
-        { 0x0c, 0x09, 0x105 },   // Runman -> Spelunky
-        { 0x13, 0x0f, 0x112 },   // Captain Viridian -> Pink Knight
-        { 0x0e, 0x11, 0x115 },   // Steve -> The Ninja
-    };
-    static CharSwitchFace pcFaces[kCharSwitchFaces];
-    static bool saved = false;
-    if (!saved) {
-        for (int i = 0; i < kCharSwitchFaces; ++i)
-            pcFaces[i] = g_charSwitchFaces[i];
-        saved = true;
-    }
-    for (int i = 0; i < kCharSwitchFaces; ++i) {
-        g_charSwitchFaces[i].character = pcFaces[i].character;
-        g_charSwitchFaces[i].nameRow = pcFaces[i].nameRow;
-        if (g_characterSet != CHARSET_CONSOLE)
-            continue;
-        for (const auto& swap : kSwaps) {
-            if (swap.pc == pcFaces[i].character) {
-                g_charSwitchFaces[i].character = swap.console;
-                g_charSwitchFaces[i].nameRow = swap.nameRow;
-            }
-        }
-    }
-}
+// Each face clip's character: "char1-*" and "char2-*" and "char3-1" are
+// the original's thirteen; "char4-*" are the console characters' faces
+// (Kyle's art; Alien Hominid is among them, as on the consoles).
+struct CharSwitchFaceInfo { const char* clip; int character; int nameRow; };
+static const CharSwitchFaceInfo kCharSwitchFaceInfo[] = {
+    { "char1-1", 0x00, 0x107 },   // Meat Boy
+    { "char1-2", 0x0b, 0x10c },   // Commander Video
+    { "char1-3", 0x10, 0x10d },   // Flywrench
+    { "char1-4", 0x18, 0x104 },   // Ogmo
+    { "char1-5", 0x12, 0x10f },   // Jill
+    { "char1-6", 0x16, 0x10e },   // The Kid
+    { "char2-1", 0x17, 0x12c },   // HeadCrab
+    { "char2-2", 0x15, 0x130 },   // Josef
+    { "char2-3", 0x0a, 0x132 },   // Naija
+    { "char2-4", 0x0c, 0x134 },   // Runman
+    { "char2-5", 0x13, 0x138 },   // Captain Viridian
+    { "char2-6", 0x0e, 0x136 },   // Steve
+    { "char3-1", 0x07, 0x10b },   // Meat Ninja
+    { "char4-1", 0x08, 0x114 },   // Gish
+    { "char4-2", 0x1b, 0x113 },   // Alien Hominid
+    { "char4-3", 0x1d, 0x106 },   // Tim
+    { "char4-4", 0x09, 0x105 },   // Spelunky
+    { "char4-5", 0x0f, 0x112 },   // Pink Knight
+    { "char4-6", 0x11, 0x115 },   // The Ninja
+};
 
 // 0x004d0100
 void SMBCharSwitch::Init()
 {
     Load(nullptr, "charselectidle");
-    SetCharSwitchSet();
     m_title = LocalizedText_Get(0xde);   // "Switch Character"
-    FlashMovieClip* clip = (FlashMovieClip*)m_library->Entry(m_idle->m_entry);   // 0x005016b0
     m_name = m_library->FindTextField("charname");
     m_bandageCount = m_library->FindTextField("bandagenumber");
+    m_setIdles[CHARSET_PC] = m_idle;
+    SetupFaces();
+}
+
+// The faces of the clip the Characters setting picks (in the original,
+// the part of 0x004d0100 after the text fields).
+void SMBCharSwitch::SetupFaces()
+{
+    m_set = g_characterSet;
+    static const char* const kClips[CHARSET_COUNT] = {
+        "charselectidle_pcandconsole", "charselectidle", "charselectidle_console",
+    };
+    int set = m_set;
+    if (m_library->FindClipIndex(kClips[set]) < 0)
+        set = CHARSET_PC;   // a data file without Kyle's clips
+    if (!m_setIdles[set])
+        m_setIdles[set] = m_library->FindMovieClip(kClips[set]);   // 0x00501800
+    m_idle = m_setIdles[set];
+    FlashMovieClip* clip = (FlashMovieClip*)m_library->Entry(m_idle->m_entry);   // 0x005016b0
     m_bandage = clip->FindElement(m_library->FindClipIndex("bandaid"), 0);   // 0x00501280, 0x005009f0
     m_dot1 = clip->FindElement(m_library->FindClipIndex("dot"), 1);
     m_dot2 = clip->FindElement(m_library->FindClipIndex("dot"), 0x11);
     m_page = clip->FindElement(m_library->FindClipIndex("page"), 0);
-    char name[16];
-    int face = 0;
-    for (int column = 1; column <= 6; ++column) {
-        snprintf(name, sizeof(name), "char%i-%i", 1, column);   // 0x0044b7e0
-        g_charSwitchFaces[face++].element = clip->FindElement(m_library->FindClipIndex(name), 0);
+
+    // The faces the clip places, in rows from the top, each left to right
+    // (the original's order for its own clip).
+    g_charSwitchFaceCount = 0;
+    for (const CharSwitchFaceInfo& info : kCharSwitchFaceInfo) {
+        FlashLibraryInstance* element = clip->FindElement(m_library->FindClipIndex(info.clip), 0);
+        if (!element || g_charSwitchFaceCount == kMaxCharSwitchFaces)
+            continue;
+        CharSwitchFace face = { element, info.character, info.nameRow };
+        // A PC face the set leaves out picks its console character.
+        if (!CharacterOffered(face.character)) {
+            int console = ConsoleReplacement(face.character);
+            for (const CharSwitchFaceInfo& other : kCharSwitchFaceInfo) {
+                if (other.character == console) {
+                    face.character = other.character;
+                    face.nameRow = other.nameRow;
+                }
+            }
+        }
+        g_charSwitchFaces[g_charSwitchFaceCount++] = face;
     }
-    for (int column = 1; column <= 6; ++column) {
-        snprintf(name, sizeof(name), "char%i-%i", 2, column);
-        g_charSwitchFaces[face++].element = clip->FindElement(m_library->FindClipIndex(name), 0);
-    }
-    snprintf(name, sizeof(name), "char%i-%i", 3, 1);
-    g_charSwitchFaces[face].element = clip->FindElement(m_library->FindClipIndex(name), 0);
+    std::stable_sort(g_charSwitchFaces, g_charSwitchFaces + g_charSwitchFaceCount,
+                     [](const CharSwitchFace& a, const CharSwitchFace& b) {
+                         float ay = a.element->m_position[1], by = b.element->m_position[1];
+                         if (fabsf(ay - by) > 8.0f)
+                             return ay > by;
+                         return a.element->m_position[0] < b.element->m_position[0];
+                     });
+    if (m_selection >= g_charSwitchFaceCount)
+        m_selection = 0;
 }
 
 // 0x004d11b0
@@ -477,6 +497,9 @@ void SMBCharSwitch::Open()
         PopupMessage_Show(desc);                 // 0x00454a20
         return;
     }
+    // The Characters setting may have changed since the faces were found.
+    if (m_set != g_characterSet)
+        SetupFaces();
     SMBPopupMenu::Open();
     ShowName();
     // TODO: in the race mode (DAT_0070aca8) only the racer's pad, with the
@@ -540,9 +563,10 @@ void SMBCharSwitch::MoveUp()
 // 0x004d0a00: Meat Ninja is skipped until he is unlocked.
 void SMBCharSwitch::MoveDown()
 {
+    int last = g_charSwitchFaceCount - 1;   // 12 in the original
     m_selection += 6;
-    if ((unsigned)m_selection >= 12)
-        m_selection = 12;
+    if (m_selection >= last)
+        m_selection = last;
     if (g_charSwitchFaces[m_selection].character == 7 && !g_chapterData->IsFlagSet(7))
         --m_selection;
     ShowName();
@@ -560,9 +584,10 @@ void SMBCharSwitch::MoveLeft()
 // 0x004d0af0
 void SMBCharSwitch::MoveRight()
 {
+    int last = g_charSwitchFaceCount - 1;   // 12 in the original
     m_selection += 1;
-    if ((unsigned)m_selection >= 12)
-        m_selection = 12;
+    if (m_selection >= last)
+        m_selection = last;
     if (g_charSwitchFaces[m_selection].character == 7 && !g_chapterData->IsFlagSet(7))
         --m_selection;
     ShowName();
@@ -583,7 +608,7 @@ void SMBCharSwitch::Pick()
 // locked), then the base's draw.
 void SMBCharSwitch::Render()
 {
-    for (int i = 0; i < kCharSwitchFaces; ++i) {
+    for (int i = 0; i < g_charSwitchFaceCount; ++i) {
         FlashLibraryInstance* element = g_charSwitchFaces[i].element;
         if (!element)
             continue;

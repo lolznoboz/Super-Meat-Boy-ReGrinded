@@ -119,6 +119,8 @@ public:
 private:
     // 0x004d11b0: the character's name, or "??????" while locked.
     void ShowName();
+    // The faces of the Characters setting's clip (not in the original).
+    void SetupFaces();
 
     class FlashTextField* m_name = nullptr;           // +0x4c "charname"
     class FlashTextField* m_bandageCount = nullptr;   // +0x50 "bandagenumber"
@@ -128,6 +130,10 @@ private:
     FlashLibraryInstance* m_page = nullptr;           // +0x60 "page"
     int                   m_selection = 0;            // +0x64
     int                   m_picked = 0;               // +0x68 1: the pause ends with "out"
+    // Not in the original: the setting the faces are for, and each
+    // setting's idle clip (CharacterSet order).
+    int                   m_set = -1;
+    FlashLibraryInstance* m_setIdles[3] = {};
 };
 
 // SMB_1::SMBStatisticsMenu (vtable 0x006854e8)
