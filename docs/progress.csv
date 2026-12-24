@@ -329,3 +329,4 @@ menu,Console character menu order and Tim's entry (not in original),src/game/SMB
 menu,Console characters' own menu faces from Kyle's charactermenu mod (prefix-on/off/locked/banned),src/game/SMBMenuCharacters.cpp,done
 menu,Characters setting (PC + Console / PC / Console); console characters unlock with their PC counterparts' bandage counts; console unlock messages,src/game/ConsoleCharacters.cpp,done
 0x004d0100,Switch Character popup follows the Characters setting (Kyle's console / pc+console clips; AH selectable); AH listed locked on the menu,src/game/SMBPopupMenu.cpp,done
+menu,Alien Hominid just before Josef (stepping right) in every Characters setting,src/game/SMBMenuCharacters.cpp,done

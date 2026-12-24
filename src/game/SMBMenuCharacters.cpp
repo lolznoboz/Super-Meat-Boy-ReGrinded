@@ -78,10 +78,18 @@ static const int kConsoleMenuOrder[] = {
     CHAR_NAIJA, CHAR_TIM, CHAR_COMMANDERVIDEO,
     CHAR_RUNMAN, CHAR_SPELUNKY, CHAR_GOOBALL, CHAR_MRMINECRAFT,
     CHAR_THENINJA, CHAR_FLYWRENCH, CHAR_JILL, CHAR_VVVVVV, CHAR_PINKKNIGHT,
-    CHAR_TOFUBOY, CHAR_MACHINARIUM, CHAR_THEKID, CHAR_HEADCRAB, CHAR_GISH,
-    CHAR_OGMO, CHAR_POTATOBOY, CHAR_MEATBOY_ENDING, CHAR_ALIENHOMINID,
+    CHAR_TOFUBOY, CHAR_MACHINARIUM, CHAR_ALIENHOMINID, CHAR_THEKID,
+    CHAR_HEADCRAB, CHAR_GISH, CHAR_OGMO, CHAR_POTATOBOY, CHAR_MEATBOY_ENDING,
     CHAR_SPRINTMEATBOY,
 };
+// The PC set's order: the original's 0-29, but with Alien Hominid just
+// before Josef stepping right (Kyle's choice; the original puts him
+// first, after Meat Boy).
+static const int kPcMenuOrder[] = {
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+    CHAR_MACHINARIUM, CHAR_ALIENHOMINID, 22, 23, 24, 25, 26, 28, 29,
+};
+static_assert(sizeof(kPcMenuOrder) / sizeof(kPcMenuOrder[0]) == 30, "every character once");
 static_assert(sizeof(kConsoleMenuOrder) / sizeof(kConsoleMenuOrder[0]) == 30, "every character once");
 
 // 0x00479910: characters listed even while locked.
@@ -143,7 +151,7 @@ void GSMBMenu::LoadCharacterMenu()
     char name[32];
     CharacterTexts texts = kCharacterTexts[0];
     for (int i = 0; i < 30; ++i) {
-        int c = g_characterSet == CHARSET_PC ? i : kConsoleMenuOrder[i];
+        int c = g_characterSet == CHARSET_PC ? kPcMenuOrder[i] : kConsoleMenuOrder[i];
         // The Characters setting (not in the original) leaves out one set
         // or the other; a console character is listed, locked, as its PC
         // one is.
