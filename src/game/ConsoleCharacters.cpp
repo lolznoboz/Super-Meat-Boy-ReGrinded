@@ -47,7 +47,9 @@ bool CharacterOffered(int character)
 {
     if (IsConsoleCharacter(character))
         return g_characterSet != CHARSET_PC;
-    if (ConsoleReplacement(character) != -1)
+    // Josef is PC only too (the consoles have Alien Hominid in his
+    // place), though no console character replaces him.
+    if (ConsoleReplacement(character) != -1 || character == CHAR_MACHINARIUM)
         return g_characterSet != CHARSET_CONSOLE;
     return true;
 }

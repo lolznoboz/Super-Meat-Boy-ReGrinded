@@ -24,7 +24,8 @@ int ConsolePcCounterpart(int character);
 int ConsoleReplacement(int pcCharacter);
 bool IsConsoleCharacter(int character);
 
-// Whether the character set in use offers this character.
+// Whether the character set in use offers this character (Console
+// leaves out the five replaced PC characters and Josef).
 bool CharacterOffered(int character);
 // Unlocked: a console character with its PC counterpart.
 bool CharacterUnlocked(int character);
