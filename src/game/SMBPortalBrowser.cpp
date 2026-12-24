@@ -6,6 +6,7 @@
 #include "engine/Camera.h"
 #include "engine/Engine.h"
 #include "engine/Graphics.h"
+#include "engine/Joystick.h"
 #include "engine/Keyboard.h"
 #include "engine/Mouse.h"
 #include "engine/UITextField.h"
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <math.h>
 #include <stdio.h>
 #include <thread>
 
@@ -158,6 +160,228 @@ void SMBLevelPortalInterface::Init()
 }
 
 // ---------------------------------------------------------------------------
+// The pad (not in the original)
+
+// As the other menus: held, after 240 ms and then every 120 ms.
+enum { PAD_FIRST_REPEAT = 240, PAD_REPEAT = 120 };
+
+template <int DIR>
+static void OnPadMove(KeyState* key, void* arg)
+{
+    static_cast<SMBLevelPortalInterface*>(arg)->PadMove(DIR, key);
+}
+static void OnPadAccept(KeyState* key, void* arg)
+{
+    if (key->state == KEYSTATE_PRESSED)
+        static_cast<SMBLevelPortalInterface*>(arg)->PadAccept();
+}
+static void OnPadBack(KeyState* key, void* arg)
+{
+    static_cast<SMBLevelPortalInterface*>(arg)->PadBack(key);
+}
+template <int STEP>
+static void OnPadTab(KeyState* key, void* arg)
+{
+    if (key->state == KEYSTATE_PRESSED)
+        static_cast<SMBLevelPortalInterface*>(arg)->PadChangeTab(STEP);
+}
+
+// Closing the page puts back what the level select had bound. A and B trade
+// places by themselves with the X / O setting.
+void SMBLevelPortalInterface::BindPads()
+{
+    Pads_SetPovCallback(PADPOV_UP, OnPadMove<PADPOV_UP>, this);
+    Pads_SetPovCallback(PADPOV_DOWN, OnPadMove<PADPOV_DOWN>, this);
+    Pads_SetPovCallback(PADPOV_LEFT, OnPadMove<PADPOV_LEFT>, this);
+    Pads_SetPovCallback(PADPOV_RIGHT, OnPadMove<PADPOV_RIGHT>, this);
+    Pads_SetButtonCallback(PADBUTTON_A, OnPadAccept, this);
+    Pads_SetButtonCallback(PADBUTTON_B, OnPadBack, this);
+    Pads_SetButtonCallback(PADBUTTON_LB, OnPadTab<-1>, this);
+    Pads_SetButtonCallback(PADBUTTON_RB, OnPadTab<1>, this);
+}
+
+SMBLevelPortalInterface::Grid SMBLevelPortalInterface::PadGrid()
+{
+    Grid grid;
+    auto add = [&grid](std::initializer_list<EditorButton*> buttons) {
+        std::vector<EditorButton*> row;
+        for (EditorButton* button : buttons)
+            if (button && button->Element())
+                row.push_back(button);
+        if (!row.empty())
+            grid.push_back(row);
+    };
+    auto used = [](Row& row) { return row.id != -1 ? &row.button : nullptr; };
+    if (m_idle == m_portalPage) {
+        add({ &m_recommended, &m_levelPortal, &m_chapterPortal, &m_search, &m_go });
+        add({ &m_name, &m_difficultyHead, &m_funFactor });
+        for (Row& row : m_lines)
+            add({ used(row) });
+        add({ &m_arrowLeft, &m_arrowRight });
+    } else if (m_idle == m_unknownPage) {
+        for (DifficultyBar& bar : m_difficultyBars)
+            add({ &bar.button });
+    } else {
+        for (int i = 0; i < FEATURED_ROWS; ++i)
+            add({ used(m_chapterBars[i]), used(m_levelBars[i]) });
+    }
+    return grid;
+}
+
+bool SMBLevelPortalInterface::FindPadButton(const Grid& grid, int* row, int* column)
+{
+    for (size_t r = 0; r < grid.size(); ++r) {
+        for (size_t c = 0; c < grid[r].size(); ++c) {
+            if (grid[r][c] == m_padButton) {
+                *row = (int)r;
+                *column = (int)c;
+                return true;
+            }
+        }
+    }
+    // The first line of a list, before the buttons over it.
+    m_padButton = m_idle == m_portalPage && m_lines[0].id != -1 ? &m_lines[0].button
+                  : grid.empty()                                ? nullptr
+                                                                : grid[0][0];
+    m_padColumn = -1000.0f;
+    return false;
+}
+
+bool SMBLevelPortalInterface::PadUsable() const
+{
+    return IsShown() && !m_loading && g_menuInputLock == 0 && g_levelInputLock == 0;
+}
+
+bool SMBLevelPortalInterface::Typing() const
+{
+    return m_search.Field() && m_search.Field()->Focused();
+}
+
+bool SMBLevelPortalInterface::PadTakeOver()
+{
+    if (g_mouse) {
+        m_padMouse[0] = g_mouse->m_x;
+        m_padMouse[1] = g_mouse->m_y;
+    }
+    bool before = m_padUsed;
+    m_padUsed = true;
+    return !before;
+}
+
+void SMBLevelPortalInterface::CheckMouse()
+{
+    if (!m_padUsed || !g_mouse)
+        return;
+    // A few pixels, so that a knock on the desk doesn't count.
+    if (fabsf(g_mouse->m_x - m_padMouse[0]) > 0.01f || fabsf(g_mouse->m_y - m_padMouse[1]) > 0.01f ||
+        g_mouse->m_buttons[MOUSE_LEFT].state == KEYSTATE_PRESSED)
+        m_padUsed = false;
+}
+
+void SMBLevelPortalInterface::PadMove(int dir, KeyState* key)
+{
+    bool pressed = key->state == KEYSTATE_PRESSED;
+    if (!pressed && key->state != KEYSTATE_HELD)
+        return;
+    if (pressed) {
+        m_padRepeat = PAD_FIRST_REPEAT;
+    } else {
+        m_padRepeat -= g_engine->TimeStepMs();
+        if (m_padRepeat >= 1)
+            return;
+        m_padRepeat = PAD_REPEAT;
+    }
+    if (!PadUsable())
+        return;
+    if (Typing())
+        m_search.Clear();
+    Grid grid = PadGrid();
+    int row = 0, column = 0;
+    // After the mouse, the first press only shows what is picked.
+    if (PadTakeOver() | !FindPadButton(grid, &row, &column))
+        return;
+    if (dir == PADPOV_LEFT || dir == PADPOV_RIGHT) {
+        column += dir == PADPOV_LEFT ? -1 : 1;
+        if (column < 0 || column >= (int)grid[row].size())
+            return;
+        m_padButton = grid[row][column];
+        m_padColumn = m_padButton->Element()->m_position[0];
+        return;
+    }
+    // Round from one end to the other, but only with a new press.
+    int rows = (int)grid.size();
+    row += dir == PADPOV_UP ? -1 : 1;
+    if ((row < 0 || row >= rows) && !pressed)
+        return;
+    row = (row + rows) % rows;
+    float nearest = 0.0f;
+    m_padButton = nullptr;
+    for (EditorButton* button : grid[row]) {
+        float distance = fabsf(button->Element()->m_position[0] - m_padColumn);
+        if (!m_padButton || distance < nearest) {
+            m_padButton = button;
+            nearest = distance;
+        }
+    }
+}
+
+void SMBLevelPortalInterface::PadAccept()
+{
+    if (!PadUsable())
+        return;
+    int row = 0, column = 0;
+    if (PadTakeOver() | !FindPadButton(PadGrid(), &row, &column))
+        return;
+    if (Typing()) {
+        // The search is typed on the keyboard; A then looks for it.
+        m_search.Clear();
+        m_go.Click();
+        return;
+    }
+    m_padButton->Click();
+}
+
+void SMBLevelPortalInterface::PadBack(KeyState* key)
+{
+    if (key->state != KEYSTATE_PRESSED)
+        return;
+    if (Typing()) {
+        m_search.Clear();
+        return;
+    }
+    OnLevelBack(key, nullptr);
+}
+
+// Also while a page is loading: its answer is then no longer waited for.
+void SMBLevelPortalInterface::PadChangeTab(int step)
+{
+    if (!IsShown() || g_menuInputLock != 0 || g_levelInputLock != 0)
+        return;
+    PadTakeOver();
+    m_search.Clear();
+    m_padButton = nullptr;
+    int tab = m_idle == m_featuredPage ? 0 : m_idle == m_portalPage ? 1 : 2;
+    Tabs& tabs = tab == 0 ? m_featuredTabs : tab == 1 ? m_portalTabs : m_unknownTabs;
+    EditorButton* buttons[3] = { &tabs.featured, &tabs.levels, &tabs.unknown };
+    buttons[(tab + step + 3) % 3]->Click();
+}
+
+void SMBLevelPortalInterface::UpdateButton(EditorButton& button)
+{
+    button.Update(!m_padUsed               ? EditorButton::MOUSE
+                  : &button == m_padButton ? EditorButton::PAD_ON_IT
+                                           : EditorButton::PAD_ELSEWHERE);
+}
+
+void SMBLevelPortalInterface::ShowPicked(EditorButton& button)
+{
+    if (m_padUsed && &button == m_padButton)
+        button.Highlight();
+    else
+        button.Select();
+}
+
+// ---------------------------------------------------------------------------
 // Up and away
 
 // 0x0049d4c0
@@ -172,7 +396,11 @@ void SMBLevelPortalInterface::Open()
                        : g_portal->m_mode;
     m_title = L"";
     SMBSelectionMenu::Open();
-    Pads_SetButtonCallback(PADBUTTON_B, OnLevelBack, nullptr);   // 0x004c8d80
+    BindPads();   // (the original: only B, 0x004c8d80)
+    m_padRepeat = PAD_FIRST_REPEAT;
+    m_padUsed = false;
+    if (Input_PromptPad() >= 0)
+        PadTakeOver();
     if (g_keyboard)
         g_keyboard->SetCallback(0x23, OnLevelBack, nullptr);
     if (g_portal->m_mode != PORTAL_UNKNOWN)
@@ -354,9 +582,9 @@ void SMBLevelPortalInterface::ClickRow(Row& row)
 
 void SMBLevelPortalInterface::UpdateTabs(Tabs& tabs)
 {
-    tabs.featured.Update();
-    tabs.levels.Update();
-    tabs.unknown.Update();
+    UpdateButton(tabs.featured);
+    UpdateButton(tabs.levels);
+    UpdateButton(tabs.unknown);
 }
 
 // 0x004a0ee0. A click can change the page or the state, so each step ends
@@ -371,38 +599,43 @@ void SMBLevelPortalInterface::Update()
         ShowResults();
         return;
     }
+    CheckMouse();
+    if (m_padUsed) {
+        int row, column;
+        FindPadButton(PadGrid(), &row, &column);
+    }
     if (m_idle == m_portalPage) {
         for (Row& row : m_lines)
             if (row.id != -1)
-                row.button.Update();
+                UpdateButton(row.button);
         UpdateTabs(m_portalTabs);
         for (EditorButton* button : { &m_levelPortal, &m_chapterPortal, &m_recommended, &m_num, &m_name,
                                       &m_difficultyHead, &m_funFactor, &m_tileSetHead, &m_charHead, &m_arrowLeft,
                                       &m_arrowRight, &m_go, &m_search })
-            button->Update();
-        m_portalTabs.levels.Select();
+            UpdateButton(*button);
+        ShowPicked(m_portalTabs.levels);
         if (g_portal->m_mode == PORTAL_LEVELS)
-            m_levelPortal.Select();
+            ShowPicked(m_levelPortal);
         else if (g_portal->m_mode == PORTAL_CHAPTERS)
-            m_chapterPortal.Select();
+            ShowPicked(m_chapterPortal);
         else if (g_portal->m_mode == PORTAL_RECOMMENDED)
-            m_recommended.Select();
+            ShowPicked(m_recommended);
         if (m_idle != m_portalPage)
             m_search.Clear();
     } else if (m_idle == m_unknownPage) {
         UpdateTabs(m_unknownTabs);
         for (DifficultyBar& bar : m_difficultyBars)
-            bar.button.Update();
-        m_unknownTabs.unknown.Select();
+            UpdateButton(bar.button);
+        ShowPicked(m_unknownTabs.unknown);
     } else {
         UpdateTabs(m_featuredTabs);
         for (Row& row : m_chapterBars)
             if (row.id != -1)
-                row.button.Update();
+                UpdateButton(row.button);
         for (Row& row : m_levelBars)
             if (row.id != -1)
-                row.button.Update();
-        m_featuredTabs.featured.Select();
+                UpdateButton(row.button);
+        ShowPicked(m_featuredTabs.featured);
     }
 }
 
@@ -485,7 +718,16 @@ void SMBLevelPortalInterface::Render()
         m_loadingClip->Render();
         std::this_thread::sleep_for(std::chrono::milliseconds(3));   // Sleep(3)
     }
-    if (m_cursor && g_mouse && g_window) {
+    if (m_padUsed) {
+        // These hardly light up, so the arrow points at them.
+        bool dim = m_padButton == &m_search || m_padButton == &m_go || m_padButton == &m_arrowLeft ||
+                   m_padButton == &m_arrowRight;
+        if (m_cursor && dim && m_idle == m_portalPage && !m_loading) {
+            m_cursor->m_position[0] = m_padButton->Element()->m_position[0] + 5.0f;
+            m_cursor->m_position[1] = m_padButton->Element()->m_position[1] - 15.0f;
+            m_cursor->Render();
+        }
+    } else if (m_cursor && g_mouse && g_window) {
         float width = (float)g_window->Width(), height = (float)g_window->Height();
         m_cursor->m_position[0] = g_mouse->m_x * 426.5f + 5.0f;
         m_cursor->m_position[1] = g_mouse->m_y * -240.0f - 15.0f;

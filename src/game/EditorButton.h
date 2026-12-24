@@ -20,8 +20,15 @@ public:
     // 0x004b0290 (the click part)
     void OnClick(Callback fn, void* arg) { m_click = fn; m_clickArg = arg; }
 
+    // Who works the buttons (a pad can't in the original).
+    enum Pointer { MOUSE, PAD_ON_IT, PAD_ELSEWHERE };
+
     // 0x004b23f0 / 0x004b27e0
-    void Update();
+    void Update(Pointer pointer = MOUSE);
+    // Picked and its callback called, as a click does.
+    void Click();
+    // Frame 2.
+    void Highlight() { SetFrame(2); }
     // 0x004b1df0 and frame 1, or the keyboard given back.
     void Clear();
     // Frame 3, or the keyboard taken (vtable +0x18).

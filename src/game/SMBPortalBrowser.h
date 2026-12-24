@@ -2,6 +2,10 @@
 // 0x00681768, 0x3368 bytes): Super Meat World's browser, "portal.am". Three
 // pages worked with the mouse: the featured chapters and levels, the lists,
 // and "Enter the Unknown". B or escape goes back to the world map.
+//
+// Not in the original, where a pad only goes back: the stick or the d-pad
+// picks a button of the page, A clicks it and the bumpers change tabs. The
+// mouse takes over again when it is moved or clicked.
 #pragma once
 
 #include "EditorButton.h"
@@ -9,6 +13,7 @@
 #include "SMBSelectionMenu.h"
 
 #include <memory>
+#include <vector>
 
 namespace SMB_1 {
 
@@ -24,6 +29,12 @@ public:
     void Render() override;   // 0x004a0240
 
     bool IsShown() const { return (m_flags & 0x3ff) != 0; }
+    // The pad's buttons; `dir` is a PadPov, `step` 1 or -1.
+    void PadMove(int dir, KeyState* key);
+    void PadAccept();
+    void PadBack(KeyState* key);
+    void PadChangeTab(int step);
+
     // The chapter or level clicked.
     int SelectedId() const { return m_selected ? m_selected->id : -1; }
 
@@ -69,6 +80,24 @@ private:
     // 0x004a0540: `clip` filled up to `value` of 5.
     void DrawBar(FlashLibraryInstance* clip, float value);
 
+    // The buttons of the page a pad can pick, in rows from the top.
+    typedef std::vector<std::vector<EditorButton*>> Grid;
+    Grid PadGrid();
+    // Whether the pad can work the page now.
+    bool PadUsable() const;
+    // m_padButton is one of `grid`'s: where, or false with the page's first
+    // choice picked instead.
+    bool FindPadButton(const Grid& grid, int* row, int* column);
+    // Takes over from the mouse; false if the pad already had the page.
+    bool PadTakeOver();
+    // Gives the page back to a mouse that moved or clicked.
+    void CheckMouse();
+    void BindPads();
+    void UpdateButton(EditorButton& button);
+    // Frame 3 for the list or tab that is shown.
+    void ShowPicked(EditorButton& button);
+    bool Typing() const;
+
     static SMBLevelPortalInterface* Self(void* arg) { return static_cast<SMBLevelPortalInterface*>(arg); }
 
     enum { LIST_ROWS = 10, FEATURED_ROWS = 5, DIFFICULTIES = 5 };
@@ -91,6 +120,13 @@ private:
         EditorButton button;
         float        difficulty = 0.0f;
     } m_difficultyBars[DIFFICULTIES];
+    // The pad (not in the original).
+    bool          m_padUsed = false;       // the pad works the page, not the mouse
+    EditorButton* m_padButton = nullptr;   // the one picked
+    float         m_padColumn = 0.0f;      // where up and down try to stay
+    int           m_padRepeat = 0;         // ms until a held direction moves again
+    float         m_padMouse[2] = {};      // where the mouse was left
+
     int  m_start = 0;        // +0x3320
     int  m_reversed = 0;     // +0x3324
     int  m_order = 0;        // +0x3328

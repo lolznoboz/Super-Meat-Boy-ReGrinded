@@ -32,6 +32,11 @@ body with `auth=TOKEN` last. Plain HTTP, as in the original.
   turns for ever.
 * Downloaded levels are checked (`Portal_CheckLevel`) before they are
   loaded, since anyone could upload one and plain HTTP can be altered.
+* A gamepad works the browser. In the original it can only go back. The
+  stick or d-pad picks a button of the page (up from the top wraps to the
+  bottom), A clicks it, B goes back and the bumpers change tabs. The X / O
+  setting applies. A on the search box lets the keyboard type; A again
+  searches and B stops typing. Moving the mouse takes over again.
 * Not rebuilt: uploading and the race mode's `racechapter`.
 
 As in the original: the "Tile Set", number and character headings and the

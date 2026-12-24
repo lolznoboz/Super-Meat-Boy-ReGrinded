@@ -44,18 +44,15 @@ bool EditorButton::Hit() const
            y > (position[1] - halfHeight) / 240.0f && y < (position[1] + halfHeight) / 240.0f;
 }
 
-void EditorButton::Update()
+void EditorButton::Update(Pointer pointer)
 {
     if (!m_element)
         return;
-    bool pressed = g_mouse && g_mouse->m_buttons[MOUSE_LEFT].state == KEYSTATE_PRESSED;
-    if (Hit()) {
+    bool pressed = pointer == MOUSE && g_mouse && g_mouse->m_buttons[MOUSE_LEFT].state == KEYSTATE_PRESSED;
+    if (pointer == MOUSE ? Hit() : pointer == PAD_ON_IT) {
         SetFrame(2);
-        if (pressed) {
-            Select();
-            if (m_click)
-                m_click(m_clickArg);
-        }
+        if (pressed)
+            Click();
     } else {
         if (pressed && m_field)
             m_field->Unfocus();
@@ -63,6 +60,13 @@ void EditorButton::Update()
     }
     if (m_field)
         m_field->Update();
+}
+
+void EditorButton::Click()
+{
+    Select();
+    if (m_click)
+        m_click(m_clickArg);
 }
 
 void EditorButton::Clear()

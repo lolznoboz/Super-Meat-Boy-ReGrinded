@@ -26,6 +26,7 @@ public:
     // menus, and gives it back.
     void Focus();
     void Unfocus();
+    bool Focused() const { return m_focused; }
 
     const std::wstring& Text() const { return m_text; }
     // 0x0051dfe0
