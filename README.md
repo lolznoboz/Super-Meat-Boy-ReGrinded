@@ -111,7 +111,9 @@ docs/TEH_INTERNETS.md.
 
 `SuperMeatBoy_recon.exe -devmode` starts in an empty level; F1 goes to the
 editor and back to playing. Levels are written to `Levels\<name>.smbl` next to
-the exe, and one with the name of a level of the game is used in its place.
+the exe. The editor loads those first, then the game's own levels by name
+("1-1"). In the normal game a level of your own replaces the game's when it is
+put in an archive in `mods` (see above).
 
 - Left button places (tiles: hold to draw), right button erases a tile, or picks
   a light, animal or camera point. Shift + drag selects, control + drag takes

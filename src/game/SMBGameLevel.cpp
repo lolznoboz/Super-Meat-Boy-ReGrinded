@@ -31,6 +31,7 @@
 #include "engine/Audio.h"
 #include "engine/PopupMessage.h"
 #include "engine/Win32/File.h"
+#include "platform/PlatformFile.h"
 
 #include <stdlib.h>
 #include <string>
@@ -832,12 +833,33 @@ void GSuperMeatBoy::LoadSMBLevel(const char* name)
         Log::Unindent(g_engineLog);
         return;
     }
-    std::string palette = TileLevel::ReadPaletteName(path.c_str());   // 0x0050c700
+    // In the developer mode a level saved from the editor comes before the
+    // one of the same name in gamedata.dat. (The original always opens the
+    // game's own, so that what was saved cannot be loaded again.)
+    FileDesc desc;
+    desc.path = path.c_str();
+    if (m_devMode == 1) {
+        if (Platform::ReadFile* loose = Platform::File_OpenRead(path.c_str())) {
+            desc.noPackage = 1;
+            Platform::File_Close(loose);
+        }
+    }
+    // (A name typed in the editor may be of no level at all.)
+    const bool found = desc.noPackage == 1 || m_state != GAMESTATE_EDITOR || File::Exists(path.c_str(), 0);
+    std::string palette;
+    if (found) {
+        File file(desc);
+        palette = TileLevel::ReadPaletteName(file);   // 0x0050c700
+    }
     if (!palette.empty())
         SMBPalette_Load(palette.c_str());   // 0x00469430
     if (m_devMode != 1 && m_chapter.m_chapter != 9 && !(g_menu && g_menu->m_unk1038 == 1))   // 0x004c25b0
         PreloadPalette(0, 1);   // 0x00476440
-    TileLevel* level = TileLevel::Load(path.c_str(), ReadLevelTrailer);   // 0x0050caa0
+    TileLevel* level = nullptr;
+    if (found) {
+        File file(desc);
+        level = TileLevel::Load(file, ReadLevelTrailer);   // 0x0050caa0
+    }
     if (level)
         SetLevel(level);
     if (m_state == GAMESTATE_EDITOR)   // 0x005061e0
