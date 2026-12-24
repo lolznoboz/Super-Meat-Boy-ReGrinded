@@ -281,6 +281,28 @@ The export cuts functions short at a `free` it believes never returns
 (`0x0051b9e0` and the end of `0x004be680` are examples): check the
 disassembly when a function seems to stop early.
 
+## The level editor
+
+`-devmode` starts it (`0x00467060`: an empty 50 x 50 level, F1 is bound to
+`0x00469970`). Its toolbar and forms are clips of `editor.am`.
+
+| Address | What | Rebuilt in |
+|---|---|---|
+| `0x00469970` | F1: game <-> editor (`0x004a5a80` in, `0x004a7800` out) | `src/game/SMBEditor.cpp` |
+| `0x004b2800` | a step: view, wheel, keys | `SMBEditor.cpp` |
+| `0x004b10c0` .. `0x004b1c10` | the eight modes | `SMBEditor.cpp` |
+| `0x004b0960` .. `0x004b0dc0` | the eight layers | `SMBEditor.cpp` |
+| `0x004ab470` / `0x0050b6d0` | new level | `SMBEditor.cpp`, `src/engine/LevelEdit.cpp` |
+| `0x004ad620` | drawing | `src/game/SMBEditorDraw.cpp` |
+| `0x004afcf0` / `0x004ac430` / `0x004ac120` / `0x004ac370` / `0x004ac080` | left button: tiles, objects, camera, lights, animals | `src/game/SMBEditorTools.cpp` |
+| `0x004a1ab0` / `0x004b2460` | a form / its step | `src/game/SMBEditorForms.cpp` |
+| `0x004af5c0` / `0x0050daa0` / `0x0047bee0` / `0x00515150` | save: the engine's part, the game's trailer, the paths | `SMBEditorForms.cpp`, `LevelEdit.cpp`, `SMBGameLevel.cpp` |
+
+The writer was checked by loading and saving 406 of the version 7 levels in
+`gamedata.dat`: every field, tile, object, light, camera point, animal and path
+came out the same. Not rebuilt: uploading a level or chapter (needs a Steam
+login; without one the original shows the same notice).
+
 ## Achievements and leaderboards
 
 Steam did both in the original. Here `src/platform/PlatformServices.h`

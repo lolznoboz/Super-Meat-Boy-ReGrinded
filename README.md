@@ -107,6 +107,28 @@ the folder `Levels/TehInternets` next to the exe; "Worlds" in the settings
 picks whether the map has that world, Super Meat World or both. See
 docs/TEH_INTERNETS.md.
 
+## Level editor
+
+`SuperMeatBoy_recon.exe -devmode` starts in an empty level; F1 goes to the
+editor and back to playing. Levels are written to `Levels\<name>.smbl` next to
+the exe, and one with the name of a level of the game is used in its place.
+
+- Left button places (tiles: hold to draw), right button erases a tile, or picks
+  a light, animal or camera point. Shift + drag selects, control + drag takes
+  out of the selection, delete deletes.
+- The wheel changes the brush. Tiles: shift the shape, control turns, tab turns
+  the texture, space flips. Others: shift depth, control size, space turns,
+  tab flips.
+- T tiles, H objects, Z props, Y animated props, X parallax, L lights,
+  N animals, C camera; 1 to 8 the layer.
+- W A S D move, Q and E zoom, B puts the start under the pointer, "`" snaps.
+- Tiles: F fills the selection, R replaces what is there, G picks the tile
+  under the pointer. Objects: G waypoints. Control + C and V copy and paste.
+- Control + N, L, S: new, load, save. F9 saves again, F2 the layer's colour,
+  F5 a camera point, F6 a light, F8 properties, F10 a bigger level.
+- Upload and Create Chapter need Steam, which this version does not use: they
+  only say so.
+
 ## Status
 
 - [x] Data loaders ported from SMB_PS3 and checked against the PC data (see docs/FORMATS.md)

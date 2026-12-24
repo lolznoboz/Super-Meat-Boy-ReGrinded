@@ -1,6 +1,7 @@
 // SuperMeatBoy\Src\SMBMenu.cpp: the pause menu, "help & options" (on the
 // title and in the pause menu), and the menus' message boxes.
 #include "SMBMenu.h"
+#include "SMBEditor.h"
 #include "SMBInstructions.h"
 #include "engine/Joystick.h"
 #include "CutSceneManager.h"
@@ -285,6 +286,13 @@ void GSMBMenu::PauseSelect()
         OpenPopup(&m_charSwitch);
         break;
     case PAUSE_MAP:
+        if (g_game->m_devMode == 1) {
+            // Trying a level: back to the editor. (In the original this
+            // ends in a black screen, as the map is never loaded.)
+            g_game->ClosePauseMenu();
+            g_editor->Toggle();
+            break;
+        }
         // TODO: the race mode skips the level instead (0x00479480,
         // 0x00477f40, 0x00466250).
         AskYesNo(TEXT_RETURN_TO_MAP, TEXT_RETURN_TO_MAP_TEXT, OnReturnToMapYes,
@@ -303,6 +311,10 @@ void GSMBMenu::PauseSelect()
         ShowPauseHelp();
         break;
     case PAUSE_EXIT:
+        if (g_game->m_devMode == 1) {
+            AskYesNo(TEXT_CONFIRM_EXIT, TEXT_CONFIRM_EXIT_TEXT, [](void*) { g_game->RequestQuit(); }, PopupMessage_Close);
+            break;
+        }
         // DAT_0070acf8 = 1 (the online mode); the race mode also sets the
         // rich presence (0x00456f70).
         AskYesNo(TEXT_RETURN_TO_TITLE, TEXT_RETURN_TO_TITLE_TEXT, OnReturnToTitleYes,

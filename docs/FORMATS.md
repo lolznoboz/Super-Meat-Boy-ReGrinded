@@ -64,7 +64,7 @@ f32  startPos[3]   Meat Boy spawn point (x, y); z = camera distance (zoom), e.g.
        v5/v6: u32 unk; u32 n; n x { u32 type; f32 x; f32 y; }
        v7: u32 unk; u32 n; n x 28-byte records { u32 type; f32 x, y, z(0), -550, f, f }
             followed by further lists (moving saws / paths)
-"TEND"             footer on TL02 files
+"TEND"             footer on TL02 files (written as the u32 0x54454E44)
 ```
 
 The runtime offsets (`u2C`, `id10`, ...) are the field offsets in the 360
