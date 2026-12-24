@@ -20,6 +20,7 @@ ResourcePool::~ResourcePool()
 // 0x00508790 (tracked = 1): adds a slot with an empty name.
 void ResourcePool::Track(void* resource)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
     Slot slot = {};
     slot.resource = resource;
     m_slots.push_back(slot);
@@ -28,6 +29,7 @@ void ResourcePool::Track(void* resource)
 // 0x00509060
 void ResourcePool::Untrack(void* resource)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
     for (size_t i = 0; i < m_slots.size(); ++i) {
         if (m_slots[i].resource == resource) {
             m_slots.erase(m_slots.begin() + i);
@@ -39,6 +41,7 @@ void ResourcePool::Untrack(void* resource)
 // 0x005091d0: copies 0x80 bytes of name into the resource's slot.
 bool ResourcePool::SetName(void* resource, const char* name)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
     for (Slot& slot : m_slots) {
         if (slot.resource == resource) {
             strncpy(slot.name, name, NAME_SIZE - 1);
@@ -52,6 +55,7 @@ bool ResourcePool::SetName(void* resource, const char* name)
 // 0x00508b50
 void* ResourcePool::Find(const char* name) const
 {
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
     for (const Slot& slot : m_slots)
         if (strcmp(slot.name, name) == 0)
             return slot.resource;

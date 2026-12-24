@@ -23,7 +23,7 @@ public:
     void Open(const char* path);
 
     // 0x0044c730: writes g_logBuffer with the current indent.
-    void WriteBuffer();
+    void WriteText(const char* text);
 
     // 0x0044c870 / 0x0044c880
     static void Indent(Log* log)   { if (log) ++log->m_indent; }

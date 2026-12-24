@@ -18,7 +18,7 @@
 // DAT_006bc278: format index -> D3DFORMAT
 static const D3DFORMAT kTextureFormats[] = { D3DFMT_R8G8B8, D3DFMT_A8R8G8B8, D3DFMT_A16B16G16R16F };
 
-static int g_textureCount = 0;   // DAT_0070c2b4
+static volatile LONG g_textureCount = 0;   // DAT_0070c2b4
 
 namespace SMB_1 {
 
@@ -170,7 +170,7 @@ SMB_1::Texture* Texture_Create(TextureDesc& desc)
     desc.created = 1;
     if (desc.fileName)
         g_resourcePool->SetName(tex, desc.fileName);
-    ++g_textureCount;
+    InterlockedIncrement(&g_textureCount);
     Log_Printf(g_engineLog, "Finished Creating Texture");
     return tex;
 }

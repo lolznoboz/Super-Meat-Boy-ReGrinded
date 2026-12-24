@@ -25,6 +25,7 @@
 #include "engine/Engine.h"
 #include "engine/Graphics.h"
 #include "engine/Keyboard.h"
+#include "engine/Loader.h"
 #include "engine/Log.h"
 #include "engine/PropertiesFile.h"
 #include "engine/Registry.h"
@@ -480,10 +481,12 @@ void GSuperMeatBoy::Init()
         RenderLayer_Add(g_resolutionLayer);
         m_state = GAMESTATE_GAME;
     }
-    // TODO: 0x00512bd0(DAT_0070a20c); outside dev mode 0x00511180,
+    // TODO: 0x00512bd0(DAT_0070a20c); outside dev mode
     // 0x00462120 and 0x00453cf0; DAT_0070a1d8 = 1.
-    if (m_devMode == 0)
+    if (m_devMode == 0) {
+        Loader_WaitAll();   // 0x00511180
         g_engine->StopLoadingThread();   // 0x004f8470
+    }
 }
 
 // 0x00467ff0

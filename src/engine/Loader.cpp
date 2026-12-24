@@ -31,7 +31,7 @@ LoaderState& State()
     return s;
 }
 
-int g_loaderGroup = 0;   // DAT_0070c220
+volatile LONG g_loaderGroup = 0;   // DAT_0070c220
 
 // 0x00510af0
 DWORD WINAPI JobThread(LPVOID param)
@@ -63,7 +63,7 @@ LoaderJob* NewJob()
 // 0x00510850
 int Loader_NewGroup()
 {
-    return ++g_loaderGroup;
+    return (int)InterlockedIncrement(&g_loaderGroup);
 }
 
 // 0x00510690
@@ -94,6 +94,24 @@ void Loader_Start(const LoaderJobDesc& desc)
     }
 }
 
+// Waits for copies of the jobs' thread handles, so that Loader_Update can
+// free a job meanwhile. The original waits while still holding the lock;
+// waiting outside it lets a finishing job take the lock to mark itself done.
+static void WaitFor(const std::vector<HANDLE>& waits)
+{
+    for (HANDLE h : waits) {
+        WaitForSingleObject(h, INFINITE);
+        CloseHandle(h);
+    }
+}
+
+static void AddWait(std::vector<HANDLE>& waits, const LoaderJob* job)
+{
+    HANDLE copy = nullptr;
+    if (DuplicateHandle(GetCurrentProcess(), job->thread, GetCurrentProcess(), &copy, SYNCHRONIZE, FALSE, 0))
+        waits.push_back(copy);
+}
+
 // 0x00510ff0
 void Loader_WaitGroup(int group, int waitAll)
 {
@@ -102,11 +120,41 @@ void Loader_WaitGroup(int group, int waitAll)
     std::vector<HANDLE> waits;
     for (LoaderJob* job : s.jobs) {
         if (job->thread && !job->finished && job->group == group && (job->blocking == 1 || waitAll == 1))
-            waits.push_back(job->thread);
+            AddWait(waits, job);
     }
     LeaveCriticalSection(&s.lock);
-    // The original waits while still holding the lock; waiting outside it
-    // lets a finishing job take the lock to mark itself done.
-    for (HANDLE h : waits)
-        WaitForSingleObject(h, INFINITE);
+    WaitFor(waits);
+}
+
+// 0x00511180. The original first sleeps 30 ms.
+void Loader_WaitAll()
+{
+    LoaderState& s = State();
+    EnterCriticalSection(&s.lock);
+    std::vector<HANDLE> waits;
+    for (const LoaderJob* job : s.jobs)
+        if (job->thread && !job->finished)
+            AddWait(waits, job);
+    LeaveCriticalSection(&s.lock);
+    WaitFor(waits);
+}
+
+// 0x00510e70
+void Loader_Update()
+{
+    LoaderState& s = State();
+    EnterCriticalSection(&s.lock);
+    for (size_t i = 0; i < s.jobs.size();) {
+        LoaderJob* job = s.jobs[i];
+        if (!job->finished) {
+            ++i;
+            continue;
+        }
+        if (job->thread)
+            CloseHandle(job->thread);
+        CloseHandle(job->doneEvent);
+        delete job;
+        s.jobs.erase(s.jobs.begin() + i);
+    }
+    LeaveCriticalSection(&s.lock);
 }

@@ -1,5 +1,6 @@
 // Loading and showing a level (SuperMeatBoy\Src\SuperMeatBoy.cpp and
 // SMBChapter.cpp).
+#include "PalettePreload.h"
 #include "SuperMeatBoy.h"
 #include "CutSceneManager.h"
 #include "engine/Joystick.h"
@@ -23,6 +24,7 @@
 #include "engine/Engine.h"
 #include "engine/Keyboard.h"
 #include "engine/LevelBase.h"
+#include "engine/Loader.h"
 #include "engine/Log.h"
 #include "engine/Audio.h"
 #include "engine/PopupMessage.h"
@@ -136,7 +138,7 @@ void GSuperMeatBoy::LoadPlayer(int keepPosition)
         m_player = nullptr;
     }
     m_player = LoadCharacterSlot(m_character, 0, 0);
-    // TODO: 0x00511180.
+    Loader_WaitAll();   // 0x00511180
     if (keepPosition != 1) {
         if (m_character == CHAR_MEATNINJA)
             g_ninjaNotice = 1;
@@ -647,6 +649,21 @@ void GSuperMeatBoy::ShowGame()
     Log_Printf(g_engineLog, "Finished Showing Game");
 }
 
+// 0x00476440
+void GSuperMeatBoy::PreloadPalette(int first, int async)
+{
+    // TODO: the online chapter (9) takes its levels from DAT_0070a3fc.
+    int index = first == 1 ? 0 : g_levelIndex + 1;
+    if (index >= m_chapter.NumLevelsOnSide())   // 0x00470bb0
+        index = 0;
+    const ChapterLevel* level = m_chapter.Level(index, 0xb);
+    if (!level)
+        return;
+    const std::string palette = TileLevel::ReadPaletteName((std::string("Levels/") + level->file + ".smbl").c_str());
+    if (!palette.empty())
+        PalettePreload_Start(palette.c_str(), async);   // 0x0048d580
+}
+
 // 0x00474c90 (the chapter's own levels; the race mode, the online
 // chapter and the warp zones are TODO).
 bool GSuperMeatBoy::LoadNextLevel()
@@ -680,7 +697,8 @@ void GSuperMeatBoy::LoadSMBLevel(const char* name)
     std::string palette = TileLevel::ReadPaletteName(path.c_str());   // 0x0050c700
     if (!palette.empty())
         SMBPalette_Load(palette.c_str());   // 0x00469430
-    // TODO: outside dev mode and the online chapter, 0x00476440(0, 1).
+    if (m_devMode != 1 && m_chapter.m_chapter != 9 && !(g_menu && g_menu->m_unk1038 == 1))   // 0x004c25b0
+        PreloadPalette(0, 1);   // 0x00476440
     TileLevel* level = TileLevel::Load(path.c_str(), ReadLevelTrailer);   // 0x0050caa0
     // TODO: in dev mode the popups "Level Loaded" / "Level Failed to Load"
     // (0x005061e0); 0x004a9970 (the editor's palette); the editor's size

@@ -65,6 +65,10 @@ public:
     // to the next one; false if there is none. Only a chapter's own levels
     // are rebuilt.
     bool LoadNextLevel();
+    // 0x00476440 (the chapter at +0x50): makes the palette of the side's
+    // first level, or of the one after the level being loaded, ahead of
+    // time (PalettePreload.h).
+    void PreloadPalette(int first, int async);
     // 0x004aab80: logs "Loading SMB Level: %s"; Levels/<name>.smbl with
     // its palette.
     void LoadSMBLevel(const char* name);

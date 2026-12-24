@@ -2,6 +2,7 @@
 #include "engine/Engine.h"
 #include "engine/GameLocalizedText.h"
 #include "engine/Log.h"
+#include "PalettePreload.h"
 #include "SuperMeatBoy.h"
 
 #include <string.h>
@@ -32,6 +33,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE /*prev*/, LPSTR commandLine, in
 
     while (g_engine->Run()) {
     }
+    // Not in the original: the threads that load ahead end before the engine.
+    game->m_chapter.DropBossIntro();
+    SMB_1::PalettePreload_Drop();
     delete g_engine;
     return 0;
 }

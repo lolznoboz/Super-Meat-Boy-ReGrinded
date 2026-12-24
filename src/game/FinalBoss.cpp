@@ -14,6 +14,7 @@
 #include "engine/Animation.h"
 #include "engine/Audio.h"
 #include "engine/Engine.h"
+#include "engine/Loader.h"
 #include "engine/Log.h"
 
 namespace SMB_1 {
@@ -196,7 +197,7 @@ void FinalBoss::Update()
     desc.showLayers = 0;
     g_cutSceneManager->Play(desc);                 // 0x00463f40
     m_credits = new SMBCreditRoll(g_chapter->m_darkBoss == 0 ? 1 : 0);   // 0x004bbd50
-    // TODO: 0x00511180.
+    Loader_WaitAll();   // 0x00511180
     g_engine->StopLoadingThread();                 // 0x004f8470
 }
 

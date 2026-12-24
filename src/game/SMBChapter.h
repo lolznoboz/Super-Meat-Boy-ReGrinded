@@ -12,6 +12,7 @@
 
 #include <stdint.h>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace SMB_1 {
@@ -153,8 +154,9 @@ public:
 
     // The bosses (SMBChapter.cpp). The original loads both cutscenes ahead
     // of time on threads of their own (0x00477200 when the level select
-    // opens, 0x00477250 when the boss is made); here the intro is loaded
-    // when it is asked for.
+    // opens, 0x00477250 when the boss is made); here only the intro is.
+    // 0x00477200
+    void PreloadBossIntro();
     // 0x00475660: plays the chapter's boss intro and, behind it, makes the
     // boss and starts its music.
     void PlayBossIntro(CutSceneDone onFinished);
@@ -196,6 +198,9 @@ public:
     std::string m_introPath;              // +0x29c "<art>/Intro/<intro>"
     FlashLibrary*         m_introLibrary = nullptr;   // +0x2b4
     FlashLibraryInstance* m_introClip = nullptr;      // +0x2b8
+    void LoadBossIntro();   // 0x00475660 with `preload` 1
+    void WaitBossIntro();
+    std::thread m_bossIntroThread;        // DAT_0070a2f4
     std::string m_bossIntro;              // +0x2bc
     FlashLibrary*         m_bossIntroLibrary = nullptr;   // +0x2d4
     FlashLibraryInstance* m_bossIntroClip = nullptr;      // +0x2d8

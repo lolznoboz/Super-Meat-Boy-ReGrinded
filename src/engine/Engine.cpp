@@ -15,6 +15,7 @@
 #include "OverridePackages.h"
 #include "GameInterface.h"
 #include "GameLocalizedText.h"
+#include "Loader.h"
 #include "Log.h"
 #include "PopupMessage.h"
 #include "Registry.h"
@@ -504,7 +505,8 @@ DWORD WINAPI Engine::LoadingThreadMain(void* param)
 // rebuilt; the pads, sound and UI updates are TODO.
 void Engine::Update()
 {
-    // SteamAPI_RunCallbacks, 0x00510e70 (loader), 0x004539b0 (input) ...
+    // SteamAPI_RunCallbacks, 0x004539b0 (input) ...
+    Loader_Update();   // 0x00510e70
     StepTiming();
     if (!m_ticked)
         return;

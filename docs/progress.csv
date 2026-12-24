@@ -335,3 +335,11 @@ FUN_00506d60,KeyCombo_Watch,src/engine/KeyCombo.cpp,done
 FUN_00506fa0,KeyCombo_Forget,src/engine/KeyCombo.cpp,done
 FUN_00506b80,KeyCombo::IsComplete,src/engine/KeyCombo.cpp,done
 FUN_004c6490,SMBMenu::UpdateCodeSound,src/game/SMBMenuCharacters.cpp,done
+FUN_0048d580,PalettePreload_Start,src/game/PalettePreload.cpp,done
+FUN_0048ba20,PalettePreload_Take,src/game/PalettePreload.cpp,done
+FUN_0048d470,PalettePreload_Take,src/game/PalettePreload.cpp,done
+FUN_0048e530,PalettePreload_Drop,src/game/PalettePreload.cpp,done
+FUN_00476440,GSuperMeatBoy::PreloadPalette,src/game/SMBGameLevel.cpp,done
+FUN_00477200,SMBChapter::PreloadBossIntro,src/game/SMBChapter.cpp,done
+FUN_00511180,Loader_WaitAll,src/engine/Loader.cpp,done
+FUN_00510e70,Loader_Update,src/engine/Loader.cpp,done

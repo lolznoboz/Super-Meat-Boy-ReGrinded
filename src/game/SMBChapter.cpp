@@ -15,6 +15,7 @@
 #include "engine/AudioEffects.h"
 #include "engine/Engine.h"
 #include "engine/Keyboard.h"
+#include "engine/Loader.h"
 #include "engine/Log.h"
 #include "engine/PropertiesFile.h"
 
@@ -123,6 +124,7 @@ void SMBChapter::Load(int chapter)
     const char* path = chapter >= 1 && chapter <= 9 ? kChapterFiles[chapter] : nullptr;
     if (!path)
         return;
+    DropBossIntro();   // its thread reads m_bossIntro
 
     PropertiesFile file;
     file.Load(path, 0);
@@ -602,14 +604,36 @@ int BossCutSceneSkipPressed(void*)
     return PlayerPad()->m_anyPressed == 1 ? 1 : 0;
 }
 
+// 0x00475660(.., 1)
+void SMBChapter::LoadBossIntro()
+{
+    if (m_bossIntro.empty())
+        return;
+    m_bossIntroLibrary = new FlashLibrary(m_bossIntro.c_str());   // 0x004fd200
+    m_bossIntroClip = m_bossIntroLibrary->CreateInstance(0);      // 0x00501760
+}
+
+// 0x00477200 (its thread runs 0x00471020)
+void SMBChapter::PreloadBossIntro()
+{
+    if (m_chapter >= 7)
+        return;
+    DropBossIntro();
+    m_bossIntroThread = std::thread([this] { LoadBossIntro(); });
+}
+
+void SMBChapter::WaitBossIntro()
+{
+    if (m_bossIntroThread.joinable())
+        m_bossIntroThread.join();
+}
+
 // 0x00475660
 void SMBChapter::PlayBossIntro(CutSceneDone onFinished)
 {
-    DropBossIntro();
-    if (!m_bossIntro.empty()) {
-        m_bossIntroLibrary = new FlashLibrary(m_bossIntro.c_str());   // 0x004fd200
-        m_bossIntroClip = m_bossIntroLibrary->CreateInstance(0);      // 0x00501760
-    }
+    WaitBossIntro();
+    if (!m_bossIntroClip)
+        LoadBossIntro();
     CutSceneDesc desc;
     desc.width = 640.0f;
     desc.height = 480.0f;
@@ -628,7 +652,7 @@ void SMBChapter::PlayBossIntro(CutSceneDone onFinished)
     Boss_Create(-1);                 // 0x004f1600
     g_game->SetCharacter(0);         // 0x004665c0: always Meat Boy
     g_game->LoadPlayer(1);           // 0x00467db0
-    // TODO: 0x00511180.
+    Loader_WaitAll();   // 0x00511180
     g_engine->StopLoadingThread();   // 0x004f8470
     PlayLevelMusic();                // 0x00475d30
 }
@@ -636,6 +660,7 @@ void SMBChapter::PlayBossIntro(CutSceneDone onFinished)
 // 0x00470630
 void SMBChapter::DropBossIntro()
 {
+    WaitBossIntro();
     delete m_bossIntroClip;
     m_bossIntroClip = nullptr;
     delete m_bossIntroLibrary;   // 0x004ff110
@@ -692,7 +717,7 @@ void SMBChapter::PlayBossOutro(CutSceneDone onFinished)
         g_game->SetCharacter(0x1a);
         g_game->LoadPlayer(1);
     }
-    // TODO: 0x00511180.
+    Loader_WaitAll();   // 0x00511180
     g_engine->StopLoadingThread();   // 0x004f8470
 }
 
@@ -824,7 +849,7 @@ void SMBChapter::ActivateWarp(WarpZone* warp, int glitch)
         std::string path = PlatformPath((std::string("/LevelPalettes/") + m_warp->intro).c_str());   // 0x00453d80
         delete m_warp->introLibrary;
         m_warp->introLibrary = new FlashLibrary(path.c_str());   // 0x004fd200
-        // TODO: 0x00511180.
+        Loader_WaitAll();   // 0x00511180
         g_engine->StopLoadingThread();   // 0x004f8470
     }
     if (m_warp && m_warp->index != 4)
@@ -857,7 +882,8 @@ void SMBChapter::StartWarpIntro()
         StopLevelMusic();   // 0x004771b0
         m_side = m_warp->index + 2;
         g_chapterData->m_side = m_side;   // 0x0047b920
-        // TODO: 0x00476440(1, 0) preloads the zone's first level; 0x00511180.
+        g_game->PreloadPalette(1, 0);   // 0x00476440: the zone's first level
+        Loader_WaitAll();   // 0x00511180
         g_engine->StopLoadingThread();   // 0x004f8470
     }
     Log::Unindent(g_engineLog);
@@ -950,7 +976,7 @@ void SMBChapter::WarpGameOver()
     desc.clearScreen = 1;
     g_cutSceneManager->Play(desc);
     g_menu->LoadLevelMenu(m_chapter);   // 0x004c2be0
-    // TODO: 0x00511180.
+    Loader_WaitAll();   // 0x00511180
     g_engine->StopLoadingThread();   // 0x004f8470
 }
 
@@ -1012,7 +1038,7 @@ void SMBChapter::FinishWarp()
         }
     }
     g_menu->LoadLevelMenu(m_chapter);   // 0x004c2be0
-    // TODO: 0x00511180.
+    Loader_WaitAll();   // 0x00511180
     g_engine->StopLoadingThread();   // 0x004f8470
 }
 

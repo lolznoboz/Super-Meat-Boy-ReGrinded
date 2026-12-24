@@ -12,7 +12,8 @@ Log* g_engineLog = nullptr;   // DAT_00711788
 Log* g_gameLog = nullptr;     // DAT_0071178c
 
 // Every Log_Printf formats into this one buffer (DAT_00711388).
-static char g_logBuffer[0x400];
+// The original formats into one shared buffer, outside its lock; here each
+// call has its own, since palettes also load on a thread.
 
 // 0x0044c570
 Log::Log()
@@ -40,14 +41,14 @@ void Log::Open(const char* path)
 }
 
 // 0x0044c730
-void Log::WriteBuffer()
+void Log::WriteText(const char* text)
 {
     EnterCriticalSection(&m_lock);
     if (m_enabled == 1) {
         DWORD written = 0;
         for (int i = 0; i < m_indent; ++i)
             WriteFile(m_file->Handle(), "\t", 1, &written, nullptr);
-        WriteFile(m_file->Handle(), g_logBuffer, (DWORD)strlen(g_logBuffer), &written, nullptr);
+        WriteFile(m_file->Handle(), text, (DWORD)strlen(text), &written, nullptr);
         WriteFile(m_file->Handle(), "\n", 1, &written, nullptr);
     }
     LeaveCriticalSection(&m_lock);
@@ -66,15 +67,15 @@ void Log_Create(const char* engineLogPath, const char* gameLogPath)
 void Log_Printf(Log* log, const char* fmt, ...)
 {
     if (log) {
+        char text[0x400];
         va_list ap;
         va_start(ap, fmt);
-        vsprintf(g_logBuffer, fmt, ap);
+        vsnprintf(text, sizeof(text), fmt, ap);
         va_end(ap);
-        log->WriteBuffer();
+        log->WriteText(text);
 
-        char line[0x400];
-        sprintf(line, "%s\n", g_logBuffer);
-        OutputDebugStringA(line);
+        OutputDebugStringA(text);
+        OutputDebugStringA("\n");
     }
 }
 

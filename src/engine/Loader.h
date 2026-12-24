@@ -28,3 +28,9 @@ void Loader_Start(const LoaderJobDesc& desc);
 // 0x00510ff0: waits for the unfinished jobs of `group` that are blocking,
 // or all of them if `waitAll` is 1.
 void Loader_WaitGroup(int group, int waitAll);
+
+// 0x00511180: waits for every unfinished job.
+void Loader_WaitAll();
+
+// 0x00510e70: frees the finished jobs; called every frame.
+void Loader_Update();

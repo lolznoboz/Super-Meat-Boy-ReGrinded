@@ -904,7 +904,7 @@ void FlashTextField::SetText(const wchar_t* format, ...)
         m_emitter->SetText(nullptr);
         return;
     }
-    static wchar_t buffer[0x400];   // DAT_00711384
+    wchar_t buffer[0x400];   // DAT_00711384
     va_list ap;
     va_start(ap, format);
     _vsnwprintf(buffer, 0x400, format, ap);
@@ -926,7 +926,7 @@ void FlashTextField::SetTextA(const char* format, ...)
     _vsnprintf(narrow, sizeof(narrow), format, ap);
     va_end(ap);
     narrow[sizeof(narrow) - 1] = '\0';
-    static wchar_t wide[0x400];   // 0x0044bc70 widens byte by byte
+    wchar_t wide[0x400];   // 0x0044bc70 widens byte by byte
     size_t i = 0;
     for (; narrow[i] && i < 0x3ff; ++i)
         wide[i] = (unsigned char)narrow[i];

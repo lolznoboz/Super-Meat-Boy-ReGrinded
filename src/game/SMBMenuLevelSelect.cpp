@@ -20,6 +20,7 @@
 #include "engine/GameLocalizedText.h"
 #include "engine/Graphics.h"
 #include "engine/Keyboard.h"
+#include "engine/Loader.h"
 #include "engine/Log.h"
 
 #include <math.h>
@@ -219,7 +220,7 @@ void GSMBMenu::StartChapterIntro()
             g_keyboard->SetCallback(key, nullptr, nullptr);
     }
     LoadLevelMenu(g_chapter->m_chapter);
-    // TODO: 0x00511180 waits for the loader's jobs (none are started yet).
+    Loader_WaitAll();   // 0x00511180
     // The intro drew from the loading thread while the menu loaded; from
     // here the main loop draws it.
     g_engine->StopLoadingThread();   // 0x004f8470
@@ -579,8 +580,8 @@ void GSMBMenu::ShowLevelMenu(int keepState)
     if (m_selectedLevel != 99 && m_returnItem == nullptr)
         SelectLevel(m_selectedLevel, 0);
     g_chapter->SetSide(m_side);
-    // TODO: 0x00476440(1, 1) preloads the first level and 0x00477200 its
-    // palette on a loader thread.
+    g_game->PreloadPalette(1, 1);      // 0x00476440: the first level's
+    g_chapter->PreloadBossIntro();     // 0x00477200
     RenderLayer_Add(this);   // 0x004f3f50
     m_state = g_fromChapterIntro != 1 ? MENU_LEVELS_FALL : MENU_LEVELS;
     if (m_bossBeat)
@@ -1337,7 +1338,7 @@ static void OnLevelCovered(void*, int, int)
 {
     g_engine->StartLoadingThread(&DrawLevelLoading);   // 0x004f85f0
     EnterLevel();
-    // TODO: 0x00511180.
+    Loader_WaitAll();   // 0x00511180
     if (g_menu->m_unk1038 == 1) {
         RenderLayer_Remove(g_menu);   // 0x004f4550
         g_menu->m_replays.LoadSelected();   // 0x004d1eb0
@@ -1357,8 +1358,7 @@ static void OnLevelCovered(void*, int, int)
 }
 
 // 0x004cd620 (through 0x004c8f60): the screen is covered: back to the
-// chapter map behind the loading clip, then uncover it. TODO: 0x00511180
-// (the loader's jobs).
+// chapter map behind the loading clip, then uncover it.
 static void OnLevelLeftCovered(void*, int, int)
 {
     CutSceneDesc desc;

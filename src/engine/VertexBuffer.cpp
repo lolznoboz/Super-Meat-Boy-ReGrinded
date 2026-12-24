@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static int g_vertexBufferCount = 0;   // DAT_0070c288
+static volatile LONG g_vertexBufferCount = 0;   // DAT_0070c288
 
 // 0x00628c20. usage bit 0 -> D3DUSAGE_DYNAMIC, bit 2 -> D3DUSAGE_WRITEONLY.
 // The buffer lives in the default pool, so it is lost on a device reset
@@ -43,7 +43,7 @@ VertexBuffer* VertexBuffer_Create(const VertexBufferDesc& desc)
             vb->d3d->Unlock();
         }
     }
-    ++g_vertexBufferCount;
+    InterlockedIncrement(&g_vertexBufferCount);
     return vb;
 }
 

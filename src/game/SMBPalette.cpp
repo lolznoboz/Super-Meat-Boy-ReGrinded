@@ -7,6 +7,7 @@
 #include "SMBGameCamera.h"
 #include "MeatHUD.h"
 #include "MeatBoyCharactor.h"
+#include "PalettePreload.h"
 #include "ParticleEmitter.h"
 #include "RibbonEmitter.h"
 #include "SuperMeatBoy.h"
@@ -217,10 +218,12 @@ SMBPalette::~SMBPalette()
     FreeEmitters();
     FreeShooters();
     delete m_smokeSprite;
-    if (g_audio)
-        g_audio->StopSounds(1);   // 0x004fb090: the level's positioned sounds
-    Flash_SetSoundPosition(nullptr);   // 0x00502d70(0)
-    ClipEvents_Clear();   // 0x00502d80
+    if (this == SMBPalette_Current()) {   // not one that was made ahead of time and never used
+        if (g_audio)
+            g_audio->StopSounds(1);   // 0x004fb090: the level's positioned sounds
+        Flash_SetSoundPosition(nullptr);   // 0x00502d70(0)
+        ClipEvents_Clear();   // 0x00502d80
+    }
     for (FlashLibraryInstance* clip : m_pickups)
         delete clip;
     for (FlashLibraryInstance* clip : m_pickups2)
@@ -2102,15 +2105,19 @@ int SMBPalette::CollideTile(LevelTile* tile, float* pos, const float* prevPos, f
 // ---------------------------------------------------------------------------
 // The current palette
 
-static SMBPalette* g_palette = nullptr;   // the preloader's palette (game + 0x378, + 8)
+static SMBPalette* g_palette = nullptr;   // DAT_0070a22c
 
 // 0x00469430
 SMBPalette* SMBPalette_Load(const char* name)
 {
     if (g_palette && g_palette->Name() == name)
         return g_palette;
+    SMBPalette* next = PalettePreload_Take(name);
+    if (!next)
+        PalettePreload_Drop();
     delete g_palette;
-    g_palette = new SMBPalette(name);
+    g_palette = nullptr;
+    g_palette = next ? next : new SMBPalette(name);
     return g_palette;
 }
 
