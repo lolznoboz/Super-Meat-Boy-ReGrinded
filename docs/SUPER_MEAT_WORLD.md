@@ -34,7 +34,7 @@ body with `auth=TOKEN` last. Plain HTTP, as in the original.
   loaded, since anyone could upload one and plain HTTP can be altered.
 * A gamepad works the browser. In the original it can only go back. The
   stick or d-pad picks a button of the page (up from the top wraps to the
-  bottom), A clicks it, B goes back and the bumpers change tabs. The X / O
+  bottom; left and right on a line of a list turn the page), A clicks it, B goes back and the bumpers change tabs. The X / O
   setting applies. A on the search box lets the keyboard type; A again
   searches and B stops typing. Moving the mouse takes over again.
 * Not rebuilt: uploading and the race mode's `racechapter`.

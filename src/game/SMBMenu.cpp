@@ -255,15 +255,10 @@ static int ButtonFrame(int frames)
     return frame <= frames ? frame : frames;
 }
 
-// 0x004c1130: shows the keyboard's or the pad's picture in button clip
-// `name` of `instance`'s clip.
-static void SetButtonIcon(FlashLibrary* library, FlashLibraryInstance* instance, const char* name)
+// Shows the keyboard's or the pad's picture in button clip `name` wherever
+// one of `clips` places it.
+static void SetButtonIcon(FlashLibrary* library, FlashMovieClip* const* clips, int count, const char* name)
 {
-    if (!instance || instance->m_entry == -1 || !library)
-        return;
-    FlashMovieClip* clip = (FlashMovieClip*)library->Entry(instance->m_entry);
-    if (!clip)
-        return;
     const int button = library->FindClipIndex(name);
     if (button == -1)
         return;
@@ -271,24 +266,42 @@ static void SetButtonIcon(FlashLibrary* library, FlashLibraryInstance* instance,
     const int frames = (int)(ClipLength(library->Entry(button)) * fps + 0.5f);
     const int frame = ButtonFrame(frames);
     // The original only sets the clip's first element.
-    for (int i = 0; FlashElement* element = clip->FindElement(button, i); ++i) {
-        // The middle of the frame: keys an editor cut a little short add up
-        // to most of a frame over a longer clip.
-        element->SetFrame(frame);
-        element->m_time = ((float)frame - 0.5f) / fps;
-        element->m_flipOffset = Input_PromptPad() >= 0 && strcmp(name, "buttona") == 0 ? -6.0f : 0.0f;
-        element->m_flip = 1;
+    for (int c = 0; c < count; ++c) {
+        for (int i = 0; FlashElement* element = clips[c]->FindElement(button, i); ++i) {
+            // The middle of the frame: keys an editor cut a little short add
+            // up to most of a frame over a longer clip.
+            element->SetFrame(frame);
+            element->m_time = ((float)frame - 0.5f) / fps;
+            element->m_flipOffset = Input_PromptPad() >= 0 && strcmp(name, "buttona") == 0 ? -6.0f : 0.0f;
+            element->m_flip = 1;
+        }
     }
 }
+
+static const char* const kButtonClips[] = { "buttony", "buttona", "buttonax", "buttonb", "dwbutton" };
 
 // 0x004ccd40
 void SetButtonIcons(FlashLibrary* library, FlashLibraryInstance* instance)
 {
-    SetButtonIcon(library, instance, "buttony");
-    SetButtonIcon(library, instance, "buttona");
-    SetButtonIcon(library, instance, "buttonax");
-    SetButtonIcon(library, instance, "buttonb");
-    SetButtonIcon(library, instance, "dwbutton");
+    if (!instance || instance->m_entry == -1 || !library)
+        return;
+    FlashMovieClip* clip = (FlashMovieClip*)library->Entry(instance->m_entry);
+    if (!clip)
+        return;
+    for (const char* name : kButtonClips)
+        SetButtonIcon(library, &clip, 1, name);   // 0x004c1130
+}
+
+void SetAllButtonIcons(FlashLibrary* library)
+{
+    std::vector<FlashMovieClip*> clips;
+    for (int i = 0; i < library->NumClips(); ++i) {
+        FlashLibraryEntry* entry = library->Entry(i);
+        if (entry && entry->m_type == FLASH_MOVIECLIP)
+            clips.push_back((FlashMovieClip*)entry);
+    }
+    for (const char* name : kButtonClips)
+        SetButtonIcon(library, clips.data(), (int)clips.size(), name);
 }
 
 // 0x004cb220: a world map pad: frame 1 for an open chapter, 2 for a locked

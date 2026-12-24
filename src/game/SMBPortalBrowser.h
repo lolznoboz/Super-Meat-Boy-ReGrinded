@@ -4,8 +4,9 @@
 // and "Enter the Unknown". B or escape goes back to the world map.
 //
 // Not in the original, where a pad only goes back: the stick or the d-pad
-// picks a button of the page, A clicks it and the bumpers change tabs. The
-// mouse takes over again when it is moved or clicked.
+// picks a button of the page, A clicks it and the bumpers change tabs. Left
+// and right on a line of a list turn the page. The mouse takes over again
+// when it is moved or clicked.
 #pragma once
 
 #include "EditorButton.h"

@@ -239,10 +239,12 @@ bool SMBLevelPortalInterface::FindPadButton(const Grid& grid, int* row, int* col
             }
         }
     }
-    // The first line of a list, before the buttons over it.
-    m_padButton = m_idle == m_portalPage && m_lines[0].id != -1 ? &m_lines[0].button
-                  : grid.empty()                                ? nullptr
-                                                                : grid[0][0];
+    // The first line of a list goes before the buttons over it.
+    m_padButton = grid.empty() ? nullptr : grid[0][0];
+    if (m_idle == m_portalPage && m_lines[0].id != -1)
+        m_padButton = &m_lines[0].button;
+    else if (m_idle == m_portalPage && m_start > 0 && m_arrowLeft.Element())
+        m_padButton = &m_arrowLeft;   // past the end of the list
     m_padColumn = -1000.0f;
     return false;
 }
@@ -300,6 +302,16 @@ void SMBLevelPortalInterface::PadMove(int dir, KeyState* key)
     // After the mouse, the first press only shows what is picked.
     if (PadTakeOver() | !FindPadButton(grid, &row, &column))
         return;
+    bool onLine = m_idle == m_portalPage && m_padButton >= &m_lines[0].button &&
+                  m_padButton <= &m_lines[LIST_ROWS - 1].button;
+    if (onLine && (dir == PADPOV_LEFT || dir == PADPOV_RIGHT)) {
+        // The page before or after, one for each press. A page that isn't
+        // full is the last.
+        bool more = dir == PADPOV_LEFT ? m_start > 0 : m_lines[LIST_ROWS - 1].id != -1;
+        if (pressed && more)
+            MovePage(dir == PADPOV_LEFT ? -LIST_ROWS : LIST_ROWS);
+        return;
+    }
     if (dir == PADPOV_LEFT || dir == PADPOV_RIGHT) {
         column += dir == PADPOV_LEFT ? -1 : 1;
         if (column < 0 || column >= (int)grid[row].size())
@@ -429,12 +441,13 @@ void SMBLevelPortalInterface::ClearRows()
             m_library->SetText(name, "%s", "");
         }
     }
-    for (Row& row : m_lines)
+    auto clear = [](Row& row) {
         row.id = -1;
-    for (Row& row : m_chapterBars)
-        row.id = -1;
-    for (Row& row : m_levelBars)
-        row.id = -1;
+        row.button.Clear();   // (the original leaves an empty line lit)
+    };
+    std::for_each(std::begin(m_lines), std::end(m_lines), clear);
+    std::for_each(std::begin(m_chapterBars), std::end(m_chapterBars), clear);
+    std::for_each(std::begin(m_levelBars), std::end(m_levelBars), clear);
 }
 
 // 0x0049e770
@@ -681,6 +694,7 @@ void SMBLevelPortalInterface::Render()
 {
     if (!IsShown())
         return;
+    SetAllButtonIcons(m_library);
     SMBSelectionMenu::Render();
     Camera& camera = GameCamera();
     camera.SetOrtho(240.0f, -240.0f, -426.5f, 426.5f, -1.0f, 1.0f);

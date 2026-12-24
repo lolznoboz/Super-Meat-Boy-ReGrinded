@@ -565,6 +565,8 @@ void OnLevelBack(::KeyState* key, void* arg);
 // 0x004ccd40: the keyboard or pad pictures in the "buttony", "buttona",
 // "buttonax", "buttonb" and "dwbutton" clips of `instance`.
 void SetButtonIcons(FlashLibrary* library, FlashLibraryInstance* instance);
+// Not in the original: the same for every clip of `library`.
+void SetAllButtonIcons(FlashLibrary* library);
 extern class AudioCue* g_titleMusic;
 extern SoundInstance g_titleMusicInstance;   // DAT_0070adc0
 extern UILabel* g_versionLabel;      // DAT_0070aca0 "version 1.2.5"
