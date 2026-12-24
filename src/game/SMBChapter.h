@@ -72,6 +72,10 @@ public:
     // save data's current chapter follow it.
     void Load(int chapter);
 
+    // 0x0048b5e0: the chapter of the level being played (in a race of
+    // several, the level's own).
+    int LevelChapter() const;
+
     // 0x00470970: level `index` (-1 the one being played) of world `side`
     // (0 light, 1 dark, 2..9 warp zone side - 2; 0xb the current side).
     // NULL past the end.
@@ -118,7 +122,7 @@ public:
     void SetSide(int side);
     // 0x004703e0: 1 when the player picks the character for this chapter
     // and side (*character 0); 0 when it is fixed (*character set, or left
-    // as it was for the warp zones). TODO: the race mode's own table.
+    // as it was for the warp zones).
     int CharacterForLevel(int* character) const;
 
     // 0x00475a70: loads the chapter's intro (fintro.am ...) and plays its
@@ -145,9 +149,9 @@ public:
 
     // 0x00475d30: starts the music of the side being played, unless it is
     // already playing: the chapter's "music" (light world) or "altmusic"
-    // (dark world), the boss's or the warp zones'. TODO: the race mode's
-    // (DAT_0070aca8) own choice by its level list.
+    // (dark world), the boss's or the warp zones'. A race's goes by its list.
     void PlayLevelMusic();
+    void PlayRaceMusic();   // its part for a race
     void SetPortalMusic(int index);
     // 0x004771b0 (also inlined in 0x004753e0, 0x00475840, 0x00477290):
     // stops it (unless +0x2fc).
@@ -223,6 +227,11 @@ public:
     // 0x004768a0: after the soundtrack changed, the chapter's music cues
     // are made again.
     void ReloadMusic();
+    // 0x004724c0: a race through several chapters: their levels, one
+    // chapter after the other, and their music.
+    void LoadRaceMix();
+    // The race's list for this chapter alone (part of 0x004710c0).
+    void BuildRaceList();
     // The music cues freed (part of 0x00477290 and 0x004768a0).
     void FreeMusicCues();
     // The music cues of a chapter block (part of 0x004710c0).

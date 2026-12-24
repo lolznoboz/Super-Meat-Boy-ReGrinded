@@ -69,6 +69,23 @@ cd run & ..\build\Release\SuperMeatBoy_recon.exe
 to exit. Command-line switches from the original work (`-notest`,
 `-windowed`, `-demo`, `-lowdetail`, `-1280x720`, ...; see `Engine::ParseArgument`).
 
+## Race mode
+
+The original has a finished race mode that nothing opens. The start option
+`-race` puts it in the place of "Start Game" on the title screen:
+
+```
+SuperMeatBoy_recon.exe -race 3                 chapter 3's light levels
+SuperMeatBoy_recon.exe -race 3 both shuffle    light and dark, in a random order
+SuperMeatBoy_recon.exe -race all dark          chapters 1 to 6
+SuperMeatBoy_recon.exe -race random levels=30  30 levels from every chapter
+SuperMeatBoy_recon.exe -race random 1 2 both   20 levels from chapters 1 and 2
+```
+
+One clock runs over all the levels after a countdown. Bandages buy skips from
+the pause menu, two each. A race never touches the save, the leaderboards or
+the achievements.
+
 ## Custom archives (mods)
 
 Not in the original. Every `.dat` in a `mods` folder next to the exe is laid

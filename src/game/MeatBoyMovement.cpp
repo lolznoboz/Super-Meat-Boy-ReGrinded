@@ -93,9 +93,8 @@ bool IsWallTile(const LevelTile* tile)
 
 // 0x004e28e0: the keyboard, then the player's pad: the configured jump
 // and special buttons, the triggers run too, the d-pad (and, with
-// "useanalog", the left stick) moves; none in a saved replay. TODO: the
-// race's chosen device (DAT_0070aca8 /
-// DAT_006f83d4, which also binds start to pause).
+// "useanalog", the left stick) moves; none in a saved replay. (In a race
+// each racer has one device, DAT_006f83d4; alone both work.)
 void MeatBoyCharactor::BindKeys()
 {
     if (g_menu && g_menu->m_unk1038 == 1)   // 0x004c25b0

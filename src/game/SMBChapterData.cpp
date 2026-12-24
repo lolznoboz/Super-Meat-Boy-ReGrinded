@@ -1,4 +1,5 @@
 #include "SMBChapterData.h"
+#include "RaceMode.h"
 #include "SMBPortal.h"
 #include "Achievements.h"
 #include "SMBChapter.h"
@@ -333,8 +334,14 @@ void SMBChapterData::Load(int chapter)
 {
     m_currentChapter = chapter;
     if (m_loaded != 0) {
+        if (Race_Active()) {
+            // 0x00478c30: a race starts with nothing beaten.
+            for (LevelRecord& r : m_levels2)
+                r = { kNotBeaten, 0, 0 };
+            return;
+        }
         // 0x004788a0: the chapter's bandage count, from its levels'
-        // records (TODO: 0x00478c30 for the online chapter).
+        // records.
         if (g_chapter && chapter >= 0 && chapter < kNumChapters && !IsTehInternets(chapter)) {
             int bandages = 0;
             for (int side = 0; side < 2; ++side)
@@ -640,7 +647,7 @@ LevelRecord* SMBChapterData::Record(int index, int side)
     const ChapterLevel* level = g_chapter ? g_chapter->Level(index, side) : nullptr;
     if (!level || level->id < 0 || level->id >= kNumLevelRecords)
         return &s_none;
-    return &m_levels[level->id];
+    return Race_Active() ? &m_levels2[level->id] : &m_levels[level->id];
 }
 
 // 0x00479440
@@ -816,19 +823,42 @@ void SMBChapterData::RecordInternetLevel(const LevelResult& result)
     Save(1);
 }
 
+int SMBChapterData::Bandages() const
+{
+    return Race_Active() ? g_race.bandages : m_chapters[m_currentChapter].bandages;
+}
+
+// (The original goes through the whole of RecordLevel, and so also tells a
+// player whose game is at 100% of Meat Ninja after each level.)
+void SMBChapterData::RecordRaceLevel(const LevelResult& result)
+{
+    LevelRecord* record = Record(m_currentLevel, m_side);
+    if (result.time < record->time)
+        record->time = result.time;
+    if (result.time < kNotBeaten)
+        record->flags |= LEVEL_BEATEN;
+    if ((result.flags & LEVEL_BANDAGE) != 0 && (record->flags & LEVEL_BANDAGE) == 0) {
+        record->flags |= LEVEL_BANDAGE;
+        if (g_race.skipped == 0)   // DAT_0070acf4
+            ++g_race.bandages;
+    }
+}
+
 // 0x0047b340
 void SMBChapterData::RecordLevel(LevelResult* result)
 {
     if (result->character == 7 || result->character == 14)
         return;
+    if (Race_Active()) {
+        RecordRaceLevel(*result);
+        return;
+    }
     if (IsTehInternets(m_currentChapter)) {
         RecordInternetLevel(*result);
         return;
     }
-    if (m_currentChapter == 9 && g_menuStartsLevel == 0)
+    if (m_currentChapter == 9)
         return;
-    // TODO: when the menu started the level (g_menuStartsLevel) the
-    // counts go to a separate record (+0x3944) instead of the chapter's.
     bool save = g_menuStartsLevel == 0;
     bool changed = false;
     bool newBest = false;
@@ -892,7 +922,6 @@ void SMBChapterData::RecordLevel(LevelResult* result)
         if ((record->flags & LEVEL_BANDAGE) == 0 && (got & LEVEL_BANDAGE)) {
             if (g_menuStartsLevel == 0)
                 ++chapter.bandages;
-            // TODO: the online chapter's count (+0x3946, unless DAT_0070acf4).
             CheckBandageUnlocks(0);
             record->flags |= LEVEL_BANDAGE;
         }

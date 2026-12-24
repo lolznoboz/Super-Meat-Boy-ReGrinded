@@ -226,7 +226,7 @@ public:
     // 0x004e2e00: the replay: every attempt recorded comes back as a
     // ghost (a clone) appearing at the start; the rest stay dead.
     void StartGhosts();
-    // 0x004e1be0: lets go of the keys. TODO: the pads and the race mode.
+    // 0x004e1be0: lets go of the keys.
     void UnbindKeys();
     // 0x004e17c0: Bandage Girl is taken: the shocked clip (state 0x16).
     void ShowLevelEnd();

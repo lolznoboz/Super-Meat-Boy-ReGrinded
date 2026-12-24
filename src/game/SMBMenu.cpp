@@ -2,6 +2,7 @@
 // loads of the sub-menus it owns (SMBPopupMenu.cpp,
 // SMBInternetChapterSel.cpp).
 #include "SMBMenu.h"
+#include "RaceMode.h"
 #include "engine/Joystick.h"
 #include "CutSceneManager.h"
 #include "SMBChapterData.h"
@@ -564,7 +565,8 @@ void GSMBMenu::RefreshMainMenuText()
     static const int kTextRows[MAINMENU_COUNT] = { 0x47, 0x1d, 0x1f, 0x1e, 0x21, -1, 0x5c };
     for (int i = 0; i < MAINMENU_COUNT; ++i) {
         if (kTextRows[i] >= 0 && m_mainItems[i].text)
-            m_mainItems[i].text->SetText(LocalizedText_Get(kTextRows[i]));
+            m_mainItems[i].text->SetText(LocalizedText_Get(
+                i == MAINMENU_START && g_race.offered ? 0x13c : kTextRows[i]));   // "Race Mode"
     }
     if (g_isDemo == 1) {
         m_mainItems[MAINMENU_EXIT].element->m_position[1] = m_mainItems[MAINMENU_EXIT].y;
@@ -621,7 +623,9 @@ void GSMBMenu::MainMenuSelect()
     switch (m_mainSelection) {
     case MAINMENU_START:
         g_menuStartsLevel = 0;
-        m_state = MENU_TITLE_OUT;   // "titleout", then the game (TODO)
+        if (g_race.offered)
+            Race_Prepare();
+        m_state = MENU_TITLE_OUT;   // "titleout", then the game
         break;
     case MAINMENU_LEADERBOARDS:
         ShowLeaderboards();   // 0x004cbbb0
@@ -723,9 +727,8 @@ void GSMBMenu::StartGame()
 {
     // TODO: the online chapters' RemoteFolder (+0xaf8: 0x00458e90, a stub
     // that returns NULL on the PC, then 0x004bcd30).
-    if (g_menuStartsLevel != 0) {
-        // TODO: start the level the menu was asked for (0x004710c0 ...).
-        Log_Printf(g_engineLog, "TODO: start the requested level");
+    if (Race_Active()) {
+        Race_Start();
         return;
     }
     g_game->ChangeState(GAMESTATE_WORLDMAP);
@@ -918,7 +921,8 @@ void GSMBMenu::BindWorldMapKeys()
     pad->SetButtonCallback(PADBUTTON_B, OnWorldBackKey, nullptr);
     pad->SetPovCallback(PADPOV_LEFT, OnWorldLeftKey, nullptr);
     pad->SetPovCallback(PADPOV_RIGHT, OnWorldRightKey, nullptr);
-    // TODO: in the race (DAT_0070aca8) X cycles its mode (0x004c9a60).
+    // (In a race X cycled its worlds, 0x004c9a60; the race here is set up
+    // on the command line and skips the map.)
     if (g_keyboard) {
         g_keyboard->SetCallback(0x76, OnWorldSelectKey, nullptr);   // space
         g_keyboard->SetCallback(0x6c, OnWorldSelectKey, nullptr);   // enter
@@ -1077,8 +1081,7 @@ static void OnLeftWorldMap(void*, int, int)
 {
     g_menuInputLock = 0;
     g_menu->m_state = MENU_TITLE_BACK;
-    // TODO: DAT_0070acb4 = 0.
-    g_menuStartsLevel = 0;
+    Race_Stop();
     g_menu->m_titleBack->Restart();
     PlayTitleMusic();
 }

@@ -567,7 +567,7 @@ void SMBPalette::DrawClip(TileLevelSetPiece* obj)
         // warp zone (side 2 on) and in chapter 9 she is drawn as any other
         // obstacle instead, with the palette's own "levelend1" clip
         // (0x00491470 on). TODO: the glitch (+0x5a).
-        FlashLibraryInstance* end = g_chapter->m_chapter == 7 ? m_levelEnd2 : m_levelEnd1;   // 0x0048b5e0
+        FlashLibraryInstance* end = g_chapter->LevelChapter() == 7 ? m_levelEnd2 : m_levelEnd1;   // 0x0048b5e0
         if (end) {
             end->m_position[0] = obj->m_position[0];
             end->m_position[1] = obj->m_position[1];
@@ -2188,7 +2188,7 @@ void SMBPalette::ReachGoal(TileLevelSetPiece* girl)
     m_goal = girl;
     float flip[2];
     ObjectFlip(girl->m_id, &flip[0], &flip[1]);
-    std::vector<FlashLibraryInstance*>& pickups = g_chapter->m_chapter == 7 ? m_pickups2 : m_pickups;   // 0x0048b5e0
+    std::vector<FlashLibraryInstance*>& pickups = g_chapter->LevelChapter() == 7 ? m_pickups2 : m_pickups;   // 0x0048b5e0
     if (!pickups.empty()) {
         m_pickup = pickups[RandomInt(0, (int)pickups.size() - 1)];
         m_pickup->m_position[0] = girl->m_position[0];

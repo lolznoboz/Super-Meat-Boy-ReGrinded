@@ -14,6 +14,7 @@
 #include "TexturePackage.h"
 #include "UITextField.h"
 #include "Win32/File.h"
+#include "game/RaceMode.h"
 
 #include <windows.h>
 #include <mmsystem.h>
@@ -518,9 +519,8 @@ void FlashMovieClip::DrawTimeline(float time, const float* colorOffset, const fl
             continue;
         // The key's sounds play when the playhead has entered the key
         // since the last ticked frame (on a wrap, since one step ago).
-        // The original also waits for the race countdown (DAT_0070acf0
-        // >= 0), which is not rebuilt.
-        if (g_engine->Ticked() && m_library->PlaysSounds() && key->sound[0] != -1 &&
+        // None while a race counts down (DAT_0070acf0 < 0).
+        if (!SMB_1::Race_CountingDown() && g_engine->Ticked() && m_library->PlaysSounds() && key->sound[0] != -1 &&
             (g_flashPaused == 0 || m_library->m_ignorePause == 1)) {
             double before = m_lastTime;
             if (t < before)

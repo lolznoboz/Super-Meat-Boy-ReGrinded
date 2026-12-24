@@ -416,3 +416,8 @@ FUN_0047bee0,WriteLevelTrailer,src/game/SMBGameLevel.cpp,done
 FUN_0050b6d0,TileLevel::New,src/engine/LevelEdit.cpp,done
 FUN_0050daa0,TileLevel::Save,src/engine/LevelEdit.cpp,done
 FUN_00515150,LevelPaths::Save,src/engine/LevelEdit.cpp,done
+FUN_004ccba0,Race_Prepare,src/game/RaceMode.cpp,done
+FUN_004724c0,SMBChapter::LoadRaceMix,src/game/SMBChapter.cpp,done
+FUN_0048b5e0,SMBChapter::LevelChapter,src/game/SMBChapter.cpp,done
+FUN_004c8b50,OnRaceEndKey,src/game/SMBMenuChapterEnd.cpp,done
+FUN_00477f40,Race_PayForSkip,src/game/RaceMode.cpp,done

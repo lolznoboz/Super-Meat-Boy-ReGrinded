@@ -575,8 +575,8 @@ void Engine::Render()
     if (m_ticked) {
         if (SMB_1::PopupMessage_DrawsLayers())
             SMB_1::RenderLayer_RenderAll();
-        // The original skips the box while DAT_0070acb4 is set (the race
-        // mode's text entry).
+        // (While DAT_0070acb4 is 1, the race's picture of two halves, the
+        // original leaves the box to the HUD.)
         SMB_1::PopupMessage_Render();   // 0x00454da0
         // 0x00512d10 (the guide lines of the 4:3 and 16:9 pictures and
         // their title safe areas, a developer switch) is left out.

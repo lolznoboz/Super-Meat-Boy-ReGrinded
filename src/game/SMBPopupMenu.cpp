@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\SMBPopupMenu.cpp: the menus' popup screens.
 #include "SMBPopupMenu.h"
+#include "RaceMode.h"
 #include "Achievements.h"
 #include "engine/Joystick.h"
 #include "ReplayRecorder.h"
@@ -96,7 +97,6 @@ static void OnPopupMenuCloseKey(KeyState* key, void* arg)
 void SMBPopupMenu::Open()
 {
     m_flags = (m_flags & 0xfffffc01) | 1;
-    // TODO: in the race mode (DAT_0070aca8) only the racer's pad.
     for (int i = 0; i < PAD_COUNT; ++i) {
         g_pads[i].SaveCallbacks(&m_savedButtons[i], &m_savedPovs[i]);
         if ((m_flags & 0xffc00) == 0x400)
@@ -502,8 +502,6 @@ void SMBCharSwitch::Open()
         SetupFaces();
     SMBPopupMenu::Open();
     ShowName();
-    // TODO: in the race mode (DAT_0070aca8) only the racer's pad, with the
-    // bandage count hidden.
     Pads_SetPovCallback(PADPOV_UP, OnCharSwitchUpKey, this);
     Pads_SetPovCallback(PADPOV_DOWN, OnCharSwitchDownKey, this);
     Pads_SetPovCallback(PADPOV_LEFT, OnCharSwitchLeftKey, this);
@@ -527,6 +525,14 @@ void SMBCharSwitch::Open()
         m_dot2->m_visible = 1;
     if (m_bandageCount)
         m_bandageCount->SetTextA("%i", g_chapterData->TotalBandages());   // 0x00479550
+    if (Race_Active()) {
+        // Every character is there; the bandages do not matter.
+        if (m_bandageCount)
+            m_bandageCount->m_unk10 = 0;
+        for (FlashElement* element : { m_bandage, m_dot1, m_dot2 })
+            if (element)
+                element->m_visible = 0;
+    }
     m_picked = 0;
 }
 

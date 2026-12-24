@@ -1,5 +1,6 @@
 // The meat chunks (SuperMeatBoy\Src\DefaultMeatBoy.cpp)
 #include "MeatChunks.h"
+#include "RaceMode.h"
 #include "MeatBoyCharactor.h"
 #include "SMBPalette.h"
 #include "SuperMeatBoy.h"
@@ -167,11 +168,11 @@ void MeatChunks::Update(MeatBoyCharactor* owner)
     m_stream->streams[0] = m_drawBuffer;   // 0x00516270
 }
 
-// 0x004d90a0. TODO: hidden during the race countdown (DAT_0070aca8 with
-// DAT_0070acf0 < 0).
+// 0x004d90a0
 void MeatChunks::Render()
 {
-    if (kLifetime < m_time || g_game->m_playMode >= 2 || g_game->m_playMode == 10 || !m_stream)
+    if (kLifetime < m_time || g_game->m_playMode >= 2 || g_game->m_playMode == 10 || !m_stream ||
+        Race_CountingDown())
         return;
     g_graphics->ClearPixelStages();   // 0x004f2af0
     g_graphics->ClearTexGens();       // 0x004f2b10

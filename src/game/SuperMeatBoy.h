@@ -70,6 +70,9 @@ public:
     // first level, or of the one after the level being loaded, ahead of
     // time (PalettePreload.h).
     void PreloadPalette(int first, int async);
+    // Parts of 0x00474c90 and 0x0046a770.
+    bool LoadNextRaceLevel();
+    void CoverForNextLevel();
     // 0x004aab80: logs "Loading SMB Level: %s"; Levels/<name>.smbl with
     // its palette.
     void LoadSMBLevel(const char* name);
@@ -161,6 +164,7 @@ extern int g_gameShown;         // DAT_0070a1c8 1 between ShowGame and HideGame
 
 // 0x0046a0d0: "p" and escape in a level: opens or closes the pause menu.
 void OnPauseKey(::KeyState* key, void*);
+void BindPauseKeys();
 // 0x00469ee0: back to the chapter map (backspace in a level; the level
 // end's keys).
 void OnLevelQuitKey(::KeyState* key, void*);

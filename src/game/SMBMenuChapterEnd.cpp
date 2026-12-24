@@ -1,6 +1,7 @@
 // The chapter end screen: the chapter's totals, shown once its boss's outro
 // has ended. Part of SuperMeatBoy\Src\SMBMenu.cpp in the original.
 #include "SMBMenu.h"
+#include "RaceMode.h"
 
 #include "CutSceneManager.h"
 #include "SMBChapterData.h"
@@ -24,7 +25,7 @@ void GSMBMenu::UnloadChapterEnd()
     m_chapterEndLibrary = nullptr;
 }
 
-// 0x004c26e0. TODO: the race mode's texts (DAT_0070aca8).
+// 0x004c26e0
 void GSMBMenu::LoadChapterEnd()
 {
     UnloadChapterEnd();
@@ -42,6 +43,23 @@ void GSMBMenu::LoadChapterEnd()
         if (FlashTextField* text = lib->FindTextField(name))
             text->SetText(L"%i/%i", have, all);
     };
+    if (Race_Active()) {
+        // The race's time and its winner.
+        auto put = [lib](const char* name, const wchar_t* text) {
+            if (FlashTextField* field = lib->FindTextField(name))
+                field->SetText(L"%ls", text);
+        };
+        if (FlashTextField* text = lib->FindTextField("light"))
+            text->SetText(L"%ls:", LocalizedText_Get(0x0f));   // "Time"
+        if (FlashTextField* text = lib->FindTextField("lightnumber"))
+            text->SetText(L"%02d:%02d", (int)g_race.clock / 60, (int)g_race.clock % 60);
+        for (const char* name : { "dark", "darknumber", "bandages", "bandagenumber", "warps", "warpnumber" })
+            put(name, L"");
+        if (FlashTextField* text = lib->FindTextField("chapter"))
+            text->SetText(LocalizedText_Get(0x13e), 1);   // "Player %d wins!"
+        title("ok", 0x2d);
+        return;
+    }
     const int chapter = m_worldChapter;
     const ChapterRecord& record = g_chapterData->Chapter(chapter);   // 0x00478fc0
     title("light", 0x2a);
@@ -87,7 +105,22 @@ static void OnChapterEndKey(void*, int, int forced)   // 0x004c8a30
     }
 }
 
-// 0x004c8a60: it is up: until a key. TODO: the race mode's end (0x004c8b50).
+// 0x004c8b50: the same after a race: back to the title.
+static void OnRaceEndKey(void*, int, int forced)
+{
+    if (forced == 0) {
+        g_menu->HideChapterEnd();
+        g_cutSceneManager->Release();   // 0x004c1ae0
+        g_menuInputLock = 0;
+        g_menu->LeaveForTitle();        // 0x004cd5a0
+    } else {
+        g_titleMusicInstance.Stop();
+        g_game->ChangeState(GAMESTATE_MAINMENU);
+        Race_Stop();
+    }
+}
+
+// 0x004c8a60: it is up: until a key.
 static void OnChapterEndShown(void* idle, int, int forced)
 {
     if (forced != 0) {
@@ -99,7 +132,7 @@ static void OnChapterEndShown(void* idle, int, int forced)
     desc.height = 480.0f;
     desc.fullSize = 1;
     desc.clip = static_cast<FlashLibraryInstance*>(idle);
-    desc.onFinished = OnChapterEndKey;
+    desc.onFinished = Race_Active() ? OnRaceEndKey : OnChapterEndKey;
     desc.skipPressed = ChapterEndKeyPressed;
     desc.showLayers = 1;
     desc.clearScreen = 0;

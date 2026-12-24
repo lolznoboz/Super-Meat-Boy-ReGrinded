@@ -1,6 +1,8 @@
 // SuperMeatBoy\Src\SMBMenu.cpp: the pause menu, "help & options" (on the
 // title and in the pause menu), and the menus' message boxes.
 #include "SMBMenu.h"
+#include "SMBChapter.h"
+#include "RaceMode.h"
 #include "SMBEditor.h"
 #include "SMBInstructions.h"
 #include "engine/Joystick.h"
@@ -30,7 +32,7 @@ enum
     TEXT_CONFIRM_EXIT = 0xb8, TEXT_CONFIRM_EXIT_TEXT = 0xb9,
     TEXT_RETURN_TO_MAP = 0xba, TEXT_RETURN_TO_MAP_TEXT = 0xbb,
     TEXT_RETURN_TO_TITLE = 0xbc, TEXT_RETURN_TO_TITLE_TEXT = 0xbd,
-    TEXT_SWITCH_CHARACTER = 0xde,
+    TEXT_SWITCH_CHARACTER = 0xde, TEXT_SKIP_LEVEL = 0x13d,
 };
 
 static void PutText(FlashTextField* field, int row)
@@ -161,8 +163,6 @@ void GSMBMenu::OpenPause(int keepState)
         }
     }
     if (m_unk1038 == 0) {
-        // TODO: the race mode (DAT_0070aca8), where the race's chosen
-        // device takes the keys.
         if (g_keyboard) {
             g_keyboard->SetCallback(0x76, OnPauseSelectKey, nullptr);   // space
             g_keyboard->SetCallback(0x6c, OnPauseSelectKey, nullptr);   // return
@@ -203,19 +203,51 @@ void GSMBMenu::ClosePause()
     RenderLayer_Remove(this);   // 0x004f4550
 }
 
-// 0x004ca8a0 (outside the race mode, DAT_0070aca8, whose items are greyed
-// when they cannot be used)
+// Whether a race lets the pause menu's item be picked: no leaderboards or
+// help, a skip only for its bandages, and the characters only where the
+// level has none of its own.
+static bool PauseItemUsable(int item)
+{
+    if (!Race_Active())
+        return true;
+    int forced = 0;
+    switch (item) {
+    case PAUSE_CHARACTER:    return g_chapter->CanSwitchCharacter(&forced);   // 0x004703e0
+    case PAUSE_MAP:          return Race_CanSkip();
+    case PAUSE_LEADERBOARDS:
+    case PAUSE_HELP:         return false;
+    default:                 return true;
+    }
+}
+
+// Greyed when it cannot be used, else as the first item.
+static void ColourPauseItem(MainMenuItem* items, int item)
+{
+    static const float kGrey[4] = { 0.3f, 0.3f, 0.3f, 1.0f };   // DAT_006f7a3c
+    if (PauseItemUsable(item))
+        CopyColour(items[item].element, items[PAUSE_RESUME].element);
+    else
+        memcpy(items[item].element->m_colorOffset, kGrey, sizeof(kGrey));
+}
+
+// 0x004ca8a0
 void GSMBMenu::RefreshPauseText()
 {
     PutText(m_pauseItems[PAUSE_RESUME].text, TEXT_RESUME);
-    PutText(m_pauseItems[PAUSE_MAP].text, TEXT_EXIT_TO_MAP);
-    CopyColour(m_pauseItems[PAUSE_MAP].element, m_pauseItems[PAUSE_RESUME].element);
-    PutText(m_pauseItems[PAUSE_LEADERBOARDS].text, TEXT_LEADERBOARDS);
-    PutText(m_pauseItems[PAUSE_HELP].text, TEXT_HELP_OPTIONS);
-    CopyColour(m_pauseItems[PAUSE_HELP].element, m_pauseItems[PAUSE_RESUME].element);
+    if (Race_Active()) {
+        PutText(m_pauseItems[PAUSE_MAP].text, TEXT_SKIP_LEVEL);
+        ClearText(m_pauseItems[PAUSE_LEADERBOARDS].text);
+        ClearText(m_pauseItems[PAUSE_HELP].text);
+    } else {
+        PutText(m_pauseItems[PAUSE_MAP].text, TEXT_EXIT_TO_MAP);
+        PutText(m_pauseItems[PAUSE_LEADERBOARDS].text, TEXT_LEADERBOARDS);
+        PutText(m_pauseItems[PAUSE_HELP].text, TEXT_HELP_OPTIONS);
+    }
+    ColourPauseItem(m_pauseItems, PAUSE_MAP);
+    ColourPauseItem(m_pauseItems, PAUSE_HELP);
     PutText(m_pauseItems[PAUSE_EXIT].text, TEXT_EXIT_GAME);
     PutText(m_pauseItems[PAUSE_CHARACTER].text, TEXT_SWITCH_CHARACTER);
-    CopyColour(m_pauseItems[PAUSE_CHARACTER].element, m_pauseItems[PAUSE_RESUME].element);
+    ColourPauseItem(m_pauseItems, PAUSE_CHARACTER);
     if (g_isDemo == 0) {
         // No "unlock": the items under it move up one place.
         ClearText(m_pauseItems[PAUSE_UNLOCK].text);
@@ -245,8 +277,8 @@ static void OnReturnToMapYes(void*)
 // online mode).
 static void OnReturnToTitleYes(void*)
 {
-    // TODO: the race mode's rich presence and lobby (0x00456f70,
-    // 0x004771b0).
+    if (Race_Active())
+        g_chapter->StopLevelMusic();   // 0x004771b0
     g_instructions->Hide();         // 0x004d4720
     g_cutSceneManager->Release();   // 0x00463c40
     g_game->ClosePauseMenu();       // 0x00466f20
@@ -293,8 +325,14 @@ void GSMBMenu::PauseSelect()
             g_editor->Toggle();
             break;
         }
-        // TODO: the race mode skips the level instead (0x00479480,
-        // 0x00477f40, 0x00466250).
+        if (Race_Active()) {
+            if (Race_CanSkip()) {   // 0x00479480
+                Race_PayForSkip();
+                g_game->ClosePauseMenu();
+                g_game->LevelComplete(0);   // 0x00466250
+            }
+            break;
+        }
         AskYesNo(TEXT_RETURN_TO_MAP, TEXT_RETURN_TO_MAP_TEXT, OnReturnToMapYes,
                  PopupMessage_Close);
         break;
@@ -315,8 +353,7 @@ void GSMBMenu::PauseSelect()
             AskYesNo(TEXT_CONFIRM_EXIT, TEXT_CONFIRM_EXIT_TEXT, [](void*) { g_game->RequestQuit(); }, PopupMessage_Close);
             break;
         }
-        // DAT_0070acf8 = 1 (the online mode); the race mode also sets the
-        // rich presence (0x00456f70).
+        // DAT_0070acf8 = 1 (the online mode)
         AskYesNo(TEXT_RETURN_TO_TITLE, TEXT_RETURN_TO_TITLE_TEXT, OnReturnToTitleYes,
                  OnReturnToTitleNo);
         break;
@@ -325,15 +362,14 @@ void GSMBMenu::PauseSelect()
     }
 }
 
-// 0x004c20e0 / 0x004c0d20 (outside the race mode, which also skips the
-// items it cannot use): the next item down or up, past the demo's
-// "unlock" when there is none.
+// 0x004c20e0 / 0x004c0d20: the next item down or up, past the demo's
+// "unlock" when there is none and what a race cannot use.
 void GSMBMenu::PauseDown()
 {
     int previous = m_pauseSelection;
     do {
         ++m_pauseSelection;
-    } while (m_pauseSelection == PAUSE_UNLOCK && g_isDemo == 0);
+    } while ((m_pauseSelection == PAUSE_UNLOCK && g_isDemo == 0) || !PauseItemUsable(m_pauseSelection));
     if (m_pauseSelection == PAUSE_COUNT)
         m_pauseSelection = 0;
     m_pauseItems[previous].element->m_entry = m_pauseItems[previous].clip;
@@ -345,7 +381,7 @@ void GSMBMenu::PauseUp()
     int previous = m_pauseSelection;
     do {
         --m_pauseSelection;
-    } while (m_pauseSelection == PAUSE_UNLOCK && g_isDemo == 0);
+    } while ((m_pauseSelection == PAUSE_UNLOCK && g_isDemo == 0) || !PauseItemUsable(m_pauseSelection));
     if (m_pauseSelection == -1)
         m_pauseSelection = PAUSE_COUNT - 1;
     m_pauseItems[previous].element->m_entry = m_pauseItems[previous].clip;
@@ -691,7 +727,7 @@ void GSMBMenu::ShowTitleBack()
 {
     g_game->ChangeState(GAMESTATE_MAINMENU);   // 0x0046a5d0
     m_state = MENU_TITLE_BACK;
-    // TODO: DAT_0070acb4 = 0 and the race mode off (DAT_0070aca8 = 0).
+    Race_Stop();
     m_titleBack->Restart();
     if (g_titleMusic && !g_titleMusicInstance.IsPlaying())   // 0x004fb900
         g_titleMusic->Play(1, g_musicVolume, 0, &g_titleMusicInstance);   // 0x004fbd00

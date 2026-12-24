@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\MeatHUD.cpp
 #include "engine/Audio.h"
+#include "RaceMode.h"
 #include "engine/Joystick.h"
 #include "MeatHUD.h"
 #include "CutSceneManager.h"
@@ -342,7 +343,7 @@ void GMeatHUD::ShowIntro()
     RenderLayer_Add(this);
 }
 
-// 0x00461010. TODO: the race mode's clock (DAT_0070aca8).
+// 0x00461010
 void GMeatHUD::Render()
 {
     // TODO: 0x00452fa0 / 0x00452fc0 bracket this with a lock, and the
@@ -369,6 +370,15 @@ void GMeatHUD::Render()
         g_graphics->ClearTexGens();       // 0x004f2b10
         SetMenuCamera();
         g_levelText->Render();
+        if (Race_Active()) {
+            // The race's clock. (The original writes it but leaves its panel
+            // undrawn, so that the time is only seen on the end screen.)
+            const int seconds = Race_CountingDown() ? 0 : (int)g_race.clock;
+            if (g_timerTime)
+                g_timerTime->SetText(L"%02d:%02d", seconds / 60, seconds % 60);
+            g_timerHud->Render();
+            return;
+        }
         if (g_timerTime) {
             g_timerTime->SetText(L"%.02f", (double)m_time);
             if (g_window->Height() <= 480) {
@@ -392,7 +402,7 @@ void GMeatHUD::Render()
         if (level && record->time <= level->par && level->par != record->time)
             g_gradeA->Render();   // under the par time: A+
     }
-    if (m_mode == MODE_REPLAY && g_replayHud) {
+    if (m_mode == MODE_REPLAY && g_replayHud && !Race_Active()) {
         g_graphics->ClearPixelStages();
         g_graphics->ClearTexGens();
         SetButtonIcons(g_hudsLibrary, g_replayHud);   // 0x004ccd40
@@ -408,8 +418,7 @@ void GMeatHUD::Render()
             g_portalFun->SetFrame(g_portal->Rated() ? (int)g_portal->Rating() + 1 : 7);
         g_replayHud->Render();
     }
-    // TODO: not in the race mode (DAT_0070aca8).
-    if (g_instructions)
+    if (g_instructions && !Race_Active())
         g_instructions->Render();   // 0x004d4740
 }
 
@@ -453,7 +462,7 @@ static void ParseLevelFile(const char* file, int* chapter, int* number)
     *number = atoi(second);
 }
 
-// 0x00461bb0. TODO: the race mode's levels.
+// 0x00461bb0
 void GMeatHUD::ShowLevelName()
 {
     m_mode = MODE_TIMER;
@@ -470,7 +479,7 @@ void GMeatHUD::ShowLevelName()
         g_levelName->SetText(LocalizedText_Get(0x32));
     } else if (IsSuperMeatWorld(g_chapter->m_chapter) && g_portal) {
         g_levelName->SetTextA("%s", g_portal->LevelName().c_str());   // 0x0049edf0
-    } else if (!(g_menu && g_menu->m_selectedItem && (g_menu->m_selectedItem->flags & LEVELITEM_BOSS))) {
+    } else if (Race_Active() || !(g_menu && g_menu->m_selectedItem && (g_menu->m_selectedItem->flags & LEVELITEM_BOSS))) {
         const ChapterLevel* level = g_chapter->Level(-1, 0xb);
         if (level && IsTehInternets(g_chapter->m_chapter)) {
             // Its files have all kinds of names.

@@ -397,5 +397,24 @@ then the "Chapter complete" screen, and the next chapter opens.
 The PC game never sets its demo flag (`DAT_007117a0`); the start option
 `-demo` is an addition.
 
+### The race mode
+
+| Original | What | File |
+|---|---|---|
+| `0x004ccba0` / `0x004cc9c0` | sets a race up / starts it after the title | `RaceMode.cpp` |
+| `0x004724c0` | the levels and music of several chapters | `SMBChapter.cpp` |
+| `0x0048b5e0` | the chapter of the level being played | `SMBChapter.cpp` |
+| `0x00474c90` (part) | the next level of the race, or its end | `SMBGameLevel.cpp` |
+| `0x0046ab30` (part) | the countdown and the clock | `RaceMode.cpp` |
+| `0x00478c30` / `0x0047b340` (parts) | the race's own records and bandages | `SMBChapterData.cpp` |
+| `0x004ca8a0` / `0x004c0ac0` (parts) | the pause menu: skip a level | `SMBMenuPause.cpp` |
+| `0x004c26e0` / `0x004c8b50` | the end screen | `SMBMenuChapterEnd.cpp` |
+
+Nothing calls `0x004ccba0`; the start option `-race` is an addition. Left out:
+the second racer, Super Meat World's races (their levels came from the site)
+and the picture narrowed to two thirds beside the other racer's. Different on
+purpose: the clock is shown while racing (the original sets its text but does
+not draw it), and the records go to the right world where light turns to dark.
+
 Obstacles on level layers 2, 4 and 5 are scenery and never touch anything
 (`0x00489e10`), apart from the smoke and particle markers.

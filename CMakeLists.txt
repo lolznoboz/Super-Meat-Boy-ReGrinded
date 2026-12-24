@@ -70,6 +70,7 @@ add_executable(SuperMeatBoy WIN32
     src/game/SMBReplayManager.cpp
     src/game/SMBChapter.cpp
     src/game/SMBChapterData.cpp
+    src/game/RaceMode.cpp
     src/game/SMBEditor.cpp
     src/game/SMBEditorDraw.cpp
     src/game/SMBEditorTools.cpp

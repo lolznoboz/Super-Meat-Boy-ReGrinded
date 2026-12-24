@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\SMBChapter.cpp
 #include "SMBChapter.h"
+#include "RaceMode.h"
 #include "SMBPortal.h"
 #include "engine/Joystick.h"
 #include "CutSceneManager.h"
@@ -136,8 +137,10 @@ static bool ReadChapterFile(int chapter, PropertiesFile* file)
 // 0x004710c0
 void SMBChapter::Load(int chapter)
 {
-    // TODO: DAT_0070a2e8 = 0 and DAT_006f690c = 0x1e; the demo's chapter 8
-    // (0x004724c0) and the online chapter's level list (0x00476660).
+    if (Race_Active() && chapter == RACE_ALL_CHAPTERS) {
+        LoadRaceMix();
+        return;
+    }
     PropertiesFile file;
     if (!ReadChapterFile(chapter, &file))
         return;
@@ -200,8 +203,6 @@ void SMBChapter::Load(int chapter)
     if (!boss || !ReadBoss(boss, &m_boss))
         m_boss.valid = 0;
 
-    // TODO: the play order list (+0x1d0), shuffled with DAT_0070acc0 & 1
-    // and filtered by DAT_0070acbc, for the speed run modes.
     unsigned at = 0;
     for (int i = 0; i < m_normCount; ++i) {
         at = file.FindBlock(&block, "normlevel", at);
@@ -268,9 +269,167 @@ void SMBChapter::Load(int chapter)
             if (level.id < INTERNET_FIRST_ID || level.id > INTERNET_LAST_ID)
                 level.id = -1;   // never a story level's record
 
-    // TODO: the online chapter's level list (0x00474950, DAT_0070aca8).
     m_chapter = chapter;
+    if (Race_Active())
+        BuildRaceList();
     g_chapterData->Load(chapter);
+}
+
+static void AddRaceLevels(std::vector<RaceLevel>& list, int first, int count, int side, int chapter)
+{
+    for (int i = 0; i < count; ++i) {
+        RaceLevel level;
+        level.index = first + i;
+        level.side = side;
+        level.chapter = chapter;
+        list.push_back(level);
+    }
+}
+
+void SMBChapter::BuildRaceList()
+{
+    g_race.levels.clear();
+    if (g_race.worlds != RACE_DARK)
+        AddRaceLevels(g_race.levels, 0, (int)m_levels.size(), 0, m_chapter);
+    if (g_race.worlds != RACE_LIGHT)
+        AddRaceLevels(g_race.levels, 0, (int)m_altLevels.size(), 1, m_chapter);
+    if (g_race.flags & RACE_SHUFFLE)
+        Race_Shuffle(g_race.levels, g_race.seed);
+}
+
+// How many levels each picked chapter gives a random race (part of
+// 0x004724c0): the end a quarter of the others, for its five levels; what
+// the division leaves over goes to chapters at random. (As in the original
+// a chapter not picked can draw one too, which makes the race shorter.)
+static void RaceQuotas(int quota[8])
+{
+    memset(quota, 0, 8 * sizeof(int));
+    int weights = 0;
+    for (int c = 1; c <= 7; ++c)
+        if (g_race.picked[c])
+            weights += c == 6 ? 1 : 4;
+    if (weights == 0)
+        return;
+    const int share = g_race.randomCount * 4 / weights;
+    int left = g_race.randomCount - share * weights / 4;
+    for (int c = 1; c <= 7; ++c) {
+        if (!g_race.picked[c])
+            continue;
+        if (c != 6) {
+            quota[c] = share;
+        } else if (share / 4 != 0) {
+            quota[c] = share / 4;
+        } else if (left > 0) {
+            quota[c] = 1;
+            --left;
+        }
+    }
+    uint32_t seed = g_race.seed + 0x2a;
+    while (left > 0) {
+        for (int c = 1; c <= 7 && left > 0; ++c) {
+            seed = Race_NextRandom(seed);
+            if ((seed & 3) == 0) {
+                ++quota[c];
+                --left;
+            }
+        }
+    }
+}
+
+// Part of 0x004724c0: `count` of `from` at random to the end of the race's
+// list. (The original reads past the end when the chapter has fewer.)
+static void DrawRaceLevels(std::vector<RaceLevel> from, int count, uint32_t* seed)
+{
+    const int size = (int)from.size();
+    for (int i = 1; i <= count && i <= size; ++i) {
+        if (i < size) {
+            *seed = Race_NextRandom(*seed);
+            std::swap(from[i - 1], from[i + (int)(*seed % (uint32_t)(size - i))]);
+        }
+        g_race.levels.push_back(from[i - 1]);
+    }
+}
+
+// 0x004724c0
+void SMBChapter::LoadRaceMix()
+{
+    const bool random = (g_race.flags & RACE_RANDOM) != 0;
+    int quota[8];
+    RaceQuotas(quota);
+    uint32_t seed = g_race.seed;
+    std::vector<ChapterLevel> levels, altLevels;
+    std::vector<AudioCue*> music(10), altMusic(10);
+    g_race.levels.clear();
+    for (int c = 1; c <= 7; ++c) {
+        if (random ? g_race.picked[c] == 0 : c == 7)
+            continue;
+        // The chapter is read as when it is entered; its levels go behind
+        // the ones before and its music is kept.
+        std::vector<RaceLevel> soFar;
+        soFar.swap(g_race.levels);
+        Load(c);
+        g_race.levels.swap(soFar);
+        std::vector<RaceLevel> light, dark;
+        AddRaceLevels(light, (int)levels.size(), (int)m_levels.size(), 0, c);
+        AddRaceLevels(dark, (int)altLevels.size(), (int)m_altLevels.size(), 1, c);
+        levels.insert(levels.end(), m_levels.begin(), m_levels.end());
+        altLevels.insert(altLevels.end(), m_altLevels.begin(), m_altLevels.end());
+        std::swap(music[c], m_music[c]);
+        std::swap(altMusic[c], m_altMusic[c]);
+        const bool both = g_race.worlds == RACE_BOTH;
+        if (!random) {
+            light.resize(g_race.worlds != RACE_DARK ? light.size() : 0);
+            dark.resize(g_race.worlds != RACE_LIGHT ? dark.size() : 0);
+            g_race.levels.insert(g_race.levels.end(), light.begin(), light.end());
+            g_race.levels.insert(g_race.levels.end(), dark.begin(), dark.end());
+        } else {
+            if (g_race.worlds != RACE_DARK)
+                DrawRaceLevels(light, both ? quota[c] - quota[c] / 2 : quota[c], &seed);
+            if (g_race.worlds != RACE_LIGHT)
+                DrawRaceLevels(dark, both ? quota[c] / 2 : quota[c], &seed);
+        }
+    }
+    if (g_race.flags & (RACE_SHUFFLE | RACE_RANDOM))
+        Race_Shuffle(g_race.levels, g_race.seed);
+
+    m_levels.swap(levels);
+    m_altLevels.swap(altLevels);
+    m_warps.clear();
+    m_boss = BossLevel();
+    m_normCount = (int)m_levels.size();
+    m_altCount = (int)m_altLevels.size();
+    m_warpCount = 0;
+    m_total = m_normCount + m_altCount;
+    m_overrideChar = -1;
+    g_race.tracks.clear();
+    for (int c = 0; c < 10; ++c) {
+        std::swap(music[c], m_music[c]);
+        std::swap(altMusic[c], m_altMusic[c]);
+        if (m_music[c] && g_race.worlds != RACE_DARK)
+            g_race.tracks.push_back(m_music[c]);
+        if (m_altMusic[c] && g_race.worlds != RACE_LIGHT)
+            g_race.tracks.push_back(m_altMusic[c]);
+    }
+    if (random) {
+        // The tracks change places with near ones.
+        const int count = (int)g_race.tracks.size();
+        uint32_t value = g_race.seed;
+        for (int i = 0; i < count; ++i) {
+            value = Race_NextRandom(value);
+            int other = i + (int)(value % 5) - 2;
+            other = other < 0 ? 0 : other >= count ? count - 1 : other;
+            std::swap(g_race.tracks[i], g_race.tracks[other]);
+        }
+    }
+    m_chapter = RACE_ALL_CHAPTERS;
+    g_chapterData->Load(RACE_ALL_CHAPTERS);
+}
+
+// 0x0048b5e0
+int SMBChapter::LevelChapter() const
+{
+    const RaceLevel* level = Race_CurrentLevel();
+    return level ? level->chapter : m_chapter;
 }
 
 // 0x00470970
@@ -342,7 +501,7 @@ bool SMBChapter::HasNextLevel() const
 // 0x004703e0
 int SMBChapter::CharacterForLevel(int* character) const
 {
-    int chapter = m_chapter;
+    int chapter = LevelChapter();
     int side = m_side;
     if (IsSuperMeatWorld(chapter)) {
         *character = 0;
@@ -479,12 +638,35 @@ void SMBChapter::CrossfadeMenuMusic()
         g_audio->AddEffect(AudioEffectFade::Create(desc));   // 0x00517520, 0x004fbad0
 }
 
-// 0x00475d30 (outside the race mode)
+// The race's part of 0x00475d30: a chapter's own for its world, and in a mix
+// the next of its tracks every five levels.
+void SMBChapter::PlayRaceMusic()
+{
+    const RaceLevel* level = Race_CurrentLevel();
+    if (!level)
+        return;
+    AudioCue* cue = nullptr;
+    if (m_chapter != RACE_ALL_CHAPTERS)
+        cue = level->side == 1 ? m_altMusic[level->chapter] : m_music[level->chapter];
+    else if (!g_race.tracks.empty())
+        cue = g_race.tracks[(g_race.current / 5) % (int)g_race.tracks.size()];
+    if (!cue || (cue == g_race.track && m_levelMusic.IsPlaying()))
+        return;
+    m_levelMusic.Stop();
+    g_race.track = cue;
+    cue->Play(1, g_musicVolume, 0, &m_levelMusic);
+}
+
+// 0x00475d30
 void SMBChapter::PlayLevelMusic()
 {
     // TODO: the original also checks the short at +0x300.
     if (g_menu && g_menu->m_unk1038 == 1)   // 0x004c25b0: a replay from the replays popup
         return;
+    if (Race_Active()) {
+        PlayRaceMusic();
+        return;
+    }
     if (m_side == 0 || m_side == 1) {
         AudioCue* const* cues = m_side == 0 ? m_music : m_altMusic;
         if (m_chapter >= 0 && m_chapter < 10 && cues[m_chapter] && !m_levelMusic.IsPlaying())
@@ -600,12 +782,10 @@ void SMBChapter::ReloadMusic()
 }
 
 // 0x004703e0: only on the light and dark worlds of a chapter, and not
-// in a level with a character of its own. TODO: the race mode
-// (DAT_0070aca8) takes the chapter and side of its current level
-// (+0x1e0, 0x10 bytes each, indexed by +0x04).
+// in a level with a character of its own.
 bool SMBChapter::CanSwitchCharacter(int* forced) const
 {
-    int chapter = m_chapter;
+    int chapter = LevelChapter();
     int side = m_side;
     if (IsSuperMeatWorld(chapter)) {
         *forced = 0;
@@ -818,10 +998,12 @@ void SMBChapter::StartWarpFromMenu(int index)
     ActivateWarp(Warp(index), 0);
 }
 
-// 0x0046fc70. TODO: the race mode (DAT_0070aca8) does nothing; the
+// 0x0046fc70. Nothing happens in a race. TODO: the
 // static zone at DAT_00680228 (no intro) is never entered here; 0x004cb2d0(1).
 void SMBChapter::ActivateWarp(WarpZone* warp, int glitch)
 {
+    if (Race_Active())
+        return;
     Log_Printf(g_engineLog, "Activating Warp Zone");
     Log::Indent(g_engineLog);
     // 0x0047af40: no warp zone bandages yet.

@@ -1,5 +1,6 @@
 // SuperMeatBoy\Src\SuperMeatBoy.cpp
 #include "SuperMeatBoy.h"
+#include "RaceMode.h"
 #include "ConsoleCharacters.h"
 #include "engine/Joystick.h"
 #include "SMBAnimal.h"
@@ -387,6 +388,8 @@ GSuperMeatBoy::GSuperMeatBoy(const char* commandLine)
     // Not in the original, where nothing turns the demo on.
     if (commandLine && strstr(commandLine, "-demo"))
         g_isDemo = 1;
+    // Nor this, the race mode's start (0x004ccba0 has no caller).
+    Race_ParseOptions(commandLine);
     g_game = this;
 }
 
@@ -778,6 +781,7 @@ void GSuperMeatBoy::Update()
 {
     // TODO: the loading check (0x004f8d70), the "return to title" request
     // (DAT_0070a1a4), the profile sign-in checks and the level timer.
+    Race_Update();   // (the original runs it after the cutscenes)
     g_cutSceneManager->Update();   // 0x00464780
     switch (m_state) {
     case GAMESTATE_MAINMENU:

@@ -98,7 +98,8 @@ public:
     // 0x00479440: the bandages chapter `chapter` has (0 = current).
     int MaxBandages(int chapter) const;
     // 0x00479480: the bandages found in the current chapter.
-    int Bandages() const { return m_chapters[m_currentChapter].bandages; }
+    // In a race, what is left of its own.
+    int Bandages() const;
     // 0x00479550: the bandages of every chapter.
     int TotalBandages() const
     {
@@ -146,6 +147,8 @@ public:
     // bandage and flag 8, and saves when anything changed.
     void RecordLevel(LevelResult* result);
     void RecordInternetLevel(const LevelResult& result);   // its part for Teh Internets
+    // The race's part of 0x0047b340: only its own table and bandages.
+    void RecordRaceLevel(const LevelResult& result);
     // 0x0047b710: the current warp zone was finished: its bandages and
     // (for a cleared zone) its levels count now.
     void FinishWarpZone();
@@ -171,7 +174,7 @@ private:
 public:
     int           m_loaded = 0;                              // +0x5c
     LevelRecord   m_levels[kNumLevelRecords];                // +0x60
-    LevelRecord   m_levels2[kNumLevelRecords];               // +0x1c80 (TODO: what it holds)
+    LevelRecord   m_levels2[kNumLevelRecords];               // +0x1c80 a race's results, never saved
     int           m_unk38a0 = 0;                             // +0x38a0 saved
     int           m_deaths = 0;                              // +0x38ac saved; the statistics' total deaths
     uint8_t       m_warpBandageCount = 0;                    // +0x38b0 bandages found in the warp zone so far
