@@ -1,4 +1,5 @@
-// The Windows pads: the XInput users, then the Sony pads; and the mouse.
+// The Windows pads: the XInput users, the Sony pads, then the others; and
+// the mouse.
 #include "PadBackends.h"
 
 #include <windows.h>
@@ -9,14 +10,19 @@ bool Pad_Read(int index, PadState* state)
 {
     if (index < PAD_XINPUT_MAX)
         return XInputPad_Read(index, state);
-    return SonyPad_Read(index - PAD_XINPUT_MAX, state);
+    index -= PAD_XINPUT_MAX;
+    if (index < PAD_SONY_MAX)
+        return SonyPad_Read(index, state);
+    return DirectPad_Read(index - PAD_SONY_MAX, state);
 }
 
 PadKind Pad_Kind(int index)
 {
     if (index < PAD_XINPUT_MAX)
         return XInputPad_Kind(index);
-    return SonyPad_Kind(index - PAD_XINPUT_MAX);
+    if (index < PAD_XINPUT_MAX + PAD_SONY_MAX)
+        return SonyPad_Kind(index - PAD_XINPUT_MAX);
+    return PAD_KIND_XBOX360;
 }
 
 // The original reads the buttons through DirectInput and the pointer from

@@ -15,6 +15,11 @@ PadKind XInputPad_Kind(int user);
 // DualShock 4 and DualSense (PlatformInput_Sony.cpp): 0..PAD_SONY_MAX-1.
 bool SonyPad_Read(int slot, PadState* state);
 PadKind SonyPad_Kind(int slot);
+// Whether the pad with these USB numbers is read there.
+bool SonyPad_Handles(uint16_t vendor, uint16_t product);
+
+// Every other pad (PlatformInput_DirectInput.cpp): 0..PAD_DIRECT_MAX-1.
+bool DirectPad_Read(int slot, PadState* state);
 
 // A joystick or gamepad in Windows' list of raw input devices.
 struct HidPad

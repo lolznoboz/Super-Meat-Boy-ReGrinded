@@ -41,6 +41,12 @@ static bool KindFromProduct(uint16_t product, PadKind* kind)
     return false;
 }
 
+bool SonyPad_Handles(uint16_t vendor, uint16_t product)
+{
+    PadKind kind;
+    return vendor == 0x054c && KindFromProduct(product, &kind);
+}
+
 static void ClosePad(SonyPad& pad)
 {
     if (pad.file == INVALID_HANDLE_VALUE)
@@ -128,7 +134,7 @@ static void LookForPads()
 
     for (const HidPad& device : ListHidPads()) {
         PadKind kind;
-        if (device.vendor != 0x054c || !KindFromProduct(device.product, &kind))
+        if (!SonyPad_Handles(device.vendor, device.product) || !KindFromProduct(device.product, &kind))
             continue;
         SonyPad* freePad = nullptr;
         bool open = false;

@@ -97,10 +97,12 @@ add_executable(SuperMeatBoy WIN32
     src/platform/win32/PlatformAudio_XAudio2.cpp
     src/platform/win32/PlatformUser_Win32.cpp
     src/platform/local/PlatformServices_Local.cpp
+    src/platform/JoystickReport.cpp
     src/platform/SonyPadReport.cpp
     src/platform/win32/PlatformInput_Win32.cpp
     src/platform/win32/PlatformInput_XInput.cpp
     src/platform/win32/PlatformInput_Sony.cpp
+    src/platform/win32/PlatformInput_DirectInput.cpp
     src/platform/win32/PlatformFile_Win32.cpp
     src/platform/win32/PlatformHttp_WinHttp.cpp
     src/engine/Camera.cpp
@@ -180,7 +182,7 @@ add_executable(loctest tools/loctest.cpp
 target_include_directories(loctest PRIVATE src)
 
 # Checks the DualShock 4 and DualSense report decoder with made-up reports.
-add_executable(padtest tools/padtest.cpp src/platform/SonyPadReport.cpp)
+add_executable(padtest tools/padtest.cpp src/platform/JoystickReport.cpp src/platform/SonyPadReport.cpp)
 target_include_directories(padtest PRIVATE src)
 
 # Makes, lists and unpacks .dat archives (custom archives for the mods folder).

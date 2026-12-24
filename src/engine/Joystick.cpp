@@ -1,6 +1,6 @@
-// Src\Joystick.cpp and the pad half of Src\DIDevices.cpp. The original also
-// opens DirectInput joysticks that are not XInput pads (0x0052e6a0,
-// 0x0052df90); those are TODO, so only XInput pads and Sony's work.
+// Src\Joystick.cpp and the pad half of Src\DIDevices.cpp. XInput
+// pads, the other pads DirectInput knows and Sony's all come through
+// platform/PlatformInput.h.
 #include "Joystick.h"
 #include "Engine.h"
 #include "Input.h"
@@ -184,8 +184,8 @@ bool PlayerPad_Claim(Joystick* pad)
 
 // --- Polling (0x0052eb70) ---
 
-// The plugged-in pads (for XInput the slots at DAT_0070ca74, 0x28 bytes
-// each).
+// The plugged-in pads (in the original the four slots at DAT_0070ca74, 0x28
+// bytes each, shared by XInput and DirectInput).
 struct PadSource
 {
     bool     connected = false;

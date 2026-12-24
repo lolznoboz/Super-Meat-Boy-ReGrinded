@@ -1,5 +1,6 @@
 // Checks the Sony pad report decoder with made-up reports, laid out as the
-// pads send them.
+// pads send them, and the decoder of the pads DirectInput reads.
+#include "platform/JoystickReport.h"
 #include "platform/SonyPadReport.h"
 
 #include <stdio.h>
@@ -20,8 +21,57 @@ static void Check(const char* name, bool ok)
 // triggers are.
 struct Layout { const char* name; PadKind kind; uint8_t report; size_t size, sticks, buttons, triggers; };
 
+static void CheckJoystick()
+{
+    PadState state;
+    JoystickReading rest;
+    Joystick_Decode(rest, &state);
+    Check("joystick at rest", state.buttons == 0 && state.leftTrigger == 0 && state.rightTrigger == 0 &&
+          state.leftX == 0 && state.leftY == 0 && state.rightX == 0 && state.rightY == 0);
+
+    static const uint16_t kButtons[12] = {
+        PAD_X, PAD_A, PAD_B, PAD_Y, PAD_LEFT_SHOULDER, PAD_RIGHT_SHOULDER, 0, 0,
+        PAD_BACK, PAD_START, PAD_LEFT_THUMB, PAD_RIGHT_THUMB,
+    };
+    bool ok = true;
+    for (int i = 0; i < 32; ++i) {
+        JoystickReading reading;
+        reading.buttons[i] = true;
+        Joystick_Decode(reading, &state);
+        ok = ok && state.buttons == (i < 12 ? kButtons[i] : 0);
+        ok = ok && state.leftTrigger == (i == 6 ? 255 : 0) && state.rightTrigger == (i == 7 ? 255 : 0);
+    }
+    Check("joystick buttons", ok);
+
+    static const uint16_t kHat[8] = {
+        PAD_DPAD_UP, PAD_DPAD_UP | PAD_DPAD_RIGHT, PAD_DPAD_RIGHT, PAD_DPAD_RIGHT | PAD_DPAD_DOWN,
+        PAD_DPAD_DOWN, PAD_DPAD_DOWN | PAD_DPAD_LEFT, PAD_DPAD_LEFT, PAD_DPAD_LEFT | PAD_DPAD_UP,
+    };
+    ok = true;
+    for (int i = 0; i < 8; ++i) {
+        JoystickReading reading;
+        reading.hat = i * 4500;
+        Joystick_Decode(reading, &state);
+        ok = ok && state.buttons == kHat[i];
+    }
+    JoystickReading letGo;
+    letGo.hat = 0xffff;   // some drivers' centre
+    Joystick_Decode(letGo, &state);
+    Check("joystick hat", ok && state.buttons == 0);
+
+    JoystickReading ends;
+    ends.x = 65535;
+    ends.y = 0;
+    ends.rightX = 0;
+    ends.rightY = 65535;
+    Joystick_Decode(ends, &state);
+    Check("joystick sticks", state.leftX == 32767 && state.leftY == 32767 && state.rightX == -32767 &&
+          state.rightY == -32767);
+}
+
 int main()
 {
+    CheckJoystick();
     static const Layout kLayouts[] = {
         { "DualShock 4 USB", PAD_KIND_DUALSHOCK4, 0x01, 64, 1, 5, 8 },
         { "DualShock 4 Bluetooth, basic", PAD_KIND_DUALSHOCK4, 0x01, 10, 1, 5, 8 },

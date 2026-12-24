@@ -1,6 +1,7 @@
 // Platform input: the small layer between the engine's game pad and mouse
 // code (Src\DIDevices.cpp / Src\Joystick.cpp) and the system's APIs. Only
-// Windows backends exist: XInput 9.1.0 (win32/PlatformInput_XInput.cpp), as
+// Windows backends exist: XInput 9.1.0 (win32/PlatformInput_XInput.cpp) and
+// DirectInput 8 for the other pads (win32/PlatformInput_DirectInput.cpp), as
 // the original read its pads, and the DualShock 4 and DualSense as HID
 // devices (win32/PlatformInput_Sony.cpp, not in the original).
 #pragma once
@@ -9,13 +10,19 @@
 
 namespace Platform {
 
-// Pads 0..3 are the XInput users, 4..7 the Sony pads.
-enum { PAD_XINPUT_MAX = 4, PAD_SONY_MAX = 4, PAD_MAX = PAD_XINPUT_MAX + PAD_SONY_MAX };
+// Pads 0..3 are the XInput users, 4..7 the Sony pads, 8..11 the others.
+enum
+{
+    PAD_XINPUT_MAX = 4,
+    PAD_SONY_MAX = 4,
+    PAD_DIRECT_MAX = 4,
+    PAD_MAX = PAD_XINPUT_MAX + PAD_SONY_MAX + PAD_DIRECT_MAX
+};
 
 // What a pad is, for the pictures of its buttons.
 enum PadKind
 {
-    PAD_KIND_XBOX360 = 0,   // and any XInput pad not known better
+    PAD_KIND_XBOX360 = 0,   // and any pad not known better
     PAD_KIND_XBOXONE,       // Xbox One and Xbox Series
     PAD_KIND_DUALSHOCK4,
     PAD_KIND_DUALSENSE,
