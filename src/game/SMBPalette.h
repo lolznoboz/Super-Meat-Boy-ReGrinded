@@ -23,6 +23,7 @@ class SMBAnimals;
 class FlashLibraryInstance;
 class ParticleEmitter;
 class PropertiesFile;
+class RibbonEmitter;
 class Sprite;
 class TextureAtlas;
 class TileSheet;
@@ -185,11 +186,12 @@ public:
         int   state = SHOT_DEAD;        // +0xd8 SHOT_*
         float clipTime = 0.0f;          // +0xdc of the ammo or break clip
         int   type = 0;                 // +0xf0 the shooter's type
-        // (x, y, 0, 0) where the shot's clip sounds play (the original
-        // points them at +0x0c of its 0xf8-byte shot).
-        float soundPosition[4] = {};
-        // +0xe0 the position the light is drawn from, +0xf4 the trail's
-        // particle emitter (detail 1 and 2). TODO.
+        float soundPosition[4] = {};    // +0xe0 (x, y, 0, 0) where its clip's sounds play
+        // +0xf4 (one pointer): a missile's smoke trail, or the sparks a
+        // straight shot breaks into. Made at medium and high detail, freed
+        // by FreeShooters; a butthole's shots have neither.
+        RibbonEmitter*   trail = nullptr;
+        ParticleEmitter* sparks = nullptr;
     };
     // A key (0xec bytes; six at +0x1dd4): it falls and bounces until it
     // is picked up.
@@ -434,6 +436,9 @@ private:
     float          m_fanHalfWidth = 0.0f;        // +0x2fc0 the fan clip's half width
     int            m_orbClip = -1;               // +0x2ff8 "orb"
     std::vector<Shooter> m_shooters;             // +0x2c18
+    // 0x00489e10 (0x0051c8e0, 0x0051c130): the ten shots' trails or sparks.
+    void CreateShotEffects(Shooter& shooter);
+    void FreeShooters();
 
     // 0x00484600: the shooter's first dead shot leaves from it.
     void Fire(Shooter& shooter, int type);

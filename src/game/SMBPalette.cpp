@@ -7,6 +7,8 @@
 #include "SMBGameCamera.h"
 #include "MeatHUD.h"
 #include "MeatBoyCharactor.h"
+#include "ParticleEmitter.h"
+#include "RibbonEmitter.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
 #include "engine/Audio.h"
@@ -213,6 +215,7 @@ SMBPalette::~SMBPalette()
 {
     FreeLasers();
     FreeEmitters();
+    FreeShooters();
     delete m_smokeSprite;
     if (g_audio)
         g_audio->StopSounds(1);   // 0x004fb090: the level's positioned sounds
@@ -1334,7 +1337,10 @@ void SMBPalette::Fire(Shooter& shooter, int type)
         }
         if (!shot)
             return;
-        // TODO: the trail emitter restarts (+0xf4 vtable +0xc).
+        if (shot->trail)
+            shot->trail->Restart();   // vtable +0x0c
+        if (shot->sparks)
+            shot->sparks->Reset();
         shot->state = SHOT_FLYING;
         TileLevelSetPiece* obj = shooter.obj;
         float angle = obj->m_rotation;
@@ -1428,8 +1434,10 @@ bool SMBPalette::InButtholeKiller(const Shot& shot)
 // A shooter2 or launcher only shoots when it has seen the player on two
 // checks in a row, and turns to it while it has a shot to spare; a turret
 // turns an eighth of a round while it reloads.
-// TODO: the shots' trail emitters (+0xf4) and lights (+0xe0); a butthole
-// shot's check against the portals (0x0048e550 with the check mask 0x40).
+// A missile's trail gets a point each step, also while it breaks; a
+// straight shot bursts into ten sparks where it breaks.
+// TODO: a butthole shot's check against the portals (0x0048e550 with the
+// check mask 0x40).
 void SMBPalette::UpdateShooters(float step)
 {
     const float kHalfPi = 1.5707964f;
@@ -1444,6 +1452,15 @@ void SMBPalette::UpdateShooters(float step)
         if (shooter.delay > 0.0f)
             continue;
         for (Shot& shot : shooter.shots) {
+            if (shot.trail) {
+                if (shot.state != SHOT_DEAD)
+                    shot.trail->AddPoint(shot.m_position);   // 0x0051c330
+                shot.trail->Build();                         // vtable +0x08
+            }
+            if (shot.sparks) {
+                shot.sparks->m_level = level;
+                shot.sparks->Update();
+            }
             if (shot.state != SHOT_FLYING) {
                 if ((shooter.type == SHOOTER_LAUNCHER || shooter.type == SHOOTER_LAUNCHER2 ||
                      shooter.type == SHOOTER_SHOOTER2) && shooter.canSee == 1 && player) {
@@ -1473,6 +1490,11 @@ void SMBPalette::UpdateShooters(float step)
                 level->Collide(&shot, &contacts);   // 0x0050e230
                 if (contacts.ySide != 0 || contacts.xSide != 0) {
                     shot.state = SHOT_BREAKING;
+                    if (shot.sparks) {
+                        shot.sparks->m_enabled = 1;
+                        shot.sparks->Reset();
+                        shot.sparks->SetPosition(shot.m_position);
+                    }
                     shot.clipTime = 0.0f;
                 }
                 break;
@@ -1857,14 +1879,20 @@ void SMBPalette::DrawShots(LevelRenderLayer* layer)
             g_graphics->SetRenderState(RS_ZWRITEENABLE, 0);
             g_graphics->SetRenderState(RS_ZFUNC, 7);
             g_graphics->SetRenderState(RS_CULLMODE, 0);
-            // TODO: the trail emitter (+0xf4).
+            if (shot.trail)
+                shot.trail->Draw();
+            if (shot.sparks && shot.state == SHOT_BREAKING)
+                shot.sparks->Draw();
             shot.soundPosition[0] = shot.m_position[0];
             shot.soundPosition[1] = shot.m_position[1];
             Flash_SetSoundPosition(shot.soundPosition);   // 0x00502d70
             clip->Render();
             shot.clipTime = clip->m_time;
-            if (shot.state == SHOT_BREAKING && !clip->IsPlaying())   // 0x005028e0
+            if (shot.state == SHOT_BREAKING && !clip->IsPlaying()) {   // 0x005028e0
                 shot.state = SHOT_DEAD;
+                if (shot.sparks)
+                    shot.sparks->m_enabled = 0;
+            }
         }
     }
     DrawFragments(layer);
@@ -2185,7 +2213,6 @@ void SMBPalette::ResetLevel()
         shooter.timer = obj->m_interval == 0.0f ? 1.0f : obj->m_interval;
         shooter.delay = (float)obj->m_delay / 1000.0f;
         for (Shot& shot : shooter.shots) {
-            // TODO: the shot's trail emitter.
             if (g_audio)
                 g_audio->StopAtPosition(shot.soundPosition);   // 0x004fc590
             shot.state = SHOT_DEAD;

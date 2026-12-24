@@ -3,6 +3,8 @@
 #include "SMBPalette.h"
 #include "SMBBoss.h"
 #include "MeatBoyCharactor.h"
+#include "ParticleEmitter.h"
+#include "RibbonEmitter.h"
 #include "SMBChapter.h"
 #include "SMBGameCamera.h"
 #include "SuperMeatBoy.h"
@@ -27,20 +29,6 @@ static void SetObjectClip(TileLevelSetPiece* obj, int clip)
 
 // ---------------------------------------------------------------------------
 // The particle, smoke and quake markers' effects
-
-// SMB_1::ParticleEmitter (vtable 0x00685eb4).
-class ParticleEmitter
-{
-public:
-    virtual ~ParticleEmitter() {}
-    virtual void Draw() = 0;                         // +0x04
-    virtual void Update() = 0;                       // +0x08
-    virtual void Reset() = 0;                        // +0x0c
-    virtual void SetPosition(const float* pos) = 0;  // +0x10
-
-    TileLevel* m_level = nullptr;   // +0x04 the level sparks bounce in
-    int        m_enabled = 1;       // +0x08
-};
 
 namespace {
 
@@ -623,7 +611,7 @@ void SMBPalette::BuildObstacles(TileLevel* level)
     m_obstacles.clear();
     m_obstacleRotations.clear();
     m_goal = nullptr;
-    m_shooters.clear();
+    FreeShooters();
     FreeLasers();
     FreeEmitters();
     m_buttholeKillers.clear();
@@ -671,8 +659,7 @@ void SMBPalette::BuildObstacles(TileLevel* level)
         // A shooter starts idle, at the start of its clip, and gets its
         // list of shots; a turret's first turn takes it an eighth round
         // from where it was placed. The types are tried in the original's
-        // order. TODO: the shots' trail emitters at detail 1 and 2
-        // (0x0051c8e0, 0x0051c130).
+        // order.
         int clip = obj->m_id & 0xff;
         if (clip == (m_levelEndClip & 0xff) && m_levelEndClip != -1)
             m_goal = obj;   // +0x2e90: a saved replay ends here
@@ -693,6 +680,7 @@ void SMBPalette::BuildObstacles(TileLevel* level)
             shooter.delay = (float)obj->m_delay / 1000.0f;
             if (type == SHOOTER_TURRET)
                 shooter.unk0c = m_obstacleRotations.back() + 0.7853982f;
+            CreateShotEffects(shooter);
             m_shooters.push_back(shooter);
             shooterMade = true;
             break;
@@ -1531,6 +1519,47 @@ int SMBPalette::CrushedByPlatform(SceneObject2D* mover, const Bounds2D& hazardBo
         }
     }
     return 0;
+}
+
+// Part of 0x00489e10. The cannon's smoke is grey, 5 units either side
+// fading to nothing over the last 20 points; a launcher2's is black and 6.
+// The straight shots' sparks fly for 0.1 to 0.25 seconds.
+void SMBPalette::CreateShotEffects(Shooter& shooter)
+{
+    if (g_detailLevel != DETAIL_MED && g_detailLevel != DETAIL_HIGH)
+        return;
+    if (shooter.type == SHOOTER_LAUNCHER || shooter.type == SHOOTER_LAUNCHER2) {
+        const bool cannon = shooter.type == SHOOTER_LAUNCHER;
+        const float grey = cannon ? 0.92941177f : 0.0f;
+        RibbonDesc desc;
+        desc.halfWidth[0] = cannon ? 5.0f : 6.0f;
+        desc.halfWidth[1] = 0.0f;
+        for (int i = 0; i < 2; ++i) {
+            desc.colour[i][0] = desc.colour[i][1] = desc.colour[i][2] = grey;
+            desc.colour[i][3] = i == 0 ? 0.1f : 0.0f;
+        }
+        desc.numPoints = 20;
+        for (Shot& shot : shooter.shots)
+            shot.trail = new RibbonEmitter(desc);   // 0x0051c130
+    } else if (shooter.type != SHOOTER_BUTTHOLE) {
+        float colour[4];
+        UnpackColour(0xfaffad, colour);
+        for (Shot& shot : shooter.shots) {
+            shot.sparks = new SparkEmitter(colour, 0.25f, 0.1f, 300.0f, 4.0f, 4.0f, 10, 10);   // 0x0051c8e0
+            shot.sparks->m_enabled = 0;
+        }
+    }
+}
+
+void SMBPalette::FreeShooters()
+{
+    for (Shooter& shooter : m_shooters) {
+        for (Shot& shot : shooter.shots) {
+            delete shot.trail;
+            delete shot.sparks;
+        }
+    }
+    m_shooters.clear();
 }
 
 void SMBPalette::FreeEmitters()
