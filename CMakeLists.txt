@@ -83,6 +83,7 @@ add_executable(SuperMeatBoy WIN32
     src/game/SMBGameCamera.cpp
     src/game/SMBGameLevel.cpp
     src/game/SMBPalette.cpp
+    src/game/SMBUpsell.cpp
     src/game/PalettePreload.cpp
     src/game/Lighting2D.cpp
     src/game/SMBCharacters.cpp

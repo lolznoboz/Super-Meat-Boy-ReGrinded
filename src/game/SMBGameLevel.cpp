@@ -585,8 +585,7 @@ static void OnNextLevelCovered(void*, int, int)
         g_game->m_player->BindKeys();
 }
 
-// 0x0046a770 (outside the race mode). TODO: the demo's end
-// (0x004539c0 / 0x004c65f0); the short at chapter +0x18.
+// 0x0046a770 (outside the race mode). TODO: the short at chapter +0x18.
 void GSuperMeatBoy::NextLevel()
 {
     UnbindLevelEndKeys();
@@ -607,6 +606,8 @@ void GSuperMeatBoy::NextLevel()
         if (IsSuperMeatWorld(m_chapter.m_chapter) && g_portal)   // the original forgets the twentieth
             g_portal->FinishLevel(g_chapterData->CurrentLevel());
         g_levelLeaving = 0;
+        if (g_isDemo == 1 && m_chapter.NumLevelsOnSide() <= g_chapterData->CurrentLevel() + 1)
+            g_menu->m_demoEnded = true;   // 0x004c65f0
         OnLevelQuitKey(nullptr, nullptr);   // 0x00469ee0
         return;
     }

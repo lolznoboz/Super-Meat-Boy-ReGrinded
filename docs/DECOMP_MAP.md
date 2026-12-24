@@ -369,6 +369,11 @@ then the "Chapter complete" screen, and the next chapter opens.
 | `0x004c26e0` / `0x004cb480` | the chapter complete screen | `SMBMenuChapterEnd.cpp` |
 | `0x00477250` / `0x00475840` / `0x004706a0` | outro: load / play / end | `SMBChapter.cpp` |
 | `0x004bb2a0` | a run from an `.rpl` file | `ReplayRecorder.cpp` |
+| `0x004d03b0` / `0x004cf710` / `0x004d0850` | the demo's "buy the game" screen: load / open / draw | `SMBUpsell.cpp` |
+| `0x004539f0` / `0x004669c0` | the demo becomes the whole game | `SMBMenu.cpp` |
+
+The PC game never sets its demo flag (`DAT_007117a0`); the start option
+`-demo` is an addition.
 
 Obstacles on level layers 2, 4 and 5 are scenery and never touch anything
 (`0x00489e10`), apart from the smoke and particle markers.

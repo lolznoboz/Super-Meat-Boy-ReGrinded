@@ -53,28 +53,6 @@ static FlashLibrary* LoadLibrary(const char* path)
 // Sub-menu libraries. Each sub-menu object's Load (vtable slot 2) is only
 // rebuilt as far as the libraries and clips it takes; their screens are TODO.
 
-// 0x004d03b0: the upsell ("buy the game") popup.
-static void Upsell_Load()
-{
-    FlashLibrary* lib = LoadLibrary("/Menus/buyscreen.am");
-    lib->m_ignorePause = 1;
-    lib->FindMovieClip("idle1");
-    lib->FindMovieClip("in");
-    lib->FindMovieClip("out");
-    lib->FindMovieClip("popupin");
-    lib->FindMovieClip("popupout");
-    FlashLibraryInstance* idle = lib->FindMovieClip("popupidle");
-    FlashLibrary* outro = LoadLibrary("/Intro/demooutro.am");
-    outro->m_ignorePause = 1;
-    outro->CreateInstance(0);
-    FlashLibrary* overlay = LoadLibrary("/Menus/buyoverlay.am");
-    overlay->m_ignorePause = 1;
-    overlay->CreateInstance(0);
-    int sadFace = lib->FindClipIndex("sadface");
-    FlashMovieClip* clip = (FlashMovieClip*)lib->Entry(idle->m_entry);
-    clip->FindElement(sadFace);
-}
-
 // ---------------------------------------------------------------------------
 
 // 0x006848d0: the main menu's items (highlighted clip, clip, text field).
@@ -111,7 +89,7 @@ GSMBMenu::GSMBMenu()
     // move on).
     TitlePopup_AddRef();
     m_internetChapters.Init();   // 0x004bc800
-    Upsell_Load();
+    m_upsell.Init();   // 0x004d03b0
 
     m_menuMeatBoyLibrary = LoadLibrary("/Menus/menumeatboy.am");
 
@@ -429,6 +407,11 @@ void GSMBMenu::Update()
         StartWithCharacter();   // 0x004c9b10
         m_state = MENU_CHARACTERS;
     }
+    if (m_demoEnded && m_state == MENU_LEVELS_FALL) {
+        m_upsell.Show(true);   // its vtable +0x0c
+        m_demoEnded = false;
+        return;
+    }
     if (g_menuInputLock == 1 || m_state == 0x15)
         return;
     switch (m_state) {
@@ -647,22 +630,37 @@ void GSMBMenu::MainMenuSelect()
         ShowStatistics();   // 0x004cc630
         break;
     case MAINMENU_REPLAYS:
-        // TODO: the demo shows a notice instead (0x004cc8f0).
-        ShowReplays(0);   // 0x004cc1e0
+        if (g_isDemo == 1)
+            m_upsell.Show(false);   // 0x004cc8f0
+        else
+            ShowReplays(0);         // 0x004cc1e0
         break;
     case MAINMENU_HELP:
         ShowTitleHelp();   // 0x004cc650
         break;
     case MAINMENU_UNLOCK:
-        // 0x004539f0: the demo's unlock (clears the demo flag and
-        // reloads, 0x004669c0, TODO).
-        g_isDemo = 0;
+        UnlockFullGame();   // 0x004539f0
         break;
     case MAINMENU_EXIT:
         ConfirmExit();   // 0x004cbaa0
         break;
     default:
         break;
+    }
+}
+
+// 0x004539f0 / 0x004669c0: the demo becomes the whole game, from the title.
+void GSMBMenu::UnlockFullGame()
+{
+    g_isDemo = 0;
+    g_chapterData->Reset();
+    g_chapterData->Load(1);
+    if (m_state == MENU_MAIN) {
+        if (m_mainSelection == MAINMENU_UNLOCK)   // the item that goes away
+            MainMenuDown();
+        RefreshMainMenuText();
+    } else {
+        LeaveForTitle();   // 0x004cd5a0
     }
 }
 
@@ -762,6 +760,10 @@ void GSMBMenu::UnloadWorldMap()
 // 0x004c5570
 void GSMBMenu::LoadWorldMap(int chapter)
 {
+    if (m_worldChapter == 8 && g_isDemo == 0) {   // just unlocked
+        UnloadWorldMap();
+        m_worldChapter = 0;
+    }
     if (m_worldChapter == 0) {
         chapter = g_isDemo == 1 ? 8 : 1;
     } else if (chapter != m_worldChapter) {

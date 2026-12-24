@@ -67,7 +67,7 @@ cd run & ..\build\Release\SuperMeatBoy_recon.exe
 
 (`mklink` is a cmd built-in.) It opens an empty window for now; close it
 to exit. Command-line switches from the original work (`-notest`,
-`-windowed`, `-lowdetail`, `-1280x720`, ...; see `Engine::ParseArgument`).
+`-windowed`, `-demo`, `-lowdetail`, `-1280x720`, ...; see `Engine::ParseArgument`).
 
 ## Custom archives (mods)
 

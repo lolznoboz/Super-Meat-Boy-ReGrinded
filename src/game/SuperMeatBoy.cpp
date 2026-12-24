@@ -374,6 +374,9 @@ GSuperMeatBoy::GSuperMeatBoy(const char* commandLine)
 {
     if (commandLine && strstr(commandLine, "-devmode"))
         m_devMode = 1;
+    // Not in the original, where nothing turns the demo on.
+    if (commandLine && strstr(commandLine, "-demo"))
+        g_isDemo = 1;
     g_game = this;
 }
 

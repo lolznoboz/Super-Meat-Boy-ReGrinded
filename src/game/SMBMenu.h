@@ -7,6 +7,7 @@
 #include "SMBLeaderBoard.h"
 #include "SMBPopupMenu.h"
 #include "SMBSettingsMenu.h"
+#include "SMBUpsell.h"
 #include "SMBReplayManager.h"
 #include "SMBInternetChapterSel.h"
 #include "engine/Audio.h"
@@ -233,6 +234,7 @@ public:
     void LoadWorldMap(int chapter);
     // 0x004cdba0
     void UnloadWorldMap();
+    void UnlockFullGame();
     // 0x004cb0d0: the chapter's "percent" and "bandaids" texts.
     void RefreshWorldMapText();
     // 0x004c88d0 / 0x004c6b30: the world map's keys.
@@ -544,9 +546,11 @@ public:
     SMBReplayManager      m_replays;                        // +0xca4
     SMBStatisticsMenu     m_statistics;                     // +0xd48
     SMBInternetChapterSel m_internetChapters;               // +0xd94
+    SMBUpsell             m_upsell;                         // +0xe74
     SMBControlsMenu       m_controls;                       // +0xef4
     SMBCharSwitch         m_charSwitch;                     // +0xf48
     SMBPopupMenu*         m_popup = nullptr;                // +0x1000 the popup shown
+    bool                  m_demoEnded = false;              // +0x103a (0x004c65f0): the demo's last level was beaten
     std::vector<std::wstring> m_messages;                   // +0x101c shown over the level menu, up to 31 characters each
     // Bits 31 and 30 of +0x1038: "codesound" may still play, and plays.
     int                   m_codeSoundReady = 0;

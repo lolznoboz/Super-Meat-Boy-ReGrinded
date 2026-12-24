@@ -291,7 +291,10 @@ void GSMBMenu::PauseSelect()
                  PopupMessage_Close);
         break;
     case PAUSE_UNLOCK:
-        // TODO: the demo's unlock (0x00505030, 0x004539f0).
+        g_instructions->Hide();
+        g_cutSceneManager->Release();
+        g_game->ClosePauseMenu();
+        UnlockFullGame();   // 0x004539f0
         break;
     case PAUSE_LEADERBOARDS:
         ShowLeaderboards();   // inlined in the original
