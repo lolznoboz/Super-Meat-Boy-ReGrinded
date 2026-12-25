@@ -213,7 +213,8 @@ void SetMenuCamera()
 // (not in the original) has the keyboard, Xbox 360, Xbox One, PS3 / PS4, PS
 // Vita and PS5, then, only in accept and cancel buttons, the last three with
 // X and O reversed, and at the end Switch and Wii U, which nothing uses.
-static int ButtonFrame(int frames)
+// `accepts`: the clip follows the X/O Swap setting.
+static int ButtonFrame(int frames, bool accepts = true)
 {
     enum { FRAME_KEYBOARD = 1, FRAME_XBOX360, FRAME_XBOXONE, FRAME_PS4, FRAME_VITA, FRAME_PS5,
            FRAME_PS4_REVERSED, FRAME_VITA_REVERSED, FRAME_PS5_REVERSED,
@@ -223,7 +224,7 @@ static int ButtonFrame(int frames)
         return FRAME_KEYBOARD;
     int frame = FRAME_XBOX360;
     if (frames > FRAMES_ORIGINAL) {
-        const bool reversed = g_padAcceptWithO == 1 && frames >= FRAMES_WITH_REVERSED;
+        const bool reversed = accepts && g_padAcceptWithO == 1 && frames >= FRAMES_WITH_REVERSED;
         if (pad == Platform::PAD_KIND_XBOXONE)
             frame = FRAME_XBOXONE;
         else if (pad == Platform::PAD_KIND_DUALSHOCK4)
@@ -255,6 +256,26 @@ static void SetButtonIcon(FlashLibrary* library, FlashMovieClip* const* clips, i
             element->m_flip = 1;
         }
     }
+}
+
+bool SetControlsPage(FlashLibrary* library, FlashLibraryInstance* instance, const char* name)
+{
+    enum { FRAMES_ORIGINAL = 2 };   // one picture, two frames long
+    const int page = library->FindClipIndex(name);
+    if (page == -1 || !instance || instance->m_entry == -1)
+        return false;
+    const float fps = library->Fps();
+    const int frames = (int)(ClipLength(library->Entry(page)) * fps + 0.5f);
+    if (frames <= FRAMES_ORIGINAL)
+        return false;
+    FlashElement* element = ((FlashMovieClip*)library->Entry(instance->m_entry))->FindElement(page, 0);
+    if (!element)
+        return false;
+    // Jump and run stay on their buttons whatever the X/O Swap setting is.
+    const int frame = ButtonFrame(frames, false);
+    element->SetFrame(frame);
+    element->m_time = ((float)frame - 0.5f) / fps;   // as in SetButtonIcon
+    return true;
 }
 
 static const char* const kButtonClips[] = { "buttony", "buttona", "buttonax", "buttonb", "dwbutton" };

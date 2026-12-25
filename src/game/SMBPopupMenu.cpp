@@ -313,18 +313,25 @@ void SMBControlsMenu::Open()
     PutRow(m_library, "jump", 0x1b);   // "Jump"
 }
 
-// 0x004d1350: the pad's picture while the current player uses a pad
-// (0x00505010 on DAT_0070c0f8). TODO: profiles and pads are not rebuilt,
-// so it is always the keyboard's.
+// Not in the original: a "page3" with a frame for each pad is the picture
+// for all of them. Otherwise, as in the original, the pad's page ("page2")
+// while the player uses a pad (0x00505010 on DAT_0070c0f8).
+void SMBControlsMenu::PickPage()
+{
+    const bool everyPad = SetControlsPage(m_library, m_keyboardIdle, "page3");
+    m_idle = Input_PromptPad() >= 0 && !everyPad && m_padIdle ? m_padIdle : m_keyboardIdle;
+}
+
+// 0x004d1350
 void SMBControlsMenu::Update()
 {
-    m_idle = m_keyboardIdle;
+    PickPage();
 }
 
 // 0x004d0db0
 void SMBControlsMenu::Render()
 {
-    m_idle = m_keyboardIdle;
+    PickPage();
     SMBPopupMenu::Render();
 }
 

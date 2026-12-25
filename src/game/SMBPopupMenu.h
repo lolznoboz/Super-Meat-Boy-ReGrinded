@@ -92,6 +92,8 @@ public:
     void Render() override;   // 0x004d0db0
 
 private:
+    void PickPage();
+
     FlashLibraryInstance* m_keyboardIdle = nullptr;   // +0x4c "how2idle"
     FlashLibraryInstance* m_padIdle = nullptr;        // +0x50 "howidle"
 };

@@ -571,6 +571,9 @@ void OnLevelBack(::KeyState* key, void* arg);
 void SetButtonIcons(FlashLibrary* library, FlashLibraryInstance* instance);
 // Not in the original: the same for every clip of `library`.
 void SetAllButtonIcons(FlashLibrary* library);
+// Not in the original: turns clip `name`, placed in `instance`, to its frame
+// for the pad in use. False if the clip has one picture for every device.
+bool SetControlsPage(FlashLibrary* library, FlashLibraryInstance* instance, const char* name);
 extern class AudioCue* g_titleMusic;
 extern SoundInstance g_titleMusicInstance;   // DAT_0070adc0
 extern UILabel* g_versionLabel;      // DAT_0070aca0 "version 1.2.5"

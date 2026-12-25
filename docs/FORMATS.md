@@ -285,3 +285,9 @@ The game picks the frame of the clips `buttona`, `buttonb`, `buttony`,
 "Reversed" is for the setting that makes O accept and X cancel. An original
 clip shows its Xbox picture for every pad. Vita, Switch and Wii U frames are
 never shown.
+
+The controls help in `Menus/titlepopup` works the same way with the frames of
+its clip `page3`, in the 8-frame order (`SetControlsPage`). The original
+`page3` is one picture, two frames long: it stays the keyboard's page, and pads
+show `page2`. A longer `page3` is used for every device. A layer is only drawn
+as far as its keys reach, so the background layers have to cover all frames.
