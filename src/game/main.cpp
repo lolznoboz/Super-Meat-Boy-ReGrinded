@@ -2,6 +2,7 @@
 #include "engine/Engine.h"
 #include "engine/GameLocalizedText.h"
 #include "engine/Log.h"
+#include "platform/PlatformInput.h"
 #include "PalettePreload.h"
 #include "SuperMeatBoy.h"
 
@@ -31,8 +32,11 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE /*prev*/, LPSTR commandLine, in
     params.externalHwnd = nullptr;
     new Engine(params);   // sets g_engine
 
+    // Not in the PC original: Sony's pads glow red, as in the PS4 version.
+    Platform::Pad_SetLight(255, 0, 0);
     while (g_engine->Run()) {
     }
+    Platform::Pad_Shutdown();
     // Not in the original: the threads that load ahead end before the engine.
     game->m_chapter.DropBossIntro();
     SMB_1::PalettePreload_Drop();

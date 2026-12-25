@@ -30,12 +30,21 @@ void Joystick::SetButtonCallback(int button, KeyCallback fn, void* arg)
     m_buttonCallbacks[button].fn = fn;
     m_buttonCallbacks[button].arg = arg;
     m_buttonCallbacks[button].fixed = 0;
+    m_buttonCallbacks[button].with = 0;
 }
 
 void Joystick::SetMoveCallback(int button, KeyCallback fn, void* arg)
 {
     SetButtonCallback(button, fn, arg);
     m_buttonCallbacks[button].fixed = 1;
+}
+
+void Joystick::SetMoveCallback(int button, int second, KeyCallback fn, void* arg)
+{
+    SetMoveCallback(button, fn, arg);
+    SetMoveCallback(second, fn, arg);
+    m_buttonCallbacks[button].with = second + 1;
+    m_buttonCallbacks[second].with = button + 1;
 }
 
 // 0x00504cc0
@@ -241,13 +250,44 @@ static bool IsSonyPad(int source)
     return kind == Platform::PAD_KIND_DUALSHOCK4 || kind == Platform::PAD_KIND_DUALSENSE;
 }
 
-static void CallButton(Joystick& pad, int index, KeyState& key)
+// The state of a move on two buttons.
+static KeyState EitherKey(const KeyState& a, const KeyState& b)
 {
-    if (key.state == KEYSTATE_UP)
-        return;
+    for (int state : { KEYSTATE_PRESSED, KEYSTATE_HELD, KEYSTATE_RELEASED }) {
+        if (a.state != state && b.state != state)
+            continue;
+        KeyState either = a.state == state ? a : b;
+        if (a.state == state && b.state == state && b.heldMs > a.heldMs)
+            either.heldMs = b.heldMs;
+        return either;
+    }
+    return KeyState();
+}
+
+// `waiting`: the buttons (a bit each) whose move is called at its second
+// button, when both have been read. A move bound in between, as when A
+// closes the pause menu, is not called for a button already read.
+static void CallButton(Joystick& pad, int index, KeyState& key, uint32_t* waiting)
+{
     if (key.state == KEYSTATE_PRESSED)
         pad.m_anyPressed = 1;
     if (g_padCallbacksOn != 1)
+        return;
+    const int other = pad.m_buttonCallbacks[index].with - 1;
+    if (other >= 0 && pad.m_buttonCallbacks[other].with == index + 1) {
+        if (index < other) {
+            *waiting |= 1u << index;
+            return;
+        }
+        if (*waiting & (1u << other)) {
+            KeyState either = EitherKey(pad.m_buttons[other], key);
+            const Joystick::Callback move = pad.m_buttonCallbacks[index];
+            if (either.state != KEYSTATE_UP && move.fn)
+                move.fn(&either, move.arg);
+            return;
+        }
+    }
+    if (key.state == KEYSTATE_UP)
         return;
     // Both are looked up first: a callback may bind others or change the
     // setting.
@@ -278,16 +318,17 @@ static void ApplyReading(const Platform::PadState& in, Joystick& pad)
     // TODO: DAT_0070b3fc (a fixed step) replaces `elapsed` when set.
 
     pad.m_anyPressed = 0;
+    uint32_t waiting = 0;
     for (int i = 0; i < 10; ++i) {
         Input_StepKey(pad.m_buttons[i], (in.buttons & kButtonMasks[i]) != 0, elapsed);
-        CallButton(pad, i, pad.m_buttons[i]);
+        CallButton(pad, i, pad.m_buttons[i], &waiting);
     }
     pad.m_buttons[PADBUTTON_LT].unk08 = in.leftTrigger;
     Input_StepKey(pad.m_buttons[PADBUTTON_LT], in.leftTrigger != 0, elapsed);
     pad.m_buttons[PADBUTTON_RT].unk08 = in.rightTrigger;
     Input_StepKey(pad.m_buttons[PADBUTTON_RT], in.rightTrigger != 0, elapsed);
-    CallButton(pad, PADBUTTON_LT, pad.m_buttons[PADBUTTON_LT]);
-    CallButton(pad, PADBUTTON_RT, pad.m_buttons[PADBUTTON_RT]);
+    CallButton(pad, PADBUTTON_LT, pad.m_buttons[PADBUTTON_LT], &waiting);
+    CallButton(pad, PADBUTTON_RT, pad.m_buttons[PADBUTTON_RT], &waiting);
     if (pad.m_anyPressed == 1 && pad.m_anyCallback)
         pad.m_anyCallback(0, 0);
 

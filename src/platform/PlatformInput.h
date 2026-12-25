@@ -66,6 +66,12 @@ struct PadState
 bool Pad_Read(int index, PadState* state);
 // The kind of a pad that Pad_Read just found plugged in.
 PadKind Pad_Kind(int index);
+// The colour of the pads' lights, on those that have one the system lets a
+// program set (the DualShock 4 and DualSense), now and when plugged in later.
+void Pad_SetLight(uint8_t red, uint8_t green, uint8_t blue);
+// The program ends: gives the lights a neutral colour back and lets go of
+// the pads.
+void Pad_Shutdown();
 
 // The mouse: where its pointer is in the window (-1..1, x to the right, y
 // down) and whether its left, right and middle buttons are down.

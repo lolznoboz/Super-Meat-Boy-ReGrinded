@@ -95,6 +95,11 @@ bool IsWallTile(const LevelTile* tile)
 // and special buttons, the triggers run too, the d-pad (and, with
 // "useanalog", the left stick) moves; none in a saved replay. (In a race
 // each racer has one device, DAT_006f83d4; alone both work.)
+// Not in the original, at Kyle's request: B jumps too and the right bumper
+// runs too, unless buttonmap.cfg gives them another use.
+static bool SecondJumpIsFree() { return g_padJump != PADBUTTON_B && g_padSpecial != PADBUTTON_B; }
+static bool SecondRunIsFree() { return g_padJump != PADBUTTON_RB && g_padSpecial != PADBUTTON_RB; }
+
 void MeatBoyCharactor::BindKeys()
 {
     if (g_menu && g_menu->m_unk1038 == 1)   // 0x004c25b0
@@ -107,8 +112,13 @@ void MeatBoyCharactor::BindKeys()
     }
     Joystick* pad = PlayerPad();   // 0x00505010
     pad->SetButtonCallback(PADBUTTON_Y, nullptr, nullptr);
-    pad->SetMoveCallback(g_padJump, JumpKeyCallback, this);
+    if (SecondJumpIsFree())
+        pad->SetMoveCallback(g_padJump, PADBUTTON_B, JumpKeyCallback, this);
+    else
+        pad->SetMoveCallback(g_padJump, JumpKeyCallback, this);
     pad->SetMoveCallback(g_padSpecial, SpecialKeyCallback, this);
+    if (SecondRunIsFree())
+        pad->SetMoveCallback(PADBUTTON_RB, SpecialKeyCallback, this);
     pad->SetPovCallback(PADPOV_LEFT, LeftKeyCallback, this);
     pad->SetPovCallback(PADPOV_RIGHT, RightKeyCallback, this);
     pad->SetButtonCallback(PADBUTTON_LT, SpecialKeyCallback, this);
@@ -131,6 +141,10 @@ void MeatBoyCharactor::UnbindKeys()
     pad->SetPovCallback(PADPOV_RIGHT, nullptr, nullptr);
     pad->SetButtonCallback(g_padJump, nullptr, nullptr);
     pad->SetButtonCallback(g_padSpecial, nullptr, nullptr);
+    if (SecondJumpIsFree())
+        pad->SetButtonCallback(PADBUTTON_B, nullptr, nullptr);
+    if (SecondRunIsFree())
+        pad->SetButtonCallback(PADBUTTON_RB, nullptr, nullptr);
     pad->SetButtonCallback(PADBUTTON_LT, nullptr, nullptr);
     pad->SetButtonCallback(PADBUTTON_RT, nullptr, nullptr);
     pad->m_leftStickAsPov = g_padUseAnalog;

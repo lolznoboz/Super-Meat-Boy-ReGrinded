@@ -69,9 +69,40 @@ static void CheckJoystick()
           state.rightY == -32767);
 }
 
+// The light reports: sizes, where the colour is, and the checksum. The
+// expected checksums come from Python's zlib.crc32.
+static void CheckLights()
+{
+    static const uint8_t kRgb[3] = { 0xff, 0x20, 0x10 };
+    struct Light { const char* name; PadKind kind; bool bluetooth, setup; size_t size, colour; int flag; uint8_t flagValue;
+                   uint32_t crc; };
+    static const Light kLights[] = {
+        { "DualShock 4 light USB", PAD_KIND_DUALSHOCK4, false, false, 32, 6, 1, 0x02, 0 },
+        { "DualShock 4 light Bluetooth", PAD_KIND_DUALSHOCK4, true, false, 78, 8, 3, 0x02, 0x229b4b5eu },
+        { "DualSense light USB", PAD_KIND_DUALSENSE, false, false, 48, 45, 2, 0x04, 0 },
+        { "DualSense light Bluetooth", PAD_KIND_DUALSENSE, true, false, 78, 47, 4, 0x04, 0x0024faf1u },
+        { "DualSense light setup Bluetooth", PAD_KIND_DUALSENSE, true, true, 78, 0, 41, 0x02, 0xb274fbb8u },
+    };
+    for (const Light& light : kLights) {
+        uint8_t data[SONYREPORT_LIGHT_MAX];
+        const size_t size = SonyPad_EncodeLight(light.kind, light.bluetooth, light.setup, 3, kRgb, data);
+        bool ok = size == light.size && data[light.flag] == light.flagValue;
+        if (light.colour)
+            ok = ok && memcmp(data + light.colour, kRgb, 3) == 0;
+        if (light.bluetooth) {
+            uint32_t crc = 0;
+            for (int i = 0; i < 4; ++i)
+                crc |= (uint32_t)data[size - 4 + i] << (8 * i);
+            ok = ok && crc == light.crc;
+        }
+        Check(light.name, ok);
+    }
+}
+
 int main()
 {
     CheckJoystick();
+    CheckLights();
     static const Layout kLayouts[] = {
         { "DualShock 4 USB", PAD_KIND_DUALSHOCK4, 0x01, 64, 1, 5, 8 },
         { "DualShock 4 Bluetooth, basic", PAD_KIND_DUALSHOCK4, 0x01, 10, 1, 5, 8 },

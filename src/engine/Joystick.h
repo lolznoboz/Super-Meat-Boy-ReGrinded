@@ -52,6 +52,9 @@ public:
     void SetButtonCallback(int button, KeyCallback fn, void* arg);
     // The same for the character's own moves, which the setting leaves alone.
     void SetMoveCallback(int button, KeyCallback fn, void* arg);
+    // One move on two buttons, which count as one: `fn` sees a press
+    // whenever either goes down, and the release when the last is let go.
+    void SetMoveCallback(int button, int second, KeyCallback fn, void* arg);
     // 0x00504cc0
     void SetPovCallback(int pov, KeyCallback fn, void* arg);
     // 0x00504d00: takes every callback off, keeping them in new blocks
@@ -67,6 +70,7 @@ public:
         KeyCallback fn;
         void*       arg;
         int         fixed;   // not in the original: set by SetMoveCallback
+        int         with;    // not in the original: 1 + the other button of the move, or 0
     };
 
     int      m_connected = 0;            // +0x00

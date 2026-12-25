@@ -10,6 +10,8 @@
 // The sticks are 0..255, down positive.
 #include "SonyPadReport.h"
 
+#include <string.h>
+
 namespace Platform {
 
 static int16_t Axis(uint8_t v)
@@ -92,6 +94,75 @@ SonyReportResult SonyPad_Decode(PadKind kind, const uint8_t* data, size_t size, 
         return SONYREPORT_STATE;
     }
     return SONYREPORT_IGNORED;
+}
+
+// The checksum of Bluetooth reports: CRC-32 over the byte 0xa2 (an output
+// report's Bluetooth header) and the report.
+static uint32_t OutputChecksum(const uint8_t* data, size_t size)
+{
+    uint32_t crc = 0xffffffffu;
+    for (size_t i = 0; i <= size; ++i) {
+        crc ^= i == 0 ? 0xa2 : data[i - 1];
+        for (int bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320u : 0);
+    }
+    return ~crc;
+}
+
+// The layouts (as in Linux's hid-playstation driver), from the first byte
+// after the header:
+//   DualShock 4 (0x05 over USB, 0x11 over Bluetooth):
+//     u8 what is set (1 rumble, 2 light, 4 blinking), u8, u8; u8 rumble[2];
+//     u8 red, green, blue; u8 blink[2]
+//   DualSense (0x02 over USB, 0x31 over Bluetooth):
+//     u8 what is set[2] (the second's 4: light); ...; at 38 u8 what is set
+//     (2: light setup); at 41 u8 light setup (2: fade the pad's own out);
+//     at 44 u8 red, green, blue
+size_t SonyPad_EncodeLight(PadKind kind, bool bluetooth, bool setup, uint8_t sequence, const uint8_t rgb[3],
+                           uint8_t* data)
+{
+    memset(data, 0, SONYREPORT_LIGHT_MAX);
+    uint8_t* fields;
+    size_t size;
+    if (kind == PAD_KIND_DUALSENSE) {
+        if (bluetooth) {
+            data[0] = 0x31;
+            data[1] = (uint8_t)(sequence << 4);
+            data[2] = 0x10;
+            fields = data + 3;
+            size = 78;
+        } else {
+            data[0] = 0x02;
+            fields = data + 1;
+            size = 48;
+        }
+        if (setup) {
+            fields[38] = 0x02;
+            fields[41] = 0x02;
+        } else {
+            fields[1] = 0x04;
+            memcpy(fields + 44, rgb, 3);
+        }
+    } else {
+        if (bluetooth) {
+            data[0] = 0x11;
+            data[1] = 0xc4;   // a report with a checksum; input every 4 ms
+            fields = data + 3;
+            size = 78;
+        } else {
+            data[0] = 0x05;
+            fields = data + 1;
+            size = 32;
+        }
+        fields[0] = 0x02;
+        memcpy(fields + 5, rgb, 3);
+    }
+    if (bluetooth) {
+        const uint32_t crc = OutputChecksum(data, size - 4);
+        for (int i = 0; i < 4; ++i)
+            data[size - 4 + i] = (uint8_t)(crc >> (8 * i));
+    }
+    return size;
 }
 
 } // namespace Platform

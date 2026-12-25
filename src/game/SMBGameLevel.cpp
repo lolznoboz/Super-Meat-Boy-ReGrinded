@@ -175,6 +175,9 @@ static int g_levelLeaving = 0;
 static int g_ninjaNotice = 0;   // DAT_0070a1b4 Meat Ninja was loaded: his notice is due
 int g_levelUncovered = 0;       // DAT_0070a1dc the level is in view
 
+static void BindPadInstructions(KeyCallback fn);
+static void OnInstructionsKey(KeyState* key, void*);
+
 // 0x00467db0
 void GSuperMeatBoy::LoadPlayer(int keepPosition)
 {
@@ -219,9 +222,12 @@ void GSuperMeatBoy::UpdateLevel()
     if (g_menu)
         g_menu->Update();   // 0x004cdd00
     if (m_characterChanged == 1) {
+        const bool padHelp = PlayerPad()->m_buttonCallbacks[PADBUTTON_Y].fn == OnInstructionsKey;
         LoadPlayer(0);
         if (m_player)
             m_player->Appear();   // vtable +0x34
+        if (padHelp)
+            BindPadInstructions(OnInstructionsKey);   // the new player's keys took it off
     }
     // A level's intro card (a warp zone's lives) is still up: the level
     // waits behind it, so nothing moves and the player cannot start until
@@ -569,16 +575,24 @@ void GSuperMeatBoy::StartReplay(int force)
     BindRatingKeys(true);
 }
 
-// The key and the button that bring the controls help back.
+// The key and the button that bring the controls help back: on the pad Y,
+// where the original has B, which jumps here. (B still puts the help away,
+// as its picture says.)
+static void BindPadInstructions(KeyCallback fn)
+{
+    if (g_padJump != PADBUTTON_Y && g_padSpecial != PADBUTTON_Y)
+        PlayerPad()->SetButtonCallback(PADBUTTON_Y, fn, nullptr);
+}
+
 static void BindInstructions(KeyCallback fn)
 {
     for (int key : kInstructionsKeys)
         if (g_keyboard)
             g_keyboard->SetCallback(key, fn, nullptr);
-    PlayerPad()->SetButtonCallback(PADBUTTON_B, fn, nullptr);
+    BindPadInstructions(fn);
 }
 
-// 0x00469e40: D, B or the pad's B shows it again.
+// 0x00469e40: D, B or the pad's Y shows it again.
 static void OnInstructionsKey(KeyState* key, void*)
 {
     if (key && key->state != KEYSTATE_PRESSED)
@@ -591,18 +605,23 @@ static void OnInstructionsKey(KeyState* key, void*)
 // controls until the level has been beaten.
 void OnLevelUncovered(void*, int, int)
 {
+    KeyCallback padHelp = nullptr;
     if (!Race_Active() && g_levelIndex <= g_instructions->m_lastPage && g_levelIndex < 4 && g_chapter->m_side == 0 &&
         (g_chapter->m_chapter == 1 || g_chapter->m_chapter == 8) &&
         !(g_menu && g_menu->m_unk1038 != 0)) {   // 0x004c25b0: not in a saved replay
         g_instructions->LoadPage(g_levelIndex);   // 0x004d4a20
         BindInstructions(OnInstructionsKey);
+        padHelp = OnInstructionsKey;
         if ((g_chapterData->Record(-1, 0)->flags & LEVEL_BEATEN) == 0) {   // 0x00479040
             g_instructions->Show();
             BindInstructions(nullptr);
+            padHelp = nullptr;
         }
     }
     if (g_game->m_player)
         g_game->m_player->BindKeys();   // 0x004e28e0
+    if (padHelp)
+        BindPadInstructions(padHelp);   // BindKeys took it off
     if (Race_Active())
         BindPauseKeys();
     g_levelUncovered = 1;

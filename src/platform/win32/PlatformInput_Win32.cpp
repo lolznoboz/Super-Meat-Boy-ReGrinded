@@ -25,6 +25,16 @@ PadKind Pad_Kind(int index)
     return PAD_KIND_XBOX360;
 }
 
+void Pad_SetLight(uint8_t red, uint8_t green, uint8_t blue)
+{
+    SonyPad_SetLight(red, green, blue);
+}
+
+void Pad_Shutdown()
+{
+    SonyPad_Shutdown();
+}
+
 static float g_wheel = 0.0f;   // turned since the last Mouse_Read
 
 void Mouse_AddWheel(float notches)

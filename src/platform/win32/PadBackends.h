@@ -15,6 +15,8 @@ PadKind XInputPad_Kind(int user);
 // DualShock 4 and DualSense (PlatformInput_Sony.cpp): 0..PAD_SONY_MAX-1.
 bool SonyPad_Read(int slot, PadState* state);
 PadKind SonyPad_Kind(int slot);
+void SonyPad_SetLight(uint8_t red, uint8_t green, uint8_t blue);
+void SonyPad_Shutdown();
 // Whether the pad with these USB numbers is read there.
 bool SonyPad_Handles(uint16_t vendor, uint16_t product);
 
