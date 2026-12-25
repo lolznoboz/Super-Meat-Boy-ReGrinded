@@ -1,6 +1,7 @@
 #include "Window.h"
 #include "Log.h"
 #include "platform/PlatformInput.h"
+#include "platform/win32/Resource.h"
 
 Window* g_window = nullptr;   // DAT_00711dd8
 
@@ -35,6 +36,11 @@ Window::Window(const WindowDesc& desc)
         wc.style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC;
         wc.hInstance = m_instance;
         wc.hCursor = LoadCursorA(nullptr, (LPCSTR)IDC_ARROW);
+        // Not in the original, which leaves both icons empty.
+        wc.hIcon = (HICON)LoadImageA(m_instance, MAKEINTRESOURCEA(IDI_GAME), IMAGE_ICON,
+                                     GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED);
+        wc.hIconSm = (HICON)LoadImageA(m_instance, MAKEINTRESOURCEA(IDI_GAME), IMAGE_ICON,
+                                       GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED);
         wc.lpszClassName = kClassName;
         if (!RegisterClassExA(&wc))
             FatalError("Could not register the class");

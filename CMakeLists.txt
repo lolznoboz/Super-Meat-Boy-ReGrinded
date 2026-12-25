@@ -146,6 +146,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Window.cpp
     src/engine/Win32/File.cpp
     src/engine/Win32/UserProfile.cpp
+    src/platform/win32/Game.rc
 )
 target_include_directories(SuperMeatBoy PRIVATE src)
 target_link_libraries(SuperMeatBoy smbdata winmm shell32 ole32 dinput8 dxguid xinput9_1_0 hid winhttp)

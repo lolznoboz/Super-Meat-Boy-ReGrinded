@@ -199,8 +199,8 @@ Engine::Engine(const EngineParams& params)
     int widescreen = fabsf(1.7777778f - desktopAspect) <= fabsf(1.3333334f - desktopAspect) ? 1 : 0;
 
     WindowDesc desc;
-    sprintf(g_scratch1K, "Super Meat Boy v%s", g_versionString);
-    strncpy(desc.title, g_scratch1K, sizeof(desc.title) - 1);
+    // Kyle's name for this version. The original: "Super Meat Boy v%s" with g_versionString.
+    strncpy(desc.title, "Super Meat Boy: ReGrinded!", sizeof(desc.title) - 1);
     desc.unk00 = (uint32_t)(uintptr_t)params.instance;
     if (params.createWindow != 1) {
         desc.externalHwnd = params.externalHwnd;
