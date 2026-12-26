@@ -5,6 +5,7 @@
 #include "engine/Engine.h"
 #include "engine/Joystick.h"
 #include "engine/Keyboard.h"
+#include "engine/Win32/File.h"
 
 #include <stdio.h>
 
@@ -12,12 +13,30 @@ namespace SMB_1 {
 
 SMBInstructions* g_instructions = nullptr;   // DAT_0070b02c
 
+// Not in the original: the packages in Inst for the other pads, by PadKind.
+// Pads without one get "instxbox".
+static const char* const kPadPackages[Platform::PAD_KIND_COUNT] = {
+    nullptr, "instxboxone", "instps3", "instps4", "instps5",
+};
+
+static FlashLibrary* LoadPadPackage(const char* name)
+{
+    if (!name)
+        return nullptr;
+    const std::string base = PlatformPath("/Inst/") + name;
+    for (const char* end : { ".am", ".tp", "_coords.itx" })
+        if (!File::Exists((base + end).c_str(), 0))
+            return nullptr;
+    return new FlashLibrary((base + ".am").c_str());
+}
 
 // 0x004d4530
 SMBInstructions::SMBInstructions()
 {
     m_libraries[0] = new FlashLibrary(PlatformPath("/Inst/inst.am").c_str());
     m_libraries[1] = new FlashLibrary(PlatformPath("/Inst/instxbox.am").c_str());
+    for (int kind = 0; kind < Platform::PAD_KIND_COUNT; ++kind)
+        m_padLibraries[kind] = LoadPadPackage(kPadPackages[kind]);
     m_cutScenes = new GSMBCutSceneManager(0);
     g_instructions = this;
 }
@@ -28,6 +47,8 @@ SMBInstructions::~SMBInstructions()
     DeletePage();
     delete m_libraries[0];
     delete m_libraries[1];
+    for (FlashLibrary* library : m_padLibraries)
+        delete library;
     delete m_cutScenes;
 }
 
@@ -45,7 +66,10 @@ void SMBInstructions::LoadPage(int page)
 {
     DeletePage();
     // The pad's pictures when the player holds a pad.
-    FlashLibrary* library = m_libraries[Input_PromptPad() >= 0 ? 1 : 0];
+    const int pad = Input_PromptPad();
+    FlashLibrary* library = m_libraries[pad >= 0 ? 1 : 0];
+    if (pad >= 0 && m_padLibraries[pad])
+        library = m_padLibraries[pad];
     auto find = [&](const char* format) {
         char name[32];
         snprintf(name, sizeof(name), format, page);

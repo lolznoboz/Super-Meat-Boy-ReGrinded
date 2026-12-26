@@ -27,6 +27,7 @@ enum PadKind
     PAD_KIND_DUALSHOCK3,    // needs a driver that keeps its own USB numbers
     PAD_KIND_DUALSHOCK4,
     PAD_KIND_DUALSENSE,
+    PAD_KIND_COUNT
 };
 
 // The buttons, as XInput numbers them. On a Sony pad A, B, X and Y are

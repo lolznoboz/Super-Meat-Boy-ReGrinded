@@ -295,3 +295,9 @@ PS Vita, PS5, Switch, Wii U. The original
 `page3` is one picture, two frames long: it stays the keyboard's page, and pads
 show `page2`. A longer `page3` is used for every device. A layer is only drawn
 as far as its keys reach, so the background layers have to cover all frames.
+
+The tips in the first three levels are whole packages (`SMBInstructions`):
+`Inst/inst` for the keyboard and `Inst/instxbox` for pads. `Inst/instxboxone`,
+`Inst/instps3`, `Inst/instps4` and `Inst/instps5` (not in the original) are used
+for those pads if their `.am`, `.tp` and `_coords.itx` are all there. They need
+the clip names of `instxbox`.

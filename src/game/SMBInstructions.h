@@ -2,6 +2,8 @@
 // play" overlays shown in the first levels. 0x20 bytes.
 #pragma once
 
+#include "platform/PlatformInput.h"
+
 namespace SMB_1 {
 
 class FlashLibrary;
@@ -44,6 +46,8 @@ public:
     GSMBCutSceneManager*  m_cutScenes = nullptr; // +0x1c its own player, without a loading screen
 
 private:
+    FlashLibrary* m_padLibraries[Platform::PAD_KIND_COUNT] = {};   // not in the original
+
     void DeletePage();   // 0x004d46b0
 };
 
