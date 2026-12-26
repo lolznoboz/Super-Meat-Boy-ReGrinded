@@ -94,6 +94,8 @@ bool OnlineWorldOffered(int world)
 {
     if (world == WORLD_SUPERMEATWORLD)
         return g_onlineWorldSet != ONLINEWORLDS_TEHINTERNETS;
+    if (g_chapterData->TotalBandages() < TEHINTERNETS_BANDAGES)
+        return false;
     return g_onlineWorldSet == ONLINEWORLDS_TEHINTERNETS ||
            (g_onlineWorldSet == ONLINEWORLDS_BOTH && !s_chapters.empty());
 }

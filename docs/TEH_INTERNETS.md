@@ -24,11 +24,14 @@ gets no record.
 
 ## In the game
 
+* It opens at 30 bandages, with the "You Unlocked" message. The 360's code on
+  hand (0x82160270) does this at 20.
 * World map: left from the Forest, before Super Meat World. Select opens the
   list, then the chapter's intro and level select.
 * Settings, World Settings, Worlds: Both, Super Meat World or Teh Internets
   (`onlineworlds` in `Reg0.dat`: 0, 1, 2). With Both, Teh Internets is only on
-  the map when there are chapters in the folder.
+  the map when there are chapters in the folder. With only Teh Internets
+  picked and too few bandages, the map has neither.
 
 ## Differences from the 360
 

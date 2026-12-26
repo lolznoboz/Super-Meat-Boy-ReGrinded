@@ -305,13 +305,21 @@ void SetAllButtonIcons(FlashLibrary* library)
         SetButtonIcon(library, clips.data(), (int)clips.size(), name);
 }
 
+// Whether the map stops at `chapter`: the original's 0x004798a0, and for
+// chapter 9 also that one of its two worlds is offered.
+static bool IsMapStop(int chapter)
+{
+    return g_chapterData->IsChapterUnlocked(chapter) &&
+           (chapter != 9 || OnlineWorldOffered(WORLD_SUPERMEATWORLD) || OnlineWorldOffered(WORLD_TEHINTERNETS));
+}
+
 // 0x004cb220: a world map pad: frame 1 for an open chapter, 2 for a locked
 // one.
 static void SetPadFrame(FlashElement* pad, int chapter)
 {
     if (!pad)
         return;
-    pad->SetFrame(g_chapterData->IsChapterUnlocked(chapter) ? 1 : 2);
+    pad->SetFrame(IsMapStop(chapter) ? 1 : 2);
 }
 
 // 0x004c8110
@@ -981,9 +989,13 @@ void GSMBMenu::ShowWorldMap(int keepState)
         g_bossPadOpened = 0;
         TehInternets_Scan();
         if (m_worldChapter == 9 && !OnlineWorldOffered(m_worldOnline)) {
-            // The setting changed, or the chapters are gone.
+            // The setting or the save changed, or the chapters are gone.
             UnloadWorldMap();
-            m_worldOnline = m_worldOnline == WORLD_SUPERMEATWORLD ? WORLD_TEHINTERNETS : WORLD_SUPERMEATWORLD;
+            int other = m_worldOnline == WORLD_SUPERMEATWORLD ? WORLD_TEHINTERNETS : WORLD_SUPERMEATWORLD;
+            if (OnlineWorldOffered(other))
+                m_worldOnline = other;
+            else
+                m_worldChapter = NextChapter(1);
         }
         if (!m_worldLibrary)
             LoadWorldMap(m_worldChapter);
@@ -1013,7 +1025,7 @@ int GSMBMenu::NextChapter(int direction) const
     int chapter;
     if (direction == 1) {
         chapter = m_worldChapter + 1;
-        while (!g_chapterData->IsChapterUnlocked(chapter)) {
+        while (!IsMapStop(chapter)) {
             int next = chapter + 1;
             if (next == 8 || next == 0)
                 next = chapter + 2;
@@ -1021,7 +1033,7 @@ int GSMBMenu::NextChapter(int direction) const
         }
     } else {
         chapter = m_worldChapter - 1;
-        while (!g_chapterData->IsChapterUnlocked(chapter)) {
+        while (!IsMapStop(chapter)) {
             if (chapter == 0)
                 chapter = 9;
             else if (--chapter == 8)
@@ -1083,8 +1095,9 @@ static void OnChapterSlideOut(void* arg, int, int)
 // 0x004cd0c0
 void GSMBMenu::ChangeChapter(int direction)
 {
-    int chapter, world;
-    NextMapStop(direction, &chapter, &world);
+    int chapter = m_worldChapter, world = m_worldOnline;
+    if (g_isDemo != 1)   // it has one stop, and looking for another never ends
+        NextMapStop(direction, &chapter, &world);
     if (g_isDemo != 1 && (chapter != m_worldChapter || world != m_worldOnline)) {
         g_menuInputLock = 1;
         CutSceneDesc desc;   // 0x00460390 defaults

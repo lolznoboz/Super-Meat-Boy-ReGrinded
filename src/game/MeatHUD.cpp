@@ -570,6 +570,7 @@ static const UnlockInfo kUnlockInfo[] = {
     { "/HUD/spelunkyunlocked.am",  0x105, 0x123 },
     { "/HUD/ccunlocked.am",        0x112, 0x11e },
     { "/HUD/nunlocked.am",         0x115, 0x122 },
+    { "/HUD/intertetsunlocked.am", 0x102, -1 },      // Teh Internets
 };
 
 static int g_volumeBeforeUnlocks = 0;   // DAT_00709938

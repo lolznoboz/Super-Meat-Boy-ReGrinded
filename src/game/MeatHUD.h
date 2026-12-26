@@ -43,6 +43,7 @@ enum UnlockMessage
     UNLOCK_SPELUNKY = 21,
     UNLOCK_PINKKNIGHT = 22,
     UNLOCK_THENINJA = 23,
+    UNLOCK_TEHINTERNETS = 24,       // the 360's 16
 };
 
 class GMeatHUD : public RenderLayer

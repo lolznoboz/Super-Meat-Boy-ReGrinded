@@ -37,8 +37,12 @@ enum OnlineWorldSet
 };
 extern int g_onlineWorldSet;
 
-// Whether the world map has `world`. With both picked, Teh Internets needs
-// at least one chapter in its folder.
+// The bandages that open Teh Internets, of every chapter together. (The
+// 360's code on hand, 0x82160270, has 20.)
+enum { TEHINTERNETS_BANDAGES = 30 };
+
+// Whether the world map has `world`. Teh Internets needs its bandages and,
+// with both picked, at least one chapter in its folder.
 bool OnlineWorldOffered(int world);
 
 // Whether chapter number `chapter`, as loaded, is that world.

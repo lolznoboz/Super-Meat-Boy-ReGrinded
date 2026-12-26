@@ -216,6 +216,8 @@ void SMBChapterData::CheckBandageUnlocks(int quiet)
         if (console != -1 && g_characterSet != CHARSET_PC)
             g_hud->QueueUnlock((UnlockMessage)console);
     }
+    if (total == TEHINTERNETS_BANDAGES && quiet == 0 && OnlineWorldOffered(WORLD_TEHINTERNETS))
+        g_hud->QueueUnlock(UNLOCK_TEHINTERNETS);
     // (The original sets this flag before it looks whether it was set, so
     // "You Unlocked Super Meat World!" never shows.)
     if (total == 20)
