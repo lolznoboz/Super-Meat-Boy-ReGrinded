@@ -26,4 +26,9 @@ bool Display_CurrentMode(DisplayMode* mode)
     return ReadMode(ENUM_CURRENT_SETTINGS, mode);
 }
 
+void Display_Warning(const char* title, const char* text)
+{
+    MessageBoxA(nullptr, text, title, MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+}
+
 } // namespace Platform

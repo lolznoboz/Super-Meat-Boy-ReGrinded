@@ -90,8 +90,11 @@ the achievements.
 
 Not in the original. Every `.dat` in a `mods` folder next to the exe is laid
 over `gamedata.dat` and `gameaudio.dat`: a file in it is used in the place of
-the game's file with the same path. The original archives are never written,
-and without a `mods` folder the game behaves as before.
+the game's file with the same path. The original archives are never written.
+
+`new_gamedata.dat` next to the exe is loaded the same way, before the `mods`
+folder, so archives in `mods` win over it. It holds this version's own art. If
+it is missing, the game shows a warning and then runs with the original art.
 
 `datpack.exe` (built with the game) makes the archives. Lay the files out in a
 folder as they are in `gamedata.dat` / `gameaudio.dat`, then drop the folder on

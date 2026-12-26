@@ -12,6 +12,8 @@ namespace Platform {
 
 struct ReadFile;   // an open file
 
+// True if there is a file (not a folder) at `path`, readable or not.
+bool      File_Exists(const char* path);
 // Opens a file for reading; nullptr if that fails. Other programs may
 // still read it.
 ReadFile* File_OpenRead(const char* path);

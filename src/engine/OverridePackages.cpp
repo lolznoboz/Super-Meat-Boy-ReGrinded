@@ -96,26 +96,29 @@ const char* OverridePackages_ReadTable(Platform::ReadFile* file, std::unordered_
     return nullptr;
 }
 
+void OverridePackages_LoadFile(const char* path)
+{
+    Platform::ReadFile* file = Platform::File_OpenRead(path);
+    if (!file) {
+        Log_Printf(g_engineLog, "Custom archive %s skipped: could not open it", path);
+        return;
+    }
+    std::unordered_map<std::string, OverrideFile> files;
+    if (const char* error = OverridePackages_ReadTable(file, files)) {
+        Log_Printf(g_engineLog, "Custom archive %s skipped: %s", path, error);
+        Platform::File_Close(file);
+        return;
+    }
+    for (const auto& entry : files)
+        s_files[entry.first] = entry.second;
+    Log_Printf(g_engineLog, "Custom archive %s: %i files", path, (int)files.size());
+    // The archive stays open while the game runs.
+}
+
 void OverridePackages_Load(const char* folder)
 {
-    for (const std::string& name : Platform::File_List(folder, ".dat")) {
-        std::string path = std::string(folder) + "/" + name;
-        Platform::ReadFile* file = Platform::File_OpenRead(path.c_str());
-        if (!file) {
-            Log_Printf(g_engineLog, "Custom archive %s skipped: could not open it", path.c_str());
-            continue;
-        }
-        std::unordered_map<std::string, OverrideFile> files;
-        if (const char* error = OverridePackages_ReadTable(file, files)) {
-            Log_Printf(g_engineLog, "Custom archive %s skipped: %s", path.c_str(), error);
-            Platform::File_Close(file);
-            continue;
-        }
-        for (const auto& entry : files)
-            s_files[entry.first] = entry.second;
-        Log_Printf(g_engineLog, "Custom archive %s: %i files", path.c_str(), (int)files.size());
-        // The archive stays open while the game runs.
-    }
+    for (const std::string& name : Platform::File_List(folder, ".dat"))
+        OverridePackages_LoadFile((std::string(folder) + "/" + name).c_str());
 }
 
 const OverrideFile* OverridePackages_Find(const char* path)

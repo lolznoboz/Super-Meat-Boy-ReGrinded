@@ -21,6 +21,7 @@
 #include "Registry.h"
 #include "Window.h"
 #include "platform/PlatformDisplay.h"
+#include "platform/PlatformFile.h"
 
 #include <mmsystem.h>
 #include <math.h>
@@ -168,6 +169,8 @@ static void FitDisplayMode(uint16_t* width, uint16_t* height)
     }
 }
 
+static const char* const kNewGameData = "new_gamedata.dat";
+
 // 0x004f6cd0
 Engine::Engine(const EngineParams& params)
 {
@@ -210,6 +213,16 @@ Engine::Engine(const EngineParams& params)
     desc.createWindow = params.createWindow == 1 ? 1 : 0;
     Resolution res = Res(640, 480);
 
+    // This version's own art (not in the original). Asked before there is a
+    // window, so a fullscreen game can't hide the warning.
+    const bool haveNewGameData = Platform::File_Exists(kNewGameData);
+    if (m_usePackages && !haveNewGameData) {
+        Log_Printf(g_engineLog, "%s is missing", kNewGameData);
+        Platform::Display_Warning(desc.title,
+            "WARNING: new_gamedata.dat is missing. Please put new_gamedata.dat next to the executable "
+            "to show the game correctly.");
+    }
+
     Log_Printf(g_engineLog, "Creating Window");
     if (!m_renderTest) {
         if (!haveSavedSize && !m_1280x720 && !m_1024x768 && !m_640x480 && !m_800x600 && !m_1920x1080) {
@@ -250,7 +263,10 @@ Engine::Engine(const EngineParams& params)
     if (m_usePackages) {
         g_gameData = new FilePackage("gamedata.dat");
         g_gameAudio = new FilePackage("gameaudio.dat");
-        OverridePackages_Load("mods");   // custom archives, not in the original
+        // Custom archives, not in the original.
+        if (haveNewGameData)
+            OverridePackages_LoadFile(kNewGameData);
+        OverridePackages_Load("mods");
     }
     // 0x00454cf0: TODO
     CreateAudio();

@@ -1,4 +1,4 @@
-// Platform display: the video modes of the player's screen.
+// Platform display: the video modes of the player's screen, and warnings.
 #pragma once
 
 #include <stdint.h>
@@ -16,5 +16,8 @@ struct DisplayMode
 bool Display_Mode(int index, DisplayMode* mode);
 // The mode the screen is in.
 bool Display_CurrentMode(DisplayMode* mode);
+
+// Shows a warning box and waits until the player closes it.
+void Display_Warning(const char* title, const char* text);
 
 } // namespace Platform
