@@ -233,8 +233,9 @@ public:
     // its clip's variants at random.
     void SetAnim(int state);
 
-    // 0x004e5300 (+0x81c): where the camera looks.
-    const float* CameraTarget() const { return m_cameraTarget; }
+    // 0x004e5300 (+0x81c): where the camera looks: at the one played, or
+    // in a replay at the winning attempt's ghost.
+    const float* CameraTarget() const;
 
     int  Type() const       { return m_type; }
     bool IsClone() const    { return m_isClone != 0; }

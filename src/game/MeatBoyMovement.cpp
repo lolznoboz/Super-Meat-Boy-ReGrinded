@@ -510,6 +510,19 @@ void MeatBoyCharactor::PlayBack()
     m_cameraTarget[1] = m_position[1];
 }
 
+// 0x004e5300
+const float* MeatBoyCharactor::CameraTarget() const
+{
+    if (m_recorder && !m_recorder->Recording()) {
+        // (The original does not check the attempt, which a saved replay's
+        // file gives.)
+        int last = m_recorder->LastAttempt();
+        if (last >= 0 && last < NUM_CLONES && m_clones[last])
+            return m_clones[last]->m_cameraTarget;
+    }
+    return m_cameraTarget;
+}
+
 // 0x004e2e00. TODO: the palette's ghost records (0x00494040) unless the
 // second player.
 void MeatBoyCharactor::StartGhosts()
