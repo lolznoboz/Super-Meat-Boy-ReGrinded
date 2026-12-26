@@ -67,6 +67,7 @@ add_executable(SuperMeatBoy WIN32
     src/game/Achievements.cpp
     src/game/SMBSelectionMenu.cpp
     src/game/SMBSettingsMenu.cpp
+    src/game/SMBRaceMenu.cpp
     src/game/SMBReplayManager.cpp
     src/game/SMBChapter.cpp
     src/game/SMBChapterData.cpp
@@ -146,9 +147,30 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Window.cpp
     src/engine/Win32/File.cpp
     src/engine/Win32/UserProfile.cpp
+    src/second/Devices.cpp
+    src/second/RaceOverlay.cpp
     src/platform/win32/Game.rc
 )
 target_include_directories(SuperMeatBoy PRIVATE src)
+
+# The second player of the two-player race plays in a copy of the game of
+# their own (see src/second/SecondGame.h): the same source files compiled
+# once more, each inside `namespace Player2`.
+get_target_property(SMB_ALL_SOURCES SuperMeatBoy SOURCES)
+list(APPEND SMB_ALL_SOURCES src/second/SecondGame.cpp)
+set(SECOND_ENGINE Animation Camera FontEmitter LevelBase LevelEdit PopupMessage
+    RenderLayer SceneObject2D Sprite UILabel UITextField)
+foreach(source IN LISTS SMB_ALL_SOURCES)
+    get_filename_component(name ${source} NAME_WE)
+    if((source MATCHES "^src/game/" AND NOT name STREQUAL "main") OR
+       name STREQUAL "SecondGame" OR
+       (source MATCHES "^src/engine/" AND name IN_LIST SECOND_ENGINE))
+        string(REGEX REPLACE "^src/" "" SECOND_SOURCE ${source})
+        set(second_file ${CMAKE_BINARY_DIR}/second/Second_${name}.cpp)
+        configure_file(src/second/Source.cpp.in ${second_file} @ONLY)
+        target_sources(SuperMeatBoy PRIVATE ${second_file})
+    endif()
+endforeach()
 target_link_libraries(SuperMeatBoy smbdata winmm shell32 ole32 dinput8 dxguid xinput9_1_0 hid winhttp)
 
 # Audio: XAudio2 2.9 from Microsoft's XAudio2Redist NuGet package, which

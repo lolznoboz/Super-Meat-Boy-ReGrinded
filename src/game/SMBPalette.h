@@ -10,11 +10,13 @@
 
 #include "engine/LevelBase.h"
 #include "engine/SceneObject2D.h"
+#include "engine/Bounds.h"
+#include "engine/PropertiesFile.h"
+#include "engine/Texture.h"
+#include "engine/VertexBuffer.h"
 
 #include <string>
 #include <vector>
-
-struct VertexStream;
 
 namespace SMB_1 {
 
@@ -22,12 +24,8 @@ class FlashLibrary;
 class SMBAnimals;
 class FlashLibraryInstance;
 class ParticleEmitter;
-class PropertiesFile;
 class RibbonEmitter;
 class Sprite;
-class TextureAtlas;
-class TileSheet;
-struct Bounds2D;
 
 // One row of the palette's obstacle table (0x28 bytes at +0xde4; count
 // +0x1d84): what touching an obstacle clip does.

@@ -124,23 +124,31 @@ public:
     void SetMaxDistance(float distance) { m_maxDistanceSq = distance * distance; }
     // 0x004fb240 (1) / 0x004fb230 (0): whether distance changes the
     // volume (on in a level, off for the menus and the HUD).
-    void SetAttenuation(int on) { m_attenuate = on; }
-    int  Attenuation() const { return m_attenuate; }
+    void SetAttenuation(int on) { m_attenuate[m_player] = on; }
+    int  Attenuation() const { return m_attenuate[m_player]; }
+
+    // Not in the original (there the second player's copy of the game has
+    // an audio device of its own): whose sounds the calls above and the
+    // sounds started from now on are, 0 or 1. Each player hears their own
+    // from where they are.
+    void SetPlayer(int player) { m_player = player; }
 
 private:
     struct Entry
     {
         uint32_t       flags;      // bit 0: owned
         SoundInstance* instance;
+        int            player;
     };
     // Stops `instance`'s voice and frees it (the block the original
     // inlines in each Stop*: 0x005308e0, 0x00530d10, free).
     static void FreeInstance(SoundInstance* instance);
 
     std::vector<Entry>        m_instances;          // +0x18
-    float                     m_listener[4] = {};   // +0x34
+    float                     m_listener[2][4] = {};   // +0x34
     float                     m_maxDistanceSq = 0;  // +0x44
-    int                       m_attenuate = 0;      // +0x48
+    int                       m_attenuate[2] = {};  // +0x48
+    int                       m_player = 0;
     std::vector<AudioEffect*> m_effects;            // +0x64
 };
 

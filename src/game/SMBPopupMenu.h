@@ -51,6 +51,8 @@ public:
 
     // 0x004d1330
     bool IsFinished() const { return m_state == POPUPMENU_DONE; }
+    // Whether it still has the keys (Close gives them back).
+    bool IsUp() const { return m_state == POPUPMENU_IN || m_state == POPUPMENU_IDLE; }
 
 protected:
     FlashLibrary*         m_library = nullptr;   // +0x04

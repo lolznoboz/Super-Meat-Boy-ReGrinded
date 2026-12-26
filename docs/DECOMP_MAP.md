@@ -413,10 +413,32 @@ The PC game never sets its demo flag (`DAT_007117a0`); the start option
 | `0x004c26e0` / `0x004c8b50` | the end screen | `SMBMenuChapterEnd.cpp` |
 
 Nothing calls `0x004ccba0`; the start option `-race` is an addition. Left out:
-the second racer, Super Meat World's races (their levels came from the site)
-and the picture narrowed to two thirds beside the other racer's. Different on
+Super Meat World's races (their levels came from the site). Different on
 purpose: the clock is shown while racing (the original sets its text but does
 not draw it), and the records go to the right world where light turns to dark.
+
+### The two-player race (Switch)
+
+The PC program only has what is above. The two-player mode follows the Switch
+version; these addresses are in its program, not the PC's.
+
+| Switch | What | File |
+|---|---|---|
+| `0x710006a7d8` .. `0x710006cd3c` | the "Race Mode" menu | `SMBRaceMenu.cpp` |
+| `0x71000b1864` | starts the race and the second player's game | `SMBMenu.cpp`, `RaceMode.cpp` |
+| `0x71000ce568` | the messages between the two games | `second/RaceLink.h` |
+| `0x710001163c` | countdown, clock, progress lines | `second/RaceOverlay.cpp` |
+| `0x71000afd00` | the title menu's item | `SMBMenu.cpp` |
+
+The Switch's program holds the whole game twice, one for each player. Here
+CMake compiles the game's files, and the engine files that keep the game's
+state, a second time inside `namespace Player2` (`second/SecondGame.h`); the
+two share graphics, sound and files. A game or engine header that a second
+copy must share has to be listed in `second/Shared.h`. `SMB_PLAYER` is 1 in
+the second copy, which never saves and plays no music.
+
+Different from the Switch: the devices (`Input_Split` in `engine/Input.h`),
+and the message when there is no controller.
 
 Obstacles on level layers 2, 4 and 5 are scenery and never touch anything
 (`0x00489e10`), apart from the smoke and particle markers.

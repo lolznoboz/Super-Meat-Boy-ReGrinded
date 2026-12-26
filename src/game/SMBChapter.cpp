@@ -642,14 +642,15 @@ void SMBChapter::CrossfadeMenuMusic()
 // the next of its tracks every five levels.
 void SMBChapter::PlayRaceMusic()
 {
-    const RaceLevel* level = Race_CurrentLevel();
-    if (!level)
+    const int index = Race_MusicLevel();
+    if (index < 0 || index >= (int)g_race.levels.size())
         return;
+    const RaceLevel* level = &g_race.levels[index];
     AudioCue* cue = nullptr;
     if (m_chapter != RACE_ALL_CHAPTERS)
         cue = level->side == 1 ? m_altMusic[level->chapter] : m_music[level->chapter];
     else if (!g_race.tracks.empty())
-        cue = g_race.tracks[(g_race.current / 5) % (int)g_race.tracks.size()];
+        cue = g_race.tracks[(index / 5) % (int)g_race.tracks.size()];
     if (!cue || (cue == g_race.track && m_levelMusic.IsPlaying()))
         return;
     m_levelMusic.Stop();
@@ -660,6 +661,8 @@ void SMBChapter::PlayRaceMusic()
 // 0x00475d30
 void SMBChapter::PlayLevelMusic()
 {
+    if (SMB_PLAYER == 1)
+        return;   // the first player's game plays it for both
     // TODO: the original also checks the short at +0x300.
     if (g_menu && g_menu->m_unk1038 == 1)   // 0x004c25b0: a replay from the replays popup
         return;

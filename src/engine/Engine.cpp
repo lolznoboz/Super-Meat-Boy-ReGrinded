@@ -1,5 +1,8 @@
 // Src\Engine.cpp: engine start-up, main loop and shutdown.
 #include "Engine.h"
+#include "second/RaceLink.h"
+#include "second/RaceOverlay.h"
+#include "second/SecondGame.h"
 #include "Input.h"
 #include "Joystick.h"
 #include "Animation.h"
@@ -572,6 +575,10 @@ void Engine::Update()
     SMB_1::PopupMessage_Update();   // 0x00454d70
     if (m_game && SMB_1::PopupMessage_UpdatesGame())
         m_game->Update();
+    // The second player of a two-player race; while the first is asked
+    // something, both wait.
+    if (g_raceLink.on)
+        Player2::SecondGame_Update(g_raceLink.leaving || !SMB_1::PopupMessage_UpdatesGame());
     // TODO: the UI (0x00505420).
     SMB_1::PopupMessage_ShowPending();   // 0x00454e20
 }
@@ -589,11 +596,22 @@ void Engine::Render()
     g_graphics->Clear(black, 7);
     g_d3dGraphics->ResetViewport(g_graphics->ViewportMode());
     if (m_ticked) {
+        // Two players: a picture for each, and what is theirs together over
+        // both.
+        const bool split = g_raceLink.on;
+        if (split)
+            g_d3dGraphics->SetSplit(1);
         if (SMB_1::PopupMessage_DrawsLayers())
             SMB_1::RenderLayer_RenderAll();
         // (While DAT_0070acb4 is 1, the race's picture of two halves, the
         // original leaves the box to the HUD.)
         SMB_1::PopupMessage_Render();   // 0x00454da0
+        if (split) {
+            g_d3dGraphics->SetSplit(2);
+            Player2::SecondGame_Render();
+            g_d3dGraphics->SetSplit(0);
+            SMB_1::RaceOverlay_Render();
+        }
         // 0x00512d10 (the guide lines of the 4:3 and 16:9 pictures and
         // their title safe areas, a developer switch) is left out.
     }

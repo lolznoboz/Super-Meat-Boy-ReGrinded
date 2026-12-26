@@ -1,5 +1,6 @@
 // The achievements (see Achievements.h).
 #include "Achievements.h"
+#include "second/RaceLink.h"
 #include "SMBMenu.h"
 #include "engine/Engine.h"
 #include "engine/FontEmitter.h"
@@ -203,7 +204,7 @@ void Achievements_Init()
 // 0x00456c70
 void Achievements_Unlock(int id)
 {
-    if (g_menuStartsLevel != 0 || id < 0 || id >= ACH_COUNT)
+    if (SMB_PLAYER == 1 || g_menuStartsLevel != 0 || id < 0 || id >= ACH_COUNT)
         return;
     const AchievementInfo& info = kAchievements[id];
     if (!Platform::Achievement_Unlock(info.name))

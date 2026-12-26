@@ -209,6 +209,14 @@ static DWORD g_padLastPress = 0;    // when a button of it last went down
 static int   g_padNext = -1;        // a source about to take over
 static DWORD g_padNextSince = 0;
 static bool  g_promptPad = false;   // the menus show the pad, not the keyboard
+static int   g_padReading = -1;     // the source a pad is being read from
+
+// Two players (Input_Split): each one's pad, -1 for none, and what they used
+// last.
+static bool  g_split = false;
+static int   g_splitPad[2] = { -1, -1 };
+static bool  g_splitPrompt[2] = {};
+static Platform::PadState g_padStates[Platform::PAD_MAX];
 
 // Programs that turn a Sony pad into an Xbox pad leave both in sight, and
 // both report each press. A second pad takes over only when the one in use
@@ -293,7 +301,7 @@ static void CallButton(Joystick& pad, int index, KeyState& key, uint32_t* waitin
     // setting.
     Joystick::Callback own = pad.m_buttonCallbacks[index];
     Joystick::Callback traded = {};
-    if (g_padAcceptWithO == 1 && (index == PADBUTTON_A || index == PADBUTTON_B) && IsSonyPad(g_padInUse)) {
+    if (g_padAcceptWithO == 1 && (index == PADBUTTON_A || index == PADBUTTON_B) && IsSonyPad(g_padReading)) {
         traded = pad.m_buttonCallbacks[index == PADBUTTON_A ? PADBUTTON_B : PADBUTTON_A];
         if (traded.fixed)
             traded.fn = nullptr;
@@ -307,12 +315,18 @@ static void CallButton(Joystick& pad, int index, KeyState& key, uint32_t* waitin
 }
 
 // 0x0052e350: one XInput reading into the pad, calling its callbacks.
-static void ApplyReading(const Platform::PadState& in, Joystick& pad)
+static void ApplyReading(int source, Joystick& pad, int player)
 {
+    static const Platform::PadState none;
+    const Platform::PadState& in = source >= 0 ? g_padStates[source] : none;
+    g_padReading = source;
+    pad.m_connected = source >= 0 ? 1 : 0;
     ReadStick(in.leftX, in.leftY, pad.m_leftStick);
     ReadStick(in.rightX, in.rightY, pad.m_rightStick);
     // DAT_0070cb10: one clock for all the pads, as in the original.
-    static DWORD lastPoll = timeGetTime();
+    // (One for each player.)
+    static DWORD lastPolls[2] = { timeGetTime(), timeGetTime() };
+    DWORD& lastPoll = lastPolls[player];
     DWORD now = timeGetTime();
     int elapsed = (int)(now - lastPoll);
     // TODO: DAT_0070b3fc (a fixed step) replaces `elapsed` when set.
@@ -423,16 +437,68 @@ static void ChoosePad(DWORD now)
         UsePad(g_padNext, now);
 }
 
+// The same with two players: a pad nobody has goes to the one without, when
+// a button of it is pressed. One that only repeats the presses of a pad
+// already taken is left alone (see kTwinPadMs).
+static void ChoosePads(DWORD now)
+{
+    static DWORD lastPress[2] = {};
+    static uint32_t lastMask[2] = {};
+    for (int p = 0; p < 2; ++p) {
+        int& pad = g_splitPad[p];
+        if (pad >= 0 && !g_padSources[pad].connected)
+            pad = -1;
+        if (pad >= 0 && g_padSources[pad].pressed != 0) {
+            lastPress[p] = now;
+            lastMask[p] = g_padSources[pad].pressed;
+            g_splitPrompt[p] = true;
+        }
+    }
+    static uint32_t nextMask = 0;
+    if (g_padNext >= 0 && !g_padSources[g_padNext].connected)
+        g_padNext = -1;
+    if (g_splitPad[0] >= 0 && g_splitPad[1] >= 0) {
+        g_padNext = -1;
+        return;
+    }
+    auto twin = [&]() {
+        for (int p = 0; p < 2; ++p)
+            if (g_splitPad[p] >= 0 && now - lastPress[p] <= kTwinPadMs * 2 && (lastMask[p] & nextMask) != 0)
+                return true;
+        return false;
+    };
+    if (g_padNext >= 0) {
+        if (twin()) {
+            g_padNext = -1;
+        } else if (now - g_padNextSince >= kTwinPadMs) {
+            const int player = g_splitPad[1] < 0 ? 1 : 0;
+            g_splitPad[player] = g_padNext;
+            g_splitPrompt[player] = true;
+            g_padNext = -1;
+        }
+        return;
+    }
+    for (int i = 0; i < Platform::PAD_MAX; ++i) {
+        if (i == g_splitPad[0] || i == g_splitPad[1] || g_padSources[i].pressed == 0)
+            continue;
+        nextMask = g_padSources[i].pressed;
+        if (twin())
+            continue;
+        g_padNext = i;
+        g_padNextSince = now;
+        return;
+    }
+}
+
 // 0x0052eb70. The original reads each XInput user into the pad of the same
 // number, calling the callbacks of all four.
 void Input_PollPads()
 {
     ++g_padPolls;
-    Platform::PadState states[Platform::PAD_MAX];
     for (int i = 0; i < Platform::PAD_MAX; ++i) {
         PadSource& source = g_padSources[i];
-        bool connected = Platform::Pad_Read(i, &states[i]);
-        uint32_t held = connected ? HeldMask(states[i]) : 0;
+        bool connected = Platform::Pad_Read(i, &g_padStates[i]);
+        uint32_t held = connected ? HeldMask(g_padStates[i]) : 0;
         if (connected && !source.connected) {
             // TODO: 0x00506c70 (a "pad plugged in" hook).
             if (g_engineLog)
@@ -445,21 +511,74 @@ void Input_PollPads()
         source.connected = connected;
         source.held = held;
     }
-    ChoosePad(timeGetTime());
-
     // Without a pad the buttons still held are let go.
-    g_pads[0].m_connected = g_padInUse >= 0 ? 1 : 0;
-    ApplyReading(g_padInUse >= 0 ? states[g_padInUse] : Platform::PadState(), g_pads[0]);
+    if (g_split) {
+        ChoosePads(timeGetTime());
+        ApplyReading(g_splitPad[0], g_pads[0], 0);
+        return;
+    }
+    ChoosePad(timeGetTime());
+    ApplyReading(g_padInUse, g_pads[0], 0);
 }
 
-int Input_PromptPad()
+void Input_ReadSecondPad(Joystick& pad)
 {
+    ApplyReading(g_split ? g_splitPad[1] : -1, pad, 1);
+}
+
+bool Input_CanSplit()
+{
+    for (const PadSource& source : g_padSources)
+        if (source.connected)
+            return true;
+    return false;
+}
+
+bool Input_IsSplit()
+{
+    return g_split;
+}
+
+void Input_Split(bool on)
+{
+    if (g_split == on)
+        return;
+    g_split = on;
+    g_padNext = -1;
+    if (on) {
+        // Who starts the race is the first player.
+        g_splitPad[g_promptPad ? 0 : 1] = g_padInUse;
+        g_splitPad[g_promptPad ? 1 : 0] = -1;
+        g_splitPrompt[0] = g_promptPad;
+        g_splitPrompt[1] = !g_promptPad;
+        return;
+    }
+    // The first player's go on as the ones in use.
+    if (g_splitPad[0] >= 0)
+        g_padInUse = g_splitPad[0];
+    g_promptPad = g_splitPrompt[0];
+}
+
+int Input_KeyboardPlayer()
+{
+    return g_split && g_splitPad[0] >= 0 && g_splitPad[1] < 0 ? 1 : 0;
+}
+
+int Input_PromptPad(int player)
+{
+    if (g_split) {
+        const int pad = g_splitPad[player];
+        return g_splitPrompt[player] && pad >= 0 ? (int)Platform::Pad_Kind(pad) : -1;
+    }
     if (!g_promptPad || g_padInUse < 0)
         return -1;
     return Platform::Pad_Kind(g_padInUse);
 }
 
-void Input_KeyboardUsed()
+void Input_KeyboardUsed(int player)
 {
-    g_promptPad = false;
+    if (g_split)
+        g_splitPrompt[player] = false;
+    else
+        g_promptPad = false;
 }

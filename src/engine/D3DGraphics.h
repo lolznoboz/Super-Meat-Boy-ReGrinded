@@ -49,6 +49,10 @@ public:
     // 16:9 part in its middle (bars above and below on a taller screen), 2
     // the 4:3 part (bars at the sides).
     void ResetViewport(int viewportMode);
+    // The picture of a two-player race: from now on every viewport is the
+    // left (1) or right (2) half, or again as above (0). Each half is half
+    // the width of the 16:9 picture and four fifths of its height.
+    void SetSplit(int half);
 
     // 0x00627a70: sends the dirty parts of `desired` that differ from
     // `current` to the device, building shaders as needed, then copies
@@ -61,6 +65,7 @@ public:
     static void LoadShaderLibraries();
 
 private:
+    int m_split = 0;   // SetSplit
     IDirect3DDevice9*  m_device;       // +0x00
     IDirect3D9*        m_d3d;          // +0x04
     IDirect3DSurface9* m_backBuffer;   // +0x08 (sizeof == 0x0c)

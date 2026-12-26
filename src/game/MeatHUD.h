@@ -116,4 +116,7 @@ void FreeIntroLibraries();
 extern GMeatHUD* g_hud;   // DAT_007098d8
 extern int g_beforeIntro;   // DAT_006f635c
 
+// Part of 0x004c1560: the chapter and number in a level's file name.
+void ParseLevelFile(const char* file, int* chapter, int* number);
+
 } // namespace SMB_1

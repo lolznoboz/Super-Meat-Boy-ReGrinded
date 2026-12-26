@@ -6,9 +6,8 @@
 #include "BloodyTiles.h"
 #include "SMBChapter.h"
 #include "engine/GameInterface.h"
-
-class File;
-struct KeyState;
+#include "engine/Keyboard.h"
+#include "engine/Win32/File.h"
 
 namespace SMB_1 {
 
@@ -125,6 +124,11 @@ public:
     // 0x0046a460 (as a key callback, called with no key): leaves the level
     // for the title.
     void QuitToTitle();
+
+    // The end of a two-player race: the first player is through (part of
+    // 0x00474c90), or the second one is.
+    void WinRace();
+    void LoseRace();
 
     // 0x00469e90 / 0x00466ed0
     void ShowIntroPlayer();

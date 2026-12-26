@@ -274,6 +274,8 @@ void D3DGraphics::ResetViewport(int viewportMode)
 {
     DWORD width = g_window->Width();
     DWORD height = g_window->Height();
+    if (m_split != 0)
+        viewportMode = 1;
     if (viewportMode == 1)
         height = (DWORD)((float)width / 1.7777778f);   // 0x00681c80
     else if (viewportMode == 2)
@@ -287,7 +289,23 @@ void D3DGraphics::ResetViewport(int viewportMode)
     }
     D3DVIEWPORT9 vp = { (g_window->Width() - width) >> 1, (g_window->Height() - height) >> 1,
                         width, height, 0.0f, 1.0f };
+    if (m_split != 0) {
+        // As on the Switch, with a line of one pixel between the halves.
+        vp.Width = width / 2;
+        vp.Height = height * 4 / 5;
+        vp.Y += (height - vp.Height) / 2;
+        if (m_split == 1)
+            vp.Width -= 1;
+        else
+            vp.X += width / 2;
+    }
     m_device->SetViewport(&vp);
+}
+
+void D3DGraphics::SetSplit(int half)
+{
+    m_split = half;
+    ResetViewport(g_graphics->ViewportMode());
 }
 
 // Render-state translation (DAT_006bbec0 ids, PTR_DAT_006fd3f8 tables).

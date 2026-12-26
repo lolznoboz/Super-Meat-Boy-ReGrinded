@@ -8,15 +8,13 @@
 #pragma once
 
 #include "RenderLayer.h"
+#include "Texture.h"
+#include "VertexBuffer.h"
 
 #include <stdint.h>
 #include <wchar.h>
 
-struct VertexStream;
-
 namespace SMB_1 {
-
-class Texture;
 
 #pragma pack(push, 1)
 struct FontGlyph   // 20 bytes, BMFont "chars" block

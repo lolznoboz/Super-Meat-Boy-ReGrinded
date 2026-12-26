@@ -393,13 +393,9 @@ GSuperMeatBoy::GSuperMeatBoy(const char* commandLine)
     g_game = this;
 }
 
-// 0x00467060
-void GSuperMeatBoy::Init()
+// Part of 0x00467060: the settings kept in the registry.
+static void LoadSettings()
 {
-    for (int i = 0; i < 4; ++i)
-        new UserProfile(i);   // 0x00456b10: DAT_00711e10[0..3]
-    LoadButtonMap();
-    g_graphics->SetViewportMode(1);
     g_musicVolume = kMusicVolumeDefault;
     g_soundVolume = kSoundVolumeDefault;
     // TODO: DAT_0070a238 = profile setting 0; 0x00465380 fills a 250-entry
@@ -447,6 +443,18 @@ void GSuperMeatBoy::Init()
         entry->value.i = ONLINEWORLDS_BOTH;
         entry->type = Registry::TYPE_INT;
     }
+}
+
+// 0x00467060
+void GSuperMeatBoy::Init()
+{
+    if (SMB_PLAYER == 0)
+        for (int i = 0; i < 4; ++i)
+            new UserProfile(i);   // 0x00456b10: DAT_00711e10[0..3]
+    LoadButtonMap();
+    g_graphics->SetViewportMode(1);
+    if (SMB_PLAYER == 0)
+        LoadSettings();   // the second player's are copied from there
 
     g_cutSceneManager = new GSMBCutSceneManager(1);
 
@@ -479,7 +487,8 @@ void GSuperMeatBoy::Init()
     g_beforeIntro = m_devMode == 0 ? 1 : 0;
     new GMeatHUD();
     new GSMBMenu();
-    Achievements_Init();
+    if (SMB_PLAYER == 0)
+        Achievements_Init();
     new SMBInstructions();
     g_lastLayer = new LastLayer;   // colour DAT_006f6778, alpha 1
     if (m_devMode == 1) {
@@ -488,10 +497,19 @@ void GSuperMeatBoy::Init()
         g_editor->NewLevel(50, 50, "forest.lp");   // 0x004ab470
     }
     g_graphics->SetViewportMode(m_devMode == 1 ? 0 : 1);
-    new SMBPortal();
+    if (SMB_PLAYER == 0)
+        new SMBPortal();
     // TODO: device callback 0x00468c70.
-    if (g_keyboard)
+    if (g_keyboard && SMB_PLAYER == 0)
         g_keyboard->SetCallback(0x45, OnMuteKey, nullptr);   // M
+
+    if (SMB_PLAYER == 1) {
+        // The second player's game waits for a race, as if on the title
+        // with nothing shown.
+        m_state = GAMESTATE_MAINMENU;
+        Loader_WaitAll();
+        return;
+    }
 
     // The first state: the intro player (the level, in dev mode).
     RenderLayer_Remove(g_cutSceneManager);

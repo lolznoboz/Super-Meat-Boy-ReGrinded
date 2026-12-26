@@ -17,11 +17,8 @@
 
 namespace SMB_1 {
 
-class AudioCue;
 class FlashLibrary;
 class FlashLibraryInstance;
-class PropertiesFile;
-struct PropertiesBlock;
 
 // A level of the chapter (0x50 bytes).
 struct ChapterLevel

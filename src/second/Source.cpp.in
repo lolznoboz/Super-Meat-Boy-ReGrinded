@@ -1,0 +1,8 @@
+// Made by CMakeLists.txt: @SECOND_SOURCE@ of the second player's copy.
+#define SMB_PLAYER 1
+#include "second/Shared.h"
+namespace Player2 {
+namespace SMB_1 { using namespace ::SMB_1; }
+#include "second/Devices.h"
+#include "@SECOND_SOURCE@"
+}

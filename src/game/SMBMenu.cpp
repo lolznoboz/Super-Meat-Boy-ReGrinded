@@ -40,7 +40,7 @@ SoundInstance g_titleMusicInstance;   // DAT_0070adc0
 // The title loop, unless it is already playing.
 static void PlayTitleMusic()
 {
-    if (g_titleMusic && !g_titleMusicInstance.IsPlaying())
+    if (SMB_PLAYER == 0 && g_titleMusic && !g_titleMusicInstance.IsPlaying())
         g_titleMusic->Play(1, g_musicVolume, 0, &g_titleMusicInstance);
 }
 
@@ -181,6 +181,7 @@ GSMBMenu::GSMBMenu()
     m_replays.Init();
     m_controls.Init();
     m_charSwitch.Init();
+    m_raceMenu.Init();
     g_menu = this;
 }
 
@@ -583,22 +584,18 @@ void GSMBMenu::ShowMainMenu(int keepState)
 // 0x004caf60
 void GSMBMenu::RefreshMainMenuText()
 {
-    static const int kTextRows[MAINMENU_COUNT] = { 0x47, 0x1d, 0x1f, 0x1e, 0x21, -1, 0x5c };
+    static const int kTextRows[MAINMENU_COUNT] = { 0x47, 0x1d, 0x1f, 0x1e, 0x21, 0x13c, 0x5c };
     for (int i = 0; i < MAINMENU_COUNT; ++i) {
         if (kTextRows[i] >= 0 && m_mainItems[i].text)
             m_mainItems[i].text->SetText(LocalizedText_Get(
                 i == MAINMENU_START && g_race.offered ? 0x13c : kTextRows[i]));   // "Race Mode"
     }
-    if (g_isDemo == 1) {
-        m_mainItems[MAINMENU_EXIT].element->m_position[1] = m_mainItems[MAINMENU_EXIT].y;
-        if (m_mainItems[MAINMENU_UNLOCK].text)
-            m_mainItems[MAINMENU_UNLOCK].text->SetText(LocalizedText_Get(0x48));
-    } else {
-        // No unlock item: "exit" takes its place.
-        m_mainItems[MAINMENU_EXIT].element->m_position[1] = m_mainItems[MAINMENU_UNLOCK].y;
-        if (m_mainItems[MAINMENU_UNLOCK].text)
-            m_mainItems[MAINMENU_UNLOCK].text->SetText(L"");
-    }
+    // In the original "exit" takes the unlock item's place outside the demo.
+    // Here that place is the Switch's "Race Mode" item, the last of its menu
+    // (0x71000afd00), which has no "exit".
+    m_mainItems[MAINMENU_EXIT].element->m_position[1] = m_mainItems[MAINMENU_EXIT].y;
+    if (g_isDemo == 1 && m_mainItems[MAINMENU_UNLOCK].text)
+        m_mainItems[MAINMENU_UNLOCK].text->SetText(LocalizedText_Get(0x48));
     if (FlashTextField* text = m_titleLibrary->FindTextField("cancel"))
         text->SetText(L"");
     if (FlashTextField* text = m_titleLibrary->FindTextField("select"))
@@ -613,8 +610,6 @@ void GSMBMenu::MainMenuDown()
         return;
     int previous = m_mainSelection;
     ++m_mainSelection;
-    if (m_mainSelection == MAINMENU_UNLOCK && g_isDemo == 0)
-        ++m_mainSelection;
     if (m_mainSelection == MAINMENU_COUNT)
         m_mainSelection = 0;
     m_mainItems[previous].element->m_entry = m_mainItems[previous].clip;
@@ -628,12 +623,19 @@ void GSMBMenu::MainMenuUp()
         return;
     int previous = m_mainSelection;
     --m_mainSelection;
-    if (m_mainSelection == MAINMENU_UNLOCK && g_isDemo == 0)
-        --m_mainSelection;
     if (m_mainSelection == -1)
         m_mainSelection = MAINMENU_COUNT - 1;
     m_mainItems[previous].element->m_entry = m_mainItems[previous].clip;
     m_mainItems[m_mainSelection].element->m_entry = m_mainItems[m_mainSelection].clipSelected;
+}
+
+// 0x71000b1864
+void GSMBMenu::StartTwoPlayerRace(int chapter, int worlds, uint32_t flags, const int* picked, int randomCount)
+{
+    if (m_state != MENU_MAIN)
+        return;
+    Race_PrepareTwoPlayers(chapter, worlds, flags, picked, randomCount);
+    m_state = MENU_TITLE_OUT;
 }
 
 // 0x004c0bc0
@@ -664,7 +666,10 @@ void GSMBMenu::MainMenuSelect()
         ShowTitleHelp();   // 0x004cc650
         break;
     case MAINMENU_UNLOCK:
-        UnlockFullGame();   // 0x004539f0
+        if (g_isDemo == 1)
+            UnlockFullGame();   // 0x004539f0
+        else
+            OpenPopup(&m_raceMenu);
         break;
     case MAINMENU_EXIT:
         ConfirmExit();   // 0x004cbaa0
@@ -681,8 +686,6 @@ void GSMBMenu::UnlockFullGame()
     g_chapterData->Reset();
     g_chapterData->Load(1);
     if (m_state == MENU_MAIN) {
-        if (m_mainSelection == MAINMENU_UNLOCK)   // the item that goes away
-            MainMenuDown();
         RefreshMainMenuText();
     } else {
         LeaveForTitle();   // 0x004cd5a0
@@ -749,6 +752,7 @@ void GSMBMenu::StartGame()
     // TODO: the online chapters' RemoteFolder (+0xaf8: 0x00458e90, a stub
     // that returns NULL on the PC, then 0x004bcd30).
     if (Race_Active()) {
+        DropPopup();   // the race menu
         Race_Start();
         return;
     }

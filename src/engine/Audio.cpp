@@ -160,7 +160,7 @@ Audio::~Audio()
 void Audio::AddInstance(SoundInstance* instance, uint32_t flags)
 {
     std::lock_guard<std::recursive_mutex> lock(DeviceLock());
-    m_instances.push_back(Entry{ flags, instance });
+    m_instances.push_back(Entry{ flags, instance, m_player });
 }
 
 // 0x004fbad0
@@ -220,7 +220,7 @@ void Audio::StopSounds(int positionedOnly)
             stop = e.instance->fixedVolume == 0 && e.instance->position != kNoSoundPosition;
         else
             stop = positionedOnly == 0;
-        if (!stop) {
+        if (!stop || e.player != m_player) {
             ++i;
             continue;
         }
@@ -266,7 +266,7 @@ void Audio::StopAtPosition(const float* position)
 void Audio::SetListener(const float* position)
 {
     for (int i = 0; i < 4; ++i)
-        m_listener[i] = position[i];
+        m_listener[m_player][i] = position[i];
 }
 
 // 0x004fca80
@@ -308,11 +308,11 @@ void Audio::Update()
         if (inst->fixedVolume == 0 && inst->position != nullptr) {
             if (!inst->voice)
                 continue;
-            if (m_attenuate == 1 && inst->position != kNoSoundPosition) {
+            if (m_attenuate[e.player] == 1 && inst->position != kNoSoundPosition) {
                 const float* p = inst->position;
                 float d[4];
                 for (int k = 0; k < 4; ++k)
-                    d[k] = m_listener[k] - p[k];   // 0x00450160
+                    d[k] = m_listener[e.player][k] - p[k];   // 0x00450160
                 float full = (float)inst->volume;
                 float distSq = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] + d[3] * d[3];
                 int volume = (int)(full - (distSq / m_maxDistanceSq) * full);

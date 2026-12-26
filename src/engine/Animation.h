@@ -12,6 +12,9 @@
 
 #include "Matrix.h"
 #include "RenderLayer.h"
+#include "Audio.h"
+#include "Bounds.h"
+#include "Texture.h"
 
 #include <stdint.h>
 #include <string>
@@ -19,11 +22,8 @@
 
 namespace SMB_1 {
 
-class AudioCue;
-class AudioCue;
 class FlashLibrary;
 class FontEmitter;
-class TextureAtlas;
 class UITextField;
 
 enum FlashEntryType
@@ -35,7 +35,6 @@ enum FlashEntryType
 };
 
 class FlashLibraryInstance;
-struct Bounds2D;
 
 // DAT_0070acb4 / DAT_006f79bc: how the 16:9 art is fitted to the screen
 // (0 as is; 1 / 2 stretched vertically / horizontally by 1 + g_aspectExtra).
@@ -70,7 +69,6 @@ public:
     int           m_type = 0;            // +0x08
 };
 
-struct SoundInstance;
 class FlashLibraryInstance;
 typedef FlashLibraryInstance FlashElement;   // a placed symbol in a key
 

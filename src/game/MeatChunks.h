@@ -3,10 +3,8 @@
 // +0xa48); its clones share them but never update or draw them.
 #pragma once
 
+#include "engine/VertexBuffer.h"
 #include <stdint.h>
-
-struct VertexBuffer;
-struct VertexStream;
 
 namespace SMB_1 {
 

@@ -7,12 +7,12 @@
 #pragma once
 
 #include "GPUState.h"
+#include "Texture.h"
 #include <windows.h>
 
 namespace SMB_1 {
 
 class RenderLayer;
-class Texture;
 
 // RenderLayerObject: vtable + 3 links (0x10 bytes).
 class RenderLayerObject

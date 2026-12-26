@@ -56,7 +56,7 @@ void GSMBMenu::LoadChapterEnd()
         for (const char* name : { "dark", "darknumber", "bandages", "bandagenumber", "warps", "warpnumber" })
             put(name, L"");
         if (FlashTextField* text = lib->FindTextField("chapter"))
-            text->SetText(LocalizedText_Get(0x13e), 1);   // "Player %d wins!"
+            text->SetText(LocalizedText_Get(0x13e), g_race.twoPlayers ? g_raceLink.winner : 1);   // "Player %d wins!"
         title("ok", 0x2d);
         return;
     }

@@ -14,12 +14,11 @@
 #pragma once
 
 #include "RenderLayer.h"
+#include "Win32/File.h"
 
 #include <stdint.h>
 #include <string>
 #include <vector>
-
-class File;
 
 namespace SMB_1 {
 

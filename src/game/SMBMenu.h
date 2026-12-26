@@ -6,6 +6,7 @@
 
 #include "SMBLeaderBoard.h"
 #include "SMBPopupMenu.h"
+#include "SMBRaceMenu.h"
 #include "SMBSettingsMenu.h"
 #include "SMBUpsell.h"
 #include "SMBReplayManager.h"
@@ -90,7 +91,7 @@ enum MainMenuChoice
     MAINMENU_STATS = 2,
     MAINMENU_REPLAYS = 3,
     MAINMENU_HELP = 4,
-    MAINMENU_UNLOCK = 5,   // the demo's "unlock full game"; skipped otherwise
+    MAINMENU_UNLOCK = 5,   // the demo's "unlock full game", otherwise "Race Mode"
     MAINMENU_EXIT = 6,
     MAINMENU_COUNT = 7,
 };
@@ -412,6 +413,12 @@ public:
     // The popup over the menu (+0x1000): set by the help & options items
     // and the main menu, and let go of once it has closed.
     void OpenPopup(SMBPopupMenu* popup);
+    // Not in the original: it goes at once.
+    void DropPopup();
+    // The race picked in the race menu.
+    void StartTwoPlayerRace(int chapter, int worlds, uint32_t flags, const int* picked, int randomCount);
+    // "Return to the title?" (part of 0x004c0ac0).
+    void AskReturnToTitle();
     // 0x004cbaa0: "do you wish to leave the game?"
     void ConfirmExit();
     // 0x004cd5a0: covers the screen, then back to the title.
@@ -549,6 +556,7 @@ public:
     SMBUpsell             m_upsell;                         // +0xe74
     SMBControlsMenu       m_controls;                       // +0xef4
     SMBCharSwitch         m_charSwitch;                     // +0xf48
+    SMBRaceMenu           m_raceMenu;                       // the Switch's +0x16f8
     SMBPopupMenu*         m_popup = nullptr;                // +0x1000 the popup shown
     bool                  m_demoEnded = false;              // +0x103a (0x004c65f0): the demo's last level was beaten
     std::vector<std::wstring> m_messages;                   // +0x101c shown over the level menu, up to 31 characters each

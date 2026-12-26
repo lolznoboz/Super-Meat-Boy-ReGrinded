@@ -6,12 +6,11 @@
 
 #include "Matrix.h"
 #include "RenderLayer.h"
+#include "Texture.h"
 
 #include <stdint.h>
 
 namespace SMB_1 {
-
-class Texture;
 
 enum SpriteFlags : uint8_t
 {

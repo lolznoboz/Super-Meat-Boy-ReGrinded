@@ -12,12 +12,12 @@
 
 #include "EditorButton.h"
 #include "engine/LevelBase.h"
+#include "engine/Keyboard.h"
+#include "engine/Texture.h"
+#include "engine/VertexBuffer.h"
 
 #include <string>
 #include <vector>
-
-struct KeyState;
-struct VertexStream;
 
 namespace SMB_1 {
 
@@ -28,7 +28,6 @@ class FlashLibraryInstance;
 class NewLevelForm;
 class SMBAnimal;
 class SMBPalette;
-class Texture;
 class UILabel;
 struct CameraPoint;
 struct Light2D;

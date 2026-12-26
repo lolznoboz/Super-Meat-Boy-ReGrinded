@@ -9,17 +9,22 @@
 // to the next level. Bandages pay for skips (two each) from the pause menu.
 // Nothing is saved: the levels' records are a table of the race's own.
 //
-// Left out: the other racer, Super Meat World's races (their list came from
-// the site) and the picture squeezed to two thirds to leave room for the
-// other racer (DAT_0070acb4 = 2, DAT_006f79bc).
+// Two players: the Switch version's Race Mode (and the PC's, as a DLC) is
+// this one finished, both players at one screen. It starts from the title
+// menu (SMBRaceMenu.h). The first player runs in the game itself and the
+// second in a copy of it (second/SecondGame.h); both race down the same list
+// of levels against the first one's clock, and the first through wins. The
+// addresses 0x71000..... are of the Switch's program.
+//
+// Left out: Super Meat World's races (their list came from the site).
 #pragma once
 
+#include "engine/Audio.h"
+#include "second/RaceLink.h"
 #include <stdint.h>
 #include <vector>
 
 namespace SMB_1 {
-
-class AudioCue;
 
 enum RaceWorlds   // DAT_0070acbc
 {
@@ -55,6 +60,8 @@ struct RaceMode
     int      randomCount = 20;        // DAT_006f79c4 the random race's length
     uint32_t seed = 123456789;        // DAT_006f79c0
 
+    bool     twoPlayers = false;      // side by side
+
     // The race being run
     std::vector<RaceLevel> levels;    // chapter +0x1d0
     int      current = 0;             // chapter +0x04 the level being played
@@ -66,6 +73,7 @@ struct RaceMode
     int      skipped = 0;             // DAT_0070acf4 1: the level was skipped, its bandage does not count
     std::vector<AudioCue*> tracks;    // DAT_0070a2f8 a mix's music, changing every five levels
     AudioCue* track = nullptr;        // the one started last
+    bool     starting = false;        // two players: the levels are still being loaded
 };
 
 extern RaceMode g_race;
@@ -83,6 +91,9 @@ void Race_ParseOptions(const char* commandLine);
 // 0x004ccba0 and the race's part of 0x004cc9c0: picks the seed and turns the
 // race on (the menu then leaves the title).
 void Race_Prepare();
+// 0x71000b1864's part: the same for two players. `picked` is an entry for
+// each chapter, for a random race.
+void Race_PrepareTwoPlayers(int chapter, int worlds, uint32_t flags, const int* picked, int randomCount);
 // The race's part of 0x004cc9c0 and 0x00476bf0: the title is gone: the
 // chapter is loaded and the first level shown.
 void Race_Start();
@@ -92,6 +103,18 @@ void Race_Stop();
 void Race_Update();
 // 0x00469a30's part: five seconds to go.
 void Race_StartCountdown();
+
+// Two players. The second one's copy of the game enters the race set up in
+// g_raceLink, and leaves it.
+void Race_Join();
+void Race_Leave();
+// `level`, on side `side`, is up: where this player is.
+void Race_Report(const char* levelFile, int side);
+// The race's end: the whole screen again (the first player's game only).
+void Race_EndSplit();
+// The level that says which track plays: the race's music goes with
+// whoever is ahead.
+int Race_MusicLevel();
 
 // Whether a level can be skipped, and the skip (the pause menu).
 bool Race_CanSkip();

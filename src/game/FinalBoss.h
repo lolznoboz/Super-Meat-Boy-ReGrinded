@@ -7,10 +7,10 @@
 #pragma once
 
 #include "SMBBoss.h"
+#include "engine/Audio.h"
 
 namespace SMB_1 {
 
-class AudioCue;
 class DrFetus;
 class FlashLibraryInstance;
 class ReplayRecorder;

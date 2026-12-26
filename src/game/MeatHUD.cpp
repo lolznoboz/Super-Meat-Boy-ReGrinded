@@ -244,8 +244,8 @@ static void RenderPopup(void*, int state)
     }
 }
 
-// 0x0045f8c0
-GMeatHUD::GMeatHUD()
+// The intro's part of 0x0045f8c0.
+static void PlayIntro()
 {
     // The save notice and the two intro movies.
     g_saveLibrary = LoadLibrary("/Intro/save.am");
@@ -278,6 +278,15 @@ GMeatHUD::GMeatHUD()
         desc.clearScreen = 1;
         g_cutSceneManager->Play(desc);
     }
+}
+
+// 0x0045f8c0
+GMeatHUD::GMeatHUD()
+{
+    if (SMB_PLAYER == 0)
+        PlayIntro();
+    else
+        m_mode = MODE_GAME;   // the second player's game starts without one
     // TODO: device callbacks 0x00460980 / 0x004609e0 (0x004f3570 /
     // 0x004f3610).
 
@@ -370,6 +379,8 @@ void GMeatHUD::Render()
         g_graphics->ClearTexGens();       // 0x004f2b10
         SetMenuCamera();
         g_levelText->Render();
+        if (Race_Active() && g_race.twoPlayers)
+            return;   // one clock for both, over the two pictures (RaceOverlay.h)
         if (Race_Active()) {
             // The race's clock. (The original writes it but leaves its panel
             // undrawn, so that the time is only seen on the end screen.)
@@ -440,7 +451,7 @@ void GMeatHUD::Update()
 
 // The chapter and number in a level's file name ("1-4", "3-12x", "i-2";
 // 'i' is chapter 9, 'b' chapter 7), the part of 0x004c1560 used here.
-static void ParseLevelFile(const char* file, int* chapter, int* number)
+void ParseLevelFile(const char* file, int* chapter, int* number)
 {
     char buf[32];
     strncpy_s(buf, file, _TRUNCATE);

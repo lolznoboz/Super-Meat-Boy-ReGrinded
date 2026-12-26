@@ -1,6 +1,7 @@
 // SuperMeatBoy\Src\SMBMenu.cpp: the pause menu, "help & options" (on the
 // title and in the pause menu), and the menus' message boxes.
 #include "SMBMenu.h"
+#include "MeatBoyCharactor.h"
 #include "SMBChapter.h"
 #include "RaceMode.h"
 #include "SMBEditor.h"
@@ -281,7 +282,17 @@ static void OnReturnToTitleYes(void*)
         g_chapter->StopLevelMusic();   // 0x004771b0
     g_instructions->Hide();         // 0x004d4720
     g_cutSceneManager->Release();   // 0x00463c40
-    g_game->ClosePauseMenu();       // 0x00466f20
+    if (g_race.twoPlayers) {
+        // It may be the second player who leaves.
+        g_raceLink.leaving = true;
+        g_menu->DropPopup();
+        if (g_game->m_state == GAMESTATE_PAUSED)
+            g_game->ClosePauseMenu();
+        if (g_game->m_player)
+            g_game->m_player->UnbindKeys();
+    } else {
+        g_game->ClosePauseMenu();   // 0x00466f20
+    }
     g_game->QuitToTitle();          // 0x0046a460(0)
     PopupMessage_Close();           // 0x00454e50
     Pads_Reset();                   // 0x00504db0 on each pad
@@ -305,6 +316,11 @@ static void AskYesNo(int title, int text, PopupCallback yes, PopupCallback no)
     desc.onAccept = yes;
     desc.onCancel = no;
     PopupMessage_Show(desc);   // 0x00454a20
+}
+
+void GSMBMenu::AskReturnToTitle()
+{
+    AskYesNo(TEXT_RETURN_TO_TITLE, TEXT_RETURN_TO_TITLE_TEXT, OnReturnToTitleYes, OnReturnToTitleNo);
 }
 
 // 0x004c0ac0
@@ -354,8 +370,10 @@ void GSMBMenu::PauseSelect()
             break;
         }
         // DAT_0070acf8 = 1 (the online mode)
-        AskYesNo(TEXT_RETURN_TO_TITLE, TEXT_RETURN_TO_TITLE_TEXT, OnReturnToTitleYes,
-                 OnReturnToTitleNo);
+        if (SMB_PLAYER == 1)
+            g_raceLink.askQuit = true;   // the first player is asked
+        else
+            AskReturnToTitle();
         break;
     default:
         break;
@@ -609,6 +627,16 @@ void GSMBMenu::OpenPopup(SMBPopupMenu* popup)
 {
     m_popup = popup;
     popup->Open();
+}
+
+void GSMBMenu::DropPopup()
+{
+    if (!m_popup)
+        return;
+    if (m_popup->IsUp())
+        m_popup->Close();
+    m_popup->Finish();
+    m_popup = nullptr;
 }
 
 // 0x004cc630

@@ -862,16 +862,50 @@ bool GSuperMeatBoy::LoadNextPortalLevel()
     return true;
 }
 
+void GSuperMeatBoy::WinRace()
+{
+    if (g_raceLink.winner == 0)
+        g_raceLink.winner = 1;
+    m_chapter.StopLevelMusic();   // 0x004771b0
+    g_menu->LoadChapterEnd();     // 0x004c26e0(0)
+    g_race.clockRunning = false;
+    Race_EndSplit();
+    g_menu->ShowChapterEnd();     // 0x004cb480
+}
+
+// Whatever the first player was doing stops where it is.
+void GSuperMeatBoy::LoseRace()
+{
+    g_menu->DropPopup();
+    g_cutSceneManager->Release();   // 0x00463c40
+    if (m_state == GAMESTATE_PAUSED)
+        ClosePauseMenu();
+    if (m_player)
+        m_player->UnbindKeys();   // 0x004e1be0
+    PlayerPad()->SetButtonCallback(PADBUTTON_START, nullptr, nullptr);
+    if (g_keyboard) {
+        g_keyboard->SetCallback(0x61, nullptr, nullptr);
+        g_keyboard->SetCallback(0x23, nullptr, nullptr);
+    }
+    g_hud->StopTimer(1);   // 0x004609f0
+    g_levelLeaving = 0;
+    m_state = 8;
+    WinRace();
+}
+
 // The race's part of 0x00474c90: false after its last level, when the end
 // screen comes. (The original turns to the next level's world as soon as a
 // level is loaded, which mixes up the records at the change of worlds.)
 bool GSuperMeatBoy::LoadNextRaceLevel()
 {
     if (g_race.next >= (int)g_race.levels.size()) {
-        m_chapter.StopLevelMusic();   // 0x004771b0
-        g_menu->LoadChapterEnd();     // 0x004c26e0(0)
-        g_race.clockRunning = false;
-        g_menu->ShowChapterEnd();     // 0x004cb480
+        if (SMB_PLAYER == 1) {
+            // The second player is through: the first one's game ends the
+            // race (LoseRace).
+            g_raceLink.winner = 2;
+            return false;
+        }
+        WinRace();
         return false;
     }
     g_race.current = g_race.next++;
@@ -883,8 +917,9 @@ bool GSuperMeatBoy::LoadNextRaceLevel()
     g_chapterData->SetCurrentLevel(entry.index);
     if (g_menu)
         g_menu->SelectLevel(entry.index, 1);
-    if (g_race.musicAt < g_race.current) {
-        g_race.musicAt = g_race.current;
+    Race_Report(level->file, entry.side);
+    if (g_race.musicAt < Race_MusicLevel()) {
+        g_race.musicAt = Race_MusicLevel();
         m_chapter.PlayLevelMusic();
     }
     // The Cotton Alley's and the end's levels have a character of their
@@ -1181,6 +1216,8 @@ void GSuperMeatBoy::QuitToTitle()
     Joystick* pad = PlayerPad();
     for (int button : { PADBUTTON_A, PADBUTTON_Y, PADBUTTON_B })
         pad->SetButtonCallback(button, nullptr, nullptr);
+    if (g_race.twoPlayers)
+        g_levelLeaving = 0;   // the second player may leave while the first changes levels
     g_menu->LeaveForTitle();   // 0x004cd5a0
 }
 

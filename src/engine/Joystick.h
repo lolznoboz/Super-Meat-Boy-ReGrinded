@@ -125,9 +125,13 @@ void Input_PollPads();
 
 // The pad whose buttons the menus should show: a Platform::PadKind, or -1
 // for the keyboard. It is the last one used; a pad just plugged in counts.
-int Input_PromptPad();
+int Input_PromptPad(int player = 0);
 // A key went down: the menus show the keyboard.
-void Input_KeyboardUsed();
+void Input_KeyboardUsed(int player);
+// The player the keyboard belongs to (Input_Split in Input.h): 0 or 1.
+int Input_KeyboardPlayer();
+// The pad half of Input_ReadSecondPlayer.
+void Input_ReadSecondPad(Joystick& pad);
 // The X / O setting: 0 X accepts and O cancels, 1 the other way round. Only
 // for Sony pads.
 extern int g_padAcceptWithO;

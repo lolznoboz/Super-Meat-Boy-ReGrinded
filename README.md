@@ -69,10 +69,24 @@ cd run & ..\build\Release\SuperMeatBoy_recon.exe
 to exit. Command-line switches from the original work (`-notest`,
 `-windowed`, `-demo`, `-lowdetail`, `-1280x720`, ...; see `Engine::ParseArgument`).
 
-## Race mode
+## Race Mode (two players)
 
-The original has a finished race mode that nothing opens. The start option
-`-race` puts it in the place of "Start Game" on the title screen:
+"Race Mode" on the title menu is the two-player mode of the Switch version and
+of the PC's DLC. Both players run the same levels side by side on one screen,
+against one clock, and the first one through wins. A race is either one
+chapter (or all of them) or a random pick from the chapters you add, with light
+levels, dark levels or both. Each player starts with bandages, and a skip from
+the pause menu costs two.
+
+It needs at least one controller. With two, each player has one; the second
+player's joins when a button of it is pressed. With one, the other player uses
+the keyboard. Whoever starts the race is player 1, on the left. A race never
+touches the save, the leaderboards or the achievements.
+
+## Single-player race
+
+The original also has a finished race for one player that nothing opens. The
+start option `-race` puts it in the place of "Start Game" on the title screen:
 
 ```
 SuperMeatBoy_recon.exe -race 3                 chapter 3's light levels

@@ -38,19 +38,22 @@ static const uint8_t kKeyScanCodes[KEY_COUNT] = {
 };
 
 // 0x004f6850
-Keyboard::Keyboard()
+Keyboard::Keyboard(bool second)
 {
-    if (g_keyboard)
-        FatalError("A Keyboard has already been created, only support for 1 keyboard");
     memset(m_callbacks, 0, sizeof(m_callbacks));
     memset(m_saved, 0, sizeof(m_saved));
+    if (second)
+        return;
+    if (g_keyboard)
+        FatalError("A Keyboard has already been created, only support for 1 keyboard");
     g_keyboard = this;
 }
 
 // 0x004f6970
 Keyboard::~Keyboard()
 {
-    g_keyboard = nullptr;
+    if (g_keyboard == this)
+        g_keyboard = nullptr;
 }
 
 // 0x004f6a60
@@ -153,20 +156,14 @@ void Input_Shutdown()
     }
 }
 
-// 0x0052ecc0
-static void PollKeyboard()
+// The keys as they were last read, for the second player.
+static BYTE  g_keysRead[256];
+static bool  g_keysFresh = false;
+
+// The rest of 0x0052ecc0: one reading into `kb`, calling its callbacks.
+// True when a key went down.
+static bool ApplyKeys(Keyboard* kb, const BYTE* keys, int elapsed)
 {
-    Keyboard* kb = g_keyboard;
-    if (!kb || !g_diKeyboard || !g_window || GetForegroundWindow() != g_window->Handle())
-        return;
-    if (FAILED(g_diKeyboard->Poll()) && FAILED(g_diKeyboard->Acquire()))
-        return;
-    BYTE keys[256];
-    if (FAILED(g_diKeyboard->GetDeviceState(sizeof(keys), keys)))
-        return;
-    static DWORD lastPoll = timeGetTime();   // DAT_0070cb28
-    DWORD now = timeGetTime();
-    int elapsed = (int)(now - lastPoll);
     // The original loops over 0x100 codes, reading the table past its 0x90
     // entries; those extra slots only repeat real keys.
     bool anyPressed = false;
@@ -184,7 +181,6 @@ static void PollKeyboard()
             kb->m_callbacks[i].fn(&key, kb->m_callbacks[i].arg);
     }
     if (anyPressed) {
-        Input_KeyboardUsed();   // not in the original
         kb->m_anyState = kb->m_anyState != 0 ? KEYSTATE_HELD : KEYSTATE_PRESSED;
         // 0x0052dd50 turns the scan code into a character (MapVirtualKey).
         UINT vk = MapVirtualKeyA(pressedScan, MAPVK_VSC_TO_VK);
@@ -202,6 +198,41 @@ static void PollKeyboard()
         kb->m_lastKey = 0;
         kb->m_anyDown = 0;
     }
+    return anyPressed;
+}
+
+static const BYTE kNoKeys[256] = {};
+
+// 0x0052ecc0
+static void PollKeyboard()
+{
+    Keyboard* kb = g_keyboard;
+    g_keysFresh = false;
+    if (!kb || !g_diKeyboard || !g_window || GetForegroundWindow() != g_window->Handle())
+        return;
+    if (FAILED(g_diKeyboard->Poll()) && FAILED(g_diKeyboard->Acquire()))
+        return;
+    if (FAILED(g_diKeyboard->GetDeviceState(sizeof(g_keysRead), g_keysRead)))
+        return;
+    g_keysFresh = true;
+    static DWORD lastPoll = timeGetTime();   // DAT_0070cb28
+    DWORD now = timeGetTime();
+    const bool mine = Input_KeyboardPlayer() == 0;
+    if (ApplyKeys(kb, mine ? g_keysRead : kNoKeys, (int)(now - lastPoll)))
+        Input_KeyboardUsed(0);   // not in the original
+    lastPoll = now;
+}
+
+void Input_ReadSecondPlayer(Joystick& pad, Keyboard& keyboard)
+{
+    Input_ReadSecondPad(pad);
+    if (!g_keysFresh)
+        return;
+    static DWORD lastPoll = timeGetTime();
+    DWORD now = timeGetTime();
+    const bool theirs = Input_KeyboardPlayer() == 1;
+    if (ApplyKeys(&keyboard, theirs ? g_keysRead : kNoKeys, (int)(now - lastPoll)))
+        Input_KeyboardUsed(1);
     lastPoll = now;
 }
 

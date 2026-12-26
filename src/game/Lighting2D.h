@@ -4,13 +4,12 @@
 // adds the target over the level.
 #pragma once
 
+#include "engine/Texture.h"
+#include "engine/VertexBuffer.h"
 #include <stdint.h>
-
-struct VertexStream;
 
 namespace SMB_1 {
 
-class Texture;
 class TileLevel;
 
 enum LightType

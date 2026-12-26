@@ -13,12 +13,11 @@
 #include "engine/Bounds.h"
 #include "engine/LevelBase.h"
 #include "engine/SceneObject2D.h"
+#include "engine/Keyboard.h"
 
 #include <stdint.h>
 #include <string>
 #include <vector>
-
-struct KeyState;
 
 namespace SMB_1 {
 

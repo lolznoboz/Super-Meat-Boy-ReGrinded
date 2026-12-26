@@ -401,7 +401,7 @@ void SMBChapterData::ReadSave()
     // Keep a copy as savegame.dat.bak if there is none yet.
     std::string path = std::string("UserData/") + kSaveName;
     std::string backup = path + ".bak";
-    if (!File::Exists(backup.c_str(), 0) && profile->FileExists(kSaveName)) {
+    if (SMB_PLAYER == 0 && !File::Exists(backup.c_str(), 0) && profile->FileExists(kSaveName)) {
         FileDesc in;
         in.path = path.c_str();
         File* src = new File(in);
@@ -776,7 +776,7 @@ static DWORD WINAPI WriteSave(void* param)
 // 0x0047b250
 void SMBChapterData::Save(int async)
 {
-    if (g_isDemo != 0)
+    if (g_isDemo != 0 || SMB_PLAYER == 1)   // the second player's game never saves
         return;
     SaveSnapshot* save = new SaveSnapshot;
     save->flags = m_flags;

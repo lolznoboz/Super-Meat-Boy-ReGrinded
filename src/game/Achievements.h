@@ -4,7 +4,7 @@
 // list below stand in for Steam's.
 #pragma once
 
-struct KeyState;
+#include "engine/Keyboard.h"
 
 namespace SMB_1 {
 

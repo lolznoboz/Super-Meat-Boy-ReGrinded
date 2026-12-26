@@ -11,7 +11,6 @@ extern const char* const g_keyNames[KEY_COUNT];
 int Keyboard_KeyFromName(const char* name);
 
 
-
 #include <stdint.h>
 
 // One key's state (0x0c bytes), stepped by 0x00506aa0 each poll.
@@ -38,8 +37,9 @@ typedef void (*KeyCallback)(KeyState* key, void* arg);
 class Keyboard
 {
 public:
-    // 0x004f6850
-    Keyboard();
+    // 0x004f6850. `second` (not in the original): the second player's in a
+    // two-player race, which does not become g_keyboard.
+    explicit Keyboard(bool second = false);
     ~Keyboard();   // 0x004f6970
 
     // 0x004f6ba0: KEYSTATE_* of `key`, or KEYSTATE_DISABLED while blocked.

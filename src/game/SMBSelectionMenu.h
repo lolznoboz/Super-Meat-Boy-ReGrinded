@@ -3,8 +3,7 @@
 #pragma once
 
 #include "SMBPopupMenu.h"
-
-struct KeyState;
+#include "engine/Keyboard.h"
 
 namespace SMB_1 {
 

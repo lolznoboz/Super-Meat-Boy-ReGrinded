@@ -3,10 +3,8 @@
 // oldest. Jill, Runman and Naija each trail one.
 #pragma once
 
+#include "engine/VertexBuffer.h"
 #include <stdint.h>
-
-struct VertexBuffer;
-struct VertexStream;
 
 namespace SMB_1 {
 
