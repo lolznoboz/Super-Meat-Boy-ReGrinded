@@ -24,8 +24,8 @@ gets no record.
 
 ## In the game
 
-* It opens at 30 bandages, with the "You Unlocked" message. The 360's code on
-  hand (0x82160270) does this at 20.
+* It opens at 20 bandages, with the "You Unlocked" message, as on the 360
+  (0x82160270).
 * World map: left from the Forest, before Super Meat World. Select opens the
   list, then the chapter's intro and level select.
 * Settings, World Settings, Worlds: Both, Super Meat World or Teh Internets
