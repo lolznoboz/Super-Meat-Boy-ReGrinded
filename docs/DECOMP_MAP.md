@@ -330,7 +330,9 @@ Different on purpose:
 - a save's earlier achievements are given when it is loaded
   (`GrantFromSave`); runs without dying cannot be told from a save;
 - the unlock message and the list (W on the statistics) stand in for
-  Steam's overlay. The titles marked `*` in `Achievements.cpp` are not the
+  Steam's overlay; the prompt for it is `buttony` and the text field
+  `achevetext` on `statsidle` in a custom `titlepopup.am` (the shipped one
+  has neither, though W still works). The titles marked `*` in `Achievements.cpp` are not the
   originals.
 
 Tofu Boy's (`0x28`) comes from the character select's code, and the two of

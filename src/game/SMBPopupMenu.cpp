@@ -673,6 +673,7 @@ void SMBStatisticsMenu::Open()
         field->SetText(L"%i%ls", g_chapterData->LightPercent(), L"%");    // 0x004793a0
     if (FlashTextField* field = m_library->FindTextField("darknum"))
         field->SetText(L"%i%ls", g_chapterData->DarkPercent(), L"%");     // 0x004791d0
+    PutRow(m_library, "achevetext", 0x20);   // "Achievements"; not in the original's art
     Pads_SetButtonCallback(PADBUTTON_Y, OnAchievementsKey, nullptr);
     if (g_keyboard)
         g_keyboard->SetCallback(0x83, OnAchievementsKey, nullptr);   // w
@@ -684,13 +685,6 @@ void SMBStatisticsMenu::Close()
     if (g_keyboard)
         g_keyboard->SetCallback(0x83, nullptr, nullptr);
     SMBPopupMenu::Close();
-}
-
-void SMBStatisticsMenu::Render()
-{
-    SMBPopupMenu::Render();
-    if (m_state == POPUPMENU_IDLE)
-        AchievementList_DrawHint();
 }
 
 } // namespace SMB_1

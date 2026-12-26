@@ -55,7 +55,5 @@ void Achievements_Init();
 // The list, over the statistics popup.
 void AchievementList_Open();
 bool AchievementList_IsOpen();
-// The line under the statistics that says how to get to the list.
-void AchievementList_DrawHint();
 
 } // namespace SMB_1

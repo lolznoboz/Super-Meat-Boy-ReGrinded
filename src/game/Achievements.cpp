@@ -336,11 +336,4 @@ static void RenderList()
     g_listHelp.Draw(text, -0.92f, -0.9f, 0.018f, 1, kWhite);
 }
 
-void AchievementList_DrawHint()
-{
-    static TextLine s_hint;
-    const int pad = Input_PromptPad();
-    s_hint.Draw(pad < 0 ? L"W: Achievements" : IsSonyPad(pad) ? L"Triangle: Achievements" : L"Y: Achievements", 0.0f, -0.9f, 0.025f, 0, kWhite);
-}
-
 } // namespace SMB_1

@@ -144,9 +144,10 @@ class SMBStatisticsMenu : public SMBPopupMenu
 public:
     void Init() override;     // 0x004d0390
     void Open() override;     // 0x004cf580
-    // Not in the original: W (the pad's Y) opens the achievements' list.
+    // Not in the original: W (the pad's Y) opens the achievements' list. The
+    // prompt for it is in the art ("buttony" and "achevetext" in "statsidle"),
+    // which the original's titlepopup.am does not have.
     void Close() override;
-    void Render() override;
 };
 
 // Puts `text` in the library's text field `name`, if it has one.
