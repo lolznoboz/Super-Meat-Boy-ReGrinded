@@ -1,7 +1,6 @@
 # Super Meat Boy (PC) data formats
 
-Ported from the SMB_PS3 project's notes (written against the Xbox 360 data),
-with the PC differences first. The loaders live in `src/formats/` and
+Notes written from Xbox 360 and PC files with the PC differences first. The loaders live in `src/formats/` and
 `tools/smbcheck` runs all of them over the PC data.
 
 ## PC differences
@@ -100,6 +99,9 @@ the game code that uses them.
 - **Lights:** the trailer's point lights (1-1 has one: (127, 291), grey 0.12, radius 540; later levels have up to 6, often coloured). Each adds colour · (1 − distance/radius) (linear falloff) to everything drawn *behind* tile layer 0: sky, parallax, backdrop tiles, scenery. Solid main-layer tiles (shapes 0–2) cast hard shadows. Tile layer 0 itself and the foreground aren't lit; Meat Boy is (he's drawn before the lights). Checked against a PC screenshot of 1-1: the shadow edge on the backdrop under Bandage Girl's platform is the ray from the light through the platform's corner, the step across it is ~7/255 (matches 0.12 · falloff), and the ground and wall tiles next to it match the unlit colours. The second f32 after the colour (`unk1`, 6–480) changes between level variants with identical lights and isn't used; `flags` is 1 in every shipped light. The rewrite draws the lights with the stencil buffer: per light, shadow quads (main-layer edges facing away from the light, pushed past the radius) mark the stencil, then a radial-falloff quad is added where they didn't.
 - **Bloom:** none. An earlier fit added a soft glow to match the bright sky in a 1-1 screenshot, but that brightness is the level's light; with the light drawn, no bloom matches best. The PS3 renderer keeps its bloom code, off by default.
 - **Still approximate:** the depth/fog formulas (fitted to one screenshot), whether list 4 and the objects behind the main tiles really take light, and shape 3 (the PC version shows a small notch at the top of 1-1's left backdrop slope that the cut triangle doesn't reproduce).
+
+Tommy Refenes wrote some sort of workflow that converted the Flash animation and images that Edmund McMillen
+made to a bitmap format Tommy's engine could read. Below are the findings of this format
 
 ## .tp: texture package
 
@@ -282,9 +284,9 @@ The game picks the frame of the clips `buttona`, `buttonb`, `buttony`,
 | accept / cancel, 11 | keyboard, Xbox 360, Xbox One, PS3/PS4, PS Vita, PS5, PS3/PS4 reversed, PS Vita reversed, PS5 reversed, Switch, Wii U |
 | others, 8 | keyboard, Xbox 360, Xbox One, PS3/PS4, PS Vita, PS5, Switch, Wii U |
 
-"Reversed" is for the setting that makes O accept and X cancel. An original
+"Reversed" is for the setting that makes O accept and X cancel for Japanese players. An original
 clip shows its Xbox picture for every pad. Vita, Switch and Wii U frames are
-never shown.
+never shown since I don't plan on doing those ports yet
 
 The controls help in `Menus/titlepopup` works the same way with the frames of
 its clip `page3`, in the 8-frame order (`SetControlsPage`). The original

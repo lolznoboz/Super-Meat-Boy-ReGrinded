@@ -1,18 +1,63 @@
-# Super Meat Boy (PC): source reconstruction
+# Super Meat Boy: ReGrinded!: A source reconstructed update to the original Super Meat Boy game!
 
-A readable C++ reconstruction of the PC version of Super Meat Boy, rebuilt
-from the Ghidra export of your own copy of `SuperMeatBoy.exe`. The aim is
-code that behaves like the original, not a byte-for-byte match. Every
-reconstructed function names the address it came from:
+Welcome to Super Meat Boy: ReGrinded!
 
-```cpp
-// 0x004f6cd0  Src\Engine.cpp
-bool Engine::Init(...)
-```
+This is an open source reconstructed from the original PC executable of Super Meat Boy by Team Meat!
 
-**No game code or data is included.** The build reads the data
+This project aims to be a multi-platform definitive all-in-one version of Super Meat Boy that combines features from every version of the game.
+
+Feature List against the regular PC version:
+
+• PC and Console character rosters together at last. The console and PC characters unlock with eachother (ex: Gish and Headcrab both unlock at 10 bandages)
+The character roster can be modified in SETTINGS > GAME SETTINGS > CHARACTERS to include only the console characters, PC characters or both.
+
+• Teh Internets from the Xbox 360 version is available at 20 bandages. It is completely offline, which will preserve the levels forever!
+
+• Wider controller support, complete with button prompts (including swappable X/O buttons for Japanese players)
+The original PC version only supported Xinput controllers.
+
+• Mod folder support: A modded archive .dat in the mods folder next to the EXE overrides the default dats and the ReGrinded dat next to the EXE.
+There are a few example mods included in this repo
+
+• Animation editor for anyone who wants to make their own things
+
+• Multi-platform support (some are not available right now but are planned for the future, the ones that are included as of now are marked with X):
+Windows                X
+MacOS 
+Linux                  X
+PlayStation 3          X
+PlayStation 4          X
+PlayStation Vita
+Xbox 360
+Xbox One
+Nintendo Wii
+Nintendo Wii U
+Nintendo Switch
+
+Here's a quick feature comparison list of every version of the game.
+
+PC:
+PC Character Roster
+Race Mode
+Super Meat World
+
+Xbox 360:
+Console Character Roster
+Teh Internets
+
+Nintendo Switch:
+Console Character Roster
+Race Mode
+
+PS4, PS Vita and Wii U:
+Console Character Roster
+
+**No game code or data is included!!.** The build reads the data
 (`gamedata.dat`, `gameaudio.dat`, `resources/`, `locdb.txt`) from your
-install. Never commit game files or the Ghidra export.
+install.
+
+This build is based off of Super Meat Boy v1.2.5 of the Steam version. You need to copy the
+gamedata.dat, gameaudio.dat, locdb.txt files and the resources folder next to the exe.
 
 ## Layout
 
@@ -69,23 +114,10 @@ cd run & ..\build\Release\SuperMeatBoy_recon.exe
 to exit. Command-line switches from the original work (`-notest`,
 `-windowed`, `-demo`, `-lowdetail`, `-1280x720`, ...; see `Engine::ParseArgument`).
 
-## Race Mode (two players)
-
-"Race Mode" on the title menu is the two-player mode of the Switch version and
-of the PC's DLC. Both players run the same levels side by side on one screen,
-against one clock, and the first one through wins. A race is either one
-chapter (or all of them) or a random pick from the chapters you add, with light
-levels, dark levels or both. Each player starts with bandages, and a skip from
-the pause menu costs two.
-
-It needs at least one controller. With two, each player has one; the second
-player's joins when a button of it is pressed. With one, the other player uses
-the keyboard. Whoever starts the race is player 1, on the left. A race never
-touches the save, the leaderboards or the achievements.
 
 ## Single-player race
 
-The original also has a finished race for one player that nothing opens. The
+There is an unused single player race mode from the original game, it's implemented here. The
 start option `-race` puts it in the place of "Start Game" on the title screen:
 
 ```
@@ -102,7 +134,7 @@ the achievements.
 
 ## Custom archives (mods)
 
-Not in the original. Every `.dat` in a `mods` folder next to the exe is laid
+Every `.dat` in a `mods` folder next to the exe is laid
 over `gamedata.dat` and `gameaudio.dat`: a file in it is used in the place of
 the game's file with the same path. The original archives are never written.
 
@@ -136,7 +168,7 @@ folder next to it.
 
 ## Teh Internets
 
-Not in the original PC game. The Xbox 360's online chapters can be played from
+From the Xbox 360 version of the game. The Xbox 360's online chapters can be played from
 the folder `Levels/TehInternets` next to the exe; "Worlds" in the settings
 picks whether the map has that world, Super Meat World or both. See
 docs/TEH_INTERNETS.md.
@@ -164,10 +196,11 @@ put in an archive in `mods` (see above).
   F5 a camera point, F6 a light, F8 properties, F10 a bigger level.
 - Upload and Create Chapter need Steam, which this version does not use: they
   only say so.
+ 
+ I did not test the level editor so use with your own caution
 
 ## Status
 
-- [x] Data loaders ported from SMB_PS3 and checked against the PC data (see docs/FORMATS.md)
 - [x] Function inventory: 19,062 functions in the export; 1,266 game functions mapped to 72 source files so far
 - [x] Boot: WinMain, Log, File, archives, registry (Reg0.dat), window, locdb. Our
       `TommunismEngine.log` matches the original for every line this code

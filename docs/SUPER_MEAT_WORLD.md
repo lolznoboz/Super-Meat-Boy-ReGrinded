@@ -1,7 +1,7 @@
 # Super Meat World
 
 The PC game's user-made levels. They come from Team Meat's own site, not
-from Steam. The site still answered on 2026-12-23.
+from Steam, lucky for us
 
 ## Requests
 

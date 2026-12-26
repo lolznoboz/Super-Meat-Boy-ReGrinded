@@ -5,7 +5,8 @@ Xbox LIVE after the release. The PC game has Super Meat World in its place
 (both are chapter 9). It kept the art (`iworldmenu.am`, `internetsmenu.am`,
 `iloading.am`, `internetsintro.am`), the texts and the chapter list's code
 (`SMBInternetChapterSel`, 0x004bc2e0 to 0x004bcd10), but nothing opens the
-list and its download does nothing.
+list and its download does nothing. A completely offline solution has been implemented.
+Preserving the levels in a playable state for as long as it can.
 
 ## Files
 
@@ -29,7 +30,8 @@ gets no record.
 * It opens at 20 bandages, with the "You Unlocked" message, as on the 360
   (0x82160270).
 * World map: left from the Forest, before Super Meat World. Select opens the
-  list, then the chapter's intro and level select.
+  list, then the chapter's intro and level select, because I genuinely don't know
+  how to put both of them on the world selector without it looking awkward.
 * Settings, World Settings, Worlds: Both, Super Meat World or Teh Internets
   (`onlineworlds` in `Reg0.dat`: 0, 1, 2). With Both, Teh Internets is only on
   the map when there are chapters. With only Teh Internets
@@ -37,7 +39,7 @@ gets no record.
 
 ## Differences from the 360
 
-* No server, so no loading wheel or connection messages.
+* No server, so no loading wheel or connection messages. They're completely offline!
 * The list's last column has the levels beaten, not the date the chapter was
   put online.
 * Levels keep the best time, the A+ and the bandage. They do not count for
