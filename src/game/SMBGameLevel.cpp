@@ -1062,12 +1062,18 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
     if (SMBPalette* palette = SMBPalette_Current()) {
         palette->BuildObstacles(level);   // 0x00489e10
         palette->PrepareLevel(level);     // 0x0048e000(1)
+        // Outside dev mode the level starts as after a death: among the
+        // rest, the special tiles keep their open faces (+0x24) for an
+        // on/off block to have them back when it returns, and the
+        // switches wait their start time.
+        if (m_devMode == 0)
+            palette->ResetLevel();        // 0x00493270
     }
     g_levelPickups = 0;
     if (m_lighting)
         m_lighting->MarkDirty();   // 0x0046f080
     // TODO: 0x0050b460, 0x0050b450, 0x00489e10 (the entities from the
-    // objects, partly), outside dev mode 0x00493270.
+    // objects, partly).
     if (m_characterChanged == 1)
         LoadPlayer(0);   // 0x00467db0
     g_hud->ResetTime();   // 0x00461560

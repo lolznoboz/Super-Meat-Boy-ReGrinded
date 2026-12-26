@@ -912,6 +912,12 @@ void SMBAnimals::Add(const AnimalRecord& record)
 {
     SMBAnimal* animal = new SMBAnimal(this);
     animal->m_type = record.type < NUM_ANIMAL_TYPES ? (int)record.type : 0;   // the original does not check
+    // The original's constructor reads the type before it is set, from
+    // memory malloc hands back; in play that is the block a charger had
+    // before, so a charger starts with its own 250 (as 5-11's first
+    // charger shows, chasing at once). The critters keep their 100-200.
+    if (animal->m_type == ANIMAL_CHARGER)
+        animal->m_alertDistanceSq = 62500.0f;   // 0x004d5bb0
     animal->m_spawn[0] = animal->m_position[0] = record.position[0];
     animal->m_spawn[1] = animal->m_position[1] = record.position[1];
     animal->m_spawnGravity[0] = record.gravity[0];
