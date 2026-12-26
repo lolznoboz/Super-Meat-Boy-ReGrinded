@@ -20,6 +20,7 @@
 #include <stdint.h>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace Platform { struct ReadFile; }
 
@@ -37,11 +38,15 @@ void OverridePackages_LoadFile(const char* path);
 // Opens the archives in `folder`.
 void OverridePackages_Load(const char* folder);
 
-// The files of an open archive by OverridePackages_PathKey, added to `files`.
-// Returns nullptr, or what is wrong with the archive.
-const char* OverridePackages_ReadTable(Platform::ReadFile* file, std::unordered_map<std::string, OverrideFile>& files);
+// The files of the archive `source` (a whole open file, or an archive kept
+// inside another) by OverridePackages_PathKey, added to `files`. Returns
+// nullptr, or what is wrong with the archive.
+const char* OverridePackages_ReadTable(const OverrideFile& source, std::unordered_map<std::string, OverrideFile>& files);
 // Lower case, single '/' between the parts, no leading "/" or "./".
 std::string OverridePackages_PathKey(const char* path);
 
 // The file that replaces `path` (any case, '/' or '\'), or nullptr.
 const OverrideFile* OverridePackages_Find(const char* path);
+// The names, in lower case and without the folder, of the archives' files in
+// `folder` that end in `extension` (lower case), in alphabetical order.
+std::vector<std::string> OverridePackages_List(const char* folder, const char* extension);

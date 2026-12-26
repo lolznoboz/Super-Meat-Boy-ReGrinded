@@ -25,20 +25,46 @@ static int                          s_picked = -1;
 // The second is what unpacking the folder into itself leaves.
 static const char* const kFolders[] = { "Levels/TehInternets", "Levels/TehInternets/TehInternets" };
 
+// A file of the folder: the loose one, or else the one in new_gamedata.dat or
+// a mod's archive.
+class ChapterFile
+{
+public:
+    explicit ChapterFile(const std::string& path)
+    {
+        m_loose = Platform::File_OpenRead(path.c_str());
+        if (m_loose)
+            m_file = { m_loose, 0, (uint32_t)Platform::File_Size(m_loose) };
+        else if (const OverrideFile* packed = OverridePackages_Find(path.c_str()))
+            m_file = *packed;
+    }
+    ~ChapterFile()
+    {
+        if (m_loose)
+            Platform::File_Close(m_loose);
+    }
+    ChapterFile(const ChapterFile&) = delete;
+    ChapterFile& operator=(const ChapterFile&) = delete;
+
+    bool IsOpen() const { return m_file.archive != nullptr; }
+    const OverrideFile& Range() const { return m_file; }
+
+private:
+    Platform::ReadFile* m_loose = nullptr;
+    OverrideFile        m_file = {};
+};
+
+static bool ReadRange(const OverrideFile& range, std::string* data)
+{
+    data->resize(range.size);
+    return range.size == 0 || Platform::File_ReadAt(range.archive, range.offset, &(*data)[0], range.size) == range.size;
+}
+
 // The whole file; false if it can't be read or is larger than the 360 took.
 static bool ReadText(const std::string& path, std::string* text)
 {
-    Platform::ReadFile* file = Platform::File_OpenRead(path.c_str());
-    if (!file)
-        return false;
-    uint64_t size = Platform::File_Size(file);
-    bool read = size <= 0x19000;   // 0x821b9278
-    if (read) {
-        text->resize((size_t)size);
-        read = size == 0 || Platform::File_ReadAt(file, 0, &(*text)[0], (uint32_t)size) == size;
-    }
-    Platform::File_Close(file);
-    return read;
+    ChapterFile file(path);
+    return file.IsOpen() && file.Range().size <= 0x19000 && ReadRange(file.Range(), text);   // 0x821b9278
 }
 
 static int FirstId(const InternetChapter& chapter)
@@ -55,13 +81,17 @@ void TehInternets_Scan()
     std::string picked = s_picked >= 0 ? s_chapters[s_picked].path : std::string();
     s_chapters.clear();
     for (const char* folder : kFolders) {
-        for (const std::string& name : Platform::File_List(folder, ".chapter")) {
+        // The loose files first: they win over packed ones of the same name.
+        std::vector<std::string> names = Platform::File_List(folder, ".chapter");
+        for (const std::string& name : OverridePackages_List(folder, ".chapter"))
+            names.push_back(name);
+        for (const std::string& name : names) {
             InternetChapter chapter;
             chapter.path = std::string(folder) + "/" + name;
             for (char c : name.substr(0, name.find('.')))
                 chapter.title += c == '_' ? ' ' : c;
             bool known = std::any_of(s_chapters.begin(), s_chapters.end(),
-                                     [&](const InternetChapter& c) { return c.title == chapter.title; });
+                                     [&](const InternetChapter& c) { return _stricmp(c.title.c_str(), chapter.title.c_str()) == 0; });
             std::string text;
             if (known || !ReadText(chapter.path, &text))
                 continue;
@@ -163,24 +193,17 @@ const std::string& TehInternets_Text()
 static bool ReadFrom(const InternetChapter& chapter, const char* file, std::string* data)
 {
     std::string path = chapter.path + ".dat";
-    Platform::ReadFile* archive = Platform::File_OpenRead(path.c_str());
-    if (!archive)
+    ChapterFile archive(path);
+    if (!archive.IsOpen())
         return false;
     std::unordered_map<std::string, OverrideFile> files;
-    if (const char* error = OverridePackages_ReadTable(archive, files)) {
+    if (const char* error = OverridePackages_ReadTable(archive.Range(), files)) {
         Log_Printf(g_engineLog, "Teh Internets: %s: %s", path.c_str(), error);
-        Platform::File_Close(archive);
         return false;
     }
     // The names in it have no folder.
-    std::string name = OverridePackages_PathKey((std::string(file) + ".smbl").c_str());
-    auto it = files.find(name);
-    bool read = false;
-    if (it != files.end()) {
-        data->resize(it->second.size);
-        read = Platform::File_ReadAt(archive, it->second.offset, &(*data)[0], it->second.size) == it->second.size;
-    }
-    Platform::File_Close(archive);
+    auto it = files.find(OverridePackages_PathKey((std::string(file) + ".smbl").c_str()));
+    bool read = it != files.end() && ReadRange(it->second, data);
     if (read && !Portal_CheckLevel(*data)) {
         Log_Printf(g_engineLog, "Teh Internets: %s: level %s is not valid", path.c_str(), file);
         read = false;

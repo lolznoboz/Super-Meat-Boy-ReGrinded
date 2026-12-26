@@ -10,7 +10,9 @@ list and its download does nothing.
 ## Files
 
 The chapters go in `Levels/TehInternets` (or `Levels/TehInternets/TehInternets`)
-next to the game. They are Team Meat's: never commit them. Each is two files:
+next to the game, or in the same folder inside `new_gamedata.dat` or a mod's
+archive; a loose chapter wins over a packed one of the same name. They are Team
+Meat's: never commit them. Each is two files:
 
 * `Butcher_Boy.chapter`: text, like the game's own `Levels/*.chapter`. The
   list shows the file's name with spaces for `_`; the level select shows
@@ -30,7 +32,7 @@ gets no record.
   list, then the chapter's intro and level select.
 * Settings, World Settings, Worlds: Both, Super Meat World or Teh Internets
   (`onlineworlds` in `Reg0.dat`: 0, 1, 2). With Both, Teh Internets is only on
-  the map when there are chapters in the folder. With only Teh Internets
+  the map when there are chapters. With only Teh Internets
   picked and too few bandages, the map has neither.
 
 ## Differences from the 360

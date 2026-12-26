@@ -4,9 +4,9 @@
 // list's code and art (SMBInternetChapterSel.h).
 //
 // Not in the original PC game: the chapters are read from the folder
-// Levels/TehInternets next to the game instead of a server, and a setting
-// picks which of the two worlds the map shows. A chapter is two files, as
-// the 360 downloaded them:
+// Levels/TehInternets next to the game, or in new_gamedata.dat or a mod,
+// instead of from a server, and a setting picks which of the two worlds the
+// map shows. A chapter is two files, as the 360 downloaded them:
 //   Butcher_Boy.chapter       text, like the game's own Levels/*.chapter
 //   Butcher_Boy.chapter.dat   its .smbl files, an archive like gamedata.dat
 // See docs/TEH_INTERNETS.md.
