@@ -24,6 +24,7 @@ enum PadKind
 {
     PAD_KIND_XBOX360 = 0,   // and any pad not known better
     PAD_KIND_XBOXONE,       // Xbox One and Xbox Series
+    PAD_KIND_DUALSHOCK3,    // needs a driver that keeps its own USB numbers
     PAD_KIND_DUALSHOCK4,
     PAD_KIND_DUALSENSE,
 };

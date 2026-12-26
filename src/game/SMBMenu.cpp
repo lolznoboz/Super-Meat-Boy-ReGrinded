@@ -214,8 +214,7 @@ void SetMenuCamera()
 // (not in the original) has the keyboard, Xbox 360, Xbox One, PS3 / PS4, PS
 // Vita and PS5, then, only in accept and cancel buttons, the last three with
 // X and O reversed, and at the end Switch and Wii U, which nothing uses.
-// `accepts`: the clip follows the X/O Swap setting.
-static int ButtonFrame(int frames, bool accepts = true)
+static int ButtonFrame(int frames)
 {
     enum { FRAME_KEYBOARD = 1, FRAME_XBOX360, FRAME_XBOXONE, FRAME_PS4, FRAME_VITA, FRAME_PS5,
            FRAME_PS4_REVERSED, FRAME_VITA_REVERSED, FRAME_PS5_REVERSED,
@@ -225,10 +224,10 @@ static int ButtonFrame(int frames, bool accepts = true)
         return FRAME_KEYBOARD;
     int frame = FRAME_XBOX360;
     if (frames > FRAMES_ORIGINAL) {
-        const bool reversed = accepts && g_padAcceptWithO == 1 && frames >= FRAMES_WITH_REVERSED;
+        const bool reversed = g_padAcceptWithO == 1 && frames >= FRAMES_WITH_REVERSED;
         if (pad == Platform::PAD_KIND_XBOXONE)
             frame = FRAME_XBOXONE;
-        else if (pad == Platform::PAD_KIND_DUALSHOCK4)
+        else if (pad == Platform::PAD_KIND_DUALSHOCK3 || pad == Platform::PAD_KIND_DUALSHOCK4)
             frame = reversed ? FRAME_PS4_REVERSED : FRAME_PS4;
         else if (pad == Platform::PAD_KIND_DUALSENSE)
             frame = reversed ? FRAME_PS5_REVERSED : FRAME_PS5;
@@ -259,6 +258,24 @@ static void SetButtonIcon(FlashLibrary* library, FlashMovieClip* const* clips, i
     }
 }
 
+// The frames of the controls page, in order. Vita, Switch and Wii U are never
+// shown. There are none with X and O reversed: jump and run stay on their
+// buttons whatever the X/O Swap setting is.
+enum ControlsFrame { CONTROLS_KEYBOARD = 1, CONTROLS_XBOX360, CONTROLS_XBOXONE, CONTROLS_PS3, CONTROLS_PS4,
+                     CONTROLS_VITA, CONTROLS_PS5, CONTROLS_SWITCH, CONTROLS_WIIU };
+
+static int FrameForControls()
+{
+    switch (Input_PromptPad()) {
+    case -1:                            return CONTROLS_KEYBOARD;
+    case Platform::PAD_KIND_XBOXONE:    return CONTROLS_XBOXONE;
+    case Platform::PAD_KIND_DUALSHOCK3: return CONTROLS_PS3;
+    case Platform::PAD_KIND_DUALSHOCK4: return CONTROLS_PS4;
+    case Platform::PAD_KIND_DUALSENSE:  return CONTROLS_PS5;
+    default:                            return CONTROLS_XBOX360;
+    }
+}
+
 bool SetControlsPage(FlashLibrary* library, FlashLibraryInstance* instance, const char* name)
 {
     enum { FRAMES_ORIGINAL = 2 };   // one picture, two frames long
@@ -272,8 +289,9 @@ bool SetControlsPage(FlashLibrary* library, FlashLibraryInstance* instance, cons
     FlashElement* element = ((FlashMovieClip*)library->Entry(instance->m_entry))->FindElement(page, 0);
     if (!element)
         return false;
-    // Jump and run stay on their buttons whatever the X/O Swap setting is.
-    const int frame = ButtonFrame(frames, false);
+    int frame = FrameForControls();
+    if (frame > frames)
+        frame = frames;
     element->SetFrame(frame);
     element->m_time = ((float)frame - 0.5f) / fps;   // as in SetButtonIcon
     return true;

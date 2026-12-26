@@ -299,7 +299,8 @@ void AchievementList_Open()
 
 static bool IsSonyPad(int kind)
 {
-    return kind == Platform::PAD_KIND_DUALSHOCK4 || kind == Platform::PAD_KIND_DUALSENSE;
+    return kind == Platform::PAD_KIND_DUALSHOCK3 || kind == Platform::PAD_KIND_DUALSHOCK4 ||
+           kind == Platform::PAD_KIND_DUALSENSE;
 }
 
 // The key or button that closes the list.

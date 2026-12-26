@@ -26,6 +26,7 @@ struct DirectPad
     // Some pads have their right stick on Z and Rz instead of Rx and Ry.
     bool                  hasRightStick = false;
     bool                  rightStickOnZ = false;
+    PadKind               kind = PAD_KIND_XBOX360;
 };
 static DirectPad      g_pads[PAD_DIRECT_MAX];
 static IDirectInput8A* g_directInput = nullptr;
@@ -96,6 +97,9 @@ static BOOL CALLBACK OnDevice(const DIDEVICEINSTANCEA* found, void*)
     }
     freePad->device = device;
     freePad->instance = found->guidInstance;
+    // The DualShock 3's numbers: product 0x0268 of vendor 0x054c.
+    if (found->guidProduct.Data1 == 0x0268054c)
+        freePad->kind = PAD_KIND_DUALSHOCK3;
     if (HasAxis(device, DIJOFS_RX) && HasAxis(device, DIJOFS_RY)) {
         freePad->hasRightStick = true;
     } else if (HasAxis(device, DIJOFS_Z) && HasAxis(device, DIJOFS_RZ)) {
@@ -132,6 +136,11 @@ static void LookForPads()
                                   (void**)&g_directInput, nullptr)))
         return;
     g_directInput->EnumDevices(DI8DEVCLASS_ALL, OnDevice, nullptr, DIEDFL_ATTACHEDONLY);
+}
+
+PadKind DirectPad_Kind(int slot)
+{
+    return g_pads[slot].kind;
 }
 
 bool DirectPad_Read(int slot, PadState* state)

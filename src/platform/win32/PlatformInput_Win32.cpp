@@ -22,7 +22,7 @@ PadKind Pad_Kind(int index)
         return XInputPad_Kind(index);
     if (index < PAD_XINPUT_MAX + PAD_SONY_MAX)
         return SonyPad_Kind(index - PAD_XINPUT_MAX);
-    return PAD_KIND_XBOX360;
+    return DirectPad_Kind(index - PAD_XINPUT_MAX - PAD_SONY_MAX);
 }
 
 void Pad_SetLight(uint8_t red, uint8_t green, uint8_t blue)

@@ -22,6 +22,7 @@ bool SonyPad_Handles(uint16_t vendor, uint16_t product);
 
 // Every other pad (PlatformInput_DirectInput.cpp): 0..PAD_DIRECT_MAX-1.
 bool DirectPad_Read(int slot, PadState* state);
+PadKind DirectPad_Kind(int slot);
 
 // A joystick or gamepad in Windows' list of raw input devices.
 struct HidPad

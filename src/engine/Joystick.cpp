@@ -255,7 +255,8 @@ static bool IsSonyPad(int source)
     if (source < 0)
         return false;
     Platform::PadKind kind = Platform::Pad_Kind(source);
-    return kind == Platform::PAD_KIND_DUALSHOCK4 || kind == Platform::PAD_KIND_DUALSENSE;
+    return kind == Platform::PAD_KIND_DUALSHOCK3 || kind == Platform::PAD_KIND_DUALSHOCK4 ||
+           kind == Platform::PAD_KIND_DUALSENSE;
 }
 
 // The state of a move on two buttons.
@@ -387,6 +388,7 @@ static const char* PadKindName(Platform::PadKind kind)
 {
     switch (kind) {
     case Platform::PAD_KIND_XBOXONE:    return "Xbox One";
+    case Platform::PAD_KIND_DUALSHOCK3: return "DualShock 3";
     case Platform::PAD_KIND_DUALSHOCK4: return "DualShock 4";
     case Platform::PAD_KIND_DUALSENSE:  return "DualSense";
     default:                            return "Xbox 360";

@@ -289,7 +289,9 @@ clip shows its Xbox picture for every pad. Vita, Switch and Wii U frames are
 never shown since I don't plan on doing those ports yet
 
 The controls help in `Menus/titlepopup` works the same way with the frames of
-its clip `page3`, in the 8-frame order (`SetControlsPage`). The original
+its clip `page3`, but PS3 and PS4 have a frame each (`ControlsFrame` in
+`src/game/SMBMenu.cpp`). The 9 frames: keyboard, Xbox 360, Xbox One, PS3, PS4,
+PS Vita, PS5, Switch, Wii U. The original
 `page3` is one picture, two frames long: it stays the keyboard's page, and pads
 show `page2`. A longer `page3` is used for every device. A layer is only drawn
 as far as its keys reach, so the background layers have to cover all frames.
