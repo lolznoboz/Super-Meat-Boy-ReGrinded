@@ -178,9 +178,10 @@ static void OnCrash(int signal, void* context)
             for (int i = 0; i < 40; i += 4)
                 CrashLine(file, "%016llx %016llx %016llx %016llx\n", (unsigned long long)words[i], (unsigned long long)words[i + 1],
                           (unsigned long long)words[i + 2], (unsigned long long)words[i + 3]);
-            // Whatever on the stack may be a way back into the game.
-            for (int i = 0; stack && !(stack & 7) && i < 512; ++i) {
-                const long long from = (long long)(((const uint64_t*)stack)[i] - (uint64_t)Game_Main);
+            // Whatever on the stack may be a way back into the game. Not past
+            // the memory page: the stack may end there.
+            for (uint64_t p = stack; stack && !(stack & 7) && p < (stack | 0x3fff) && p < stack + 4096; p += 8) {
+                const long long from = (long long)(*(const uint64_t*)p - (uint64_t)Game_Main);
                 if (from > -0x1000000 && from < 0x1000000)
                     CrashLine(file, "  called near %+lld\n", from);
             }
