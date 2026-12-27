@@ -9,7 +9,7 @@
 // archives it is made of.
 #include "platform/common/Lz.h"
 #include "platform/common/Png.h"
-#include "platform/ps3/Dxt.h"
+#include "platform/common/Dxt.h"
 #include "platform/ps3/TexturePack.h"
 
 #include <math.h>

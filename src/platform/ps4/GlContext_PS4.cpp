@@ -150,7 +150,9 @@ bool GlContext_Open(void*, char* error, size_t errorSize)
     memory.processOrder = 1;
     memory.systemSharedMemorySize = 250 * 1024 * 1024;
     memory.videoSharedMemorySize = 512 * 1024 * 1024;
-    memory.maxMappedFlexibleMemory = 170 * 1024 * 1024;
+    // Textures come out of this one. All a program gets of it is 448 MB, and
+    // the game's own memory is in there too.
+    memory.maxMappedFlexibleMemory = 200 * 1024 * 1024;
     memory.drawCommandBufferSize = 1 * 1024 * 1024;
     memory.lcueResourceBufferSize = 16 * 1024 * 1024;
     memory.dbgPosCmd_0x40 = kWidth;

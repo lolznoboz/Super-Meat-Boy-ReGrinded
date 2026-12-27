@@ -24,7 +24,7 @@ packages made with them, online.
 |---|---|---|---|
 | Linux | yes | menus and level 1-1, sound, saving | a real gamepad, a computer other than the one it was made on, the rest of the levels |
 | PS3 | yes, with a `.pkg` | a real PS3: a long session of 60 levels and boss scenes, sound, text, quick loading, quitting to the XMB. RPCS3: the same, and a level of Super Meat World | the whole game from start to end |
-| PS4 | yes, with a `.pkg` | shadPS4: starts, reads its files, runs the menus and level 1-1, but with drawing left out; loads the two modules of 4.74 and finds all it calls in them | **anything on screen**; a real PS4; sound and gamepad |
+| PS4 | yes, with a `.pkg` | a real PS4: starts, sound, and the menu draws, but with one letter of each text and without its pictures; the causes found since are changed and not yet tried there. shadPS4: menus and level 1-1 with drawing left out | the pictures and texts on a real PS4; levels; the gamepad in a level |
 
 ## Linux
 
@@ -168,6 +168,15 @@ as well.
 - **`eglSwapInterval` stays 0.** The first run on a console, with 1, stood
   still before its first picture; other programs that draw with Piglet all
   have 0. The engine times its frames itself.
+- **Wide text.** A `wchar_t` has four bytes for clang and OpenOrbis's C++
+  library, but two for its C library, so `wcslen` and `swprintf` end every text
+  after its first letter. `ps4/WideText_PS4.cpp` has the ones the game uses;
+  don't call others (`wcstol`, `fputws`, ...) without adding them there.
+- **Memory for textures** is short: Piglet takes it from the same 448 MB as the
+  heap, and reports 505 when it runs out. Pictures of more than 512 x 512 are
+  made DXT1 or DXT5 as they load (`SMB_GL_COMPRESS`), which brings the title
+  screen from 300 MB to under 90. Should one still not fit, it is sent at half
+  its size, and the log says so.
 - **shadPS4** has none of the system's libraries that the two modules need, so
   the game stops or crashes there while it loads the compiler.
 - **OpenOrbis's headers.** Its `struct stat` and `pthread_mutexattr_t` don't

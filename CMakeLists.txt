@@ -55,7 +55,7 @@ endif()
 # Makes the PS3's texture file, on the computer.
 if(WIN32 OR SMB_PLATFORM STREQUAL "LINUX")
     add_executable(ps3textures EXCLUDE_FROM_ALL tools/ps3textures.cpp src/platform/common/Lz.cpp src/platform/common/Png.cpp
-        src/platform/ps3/Dxt.cpp src/platform/ps3/TexturePackKey.cpp)
+        src/platform/common/Dxt.cpp src/platform/ps3/TexturePackKey.cpp)
     target_include_directories(ps3textures PRIVATE src)
     if(WIN32)
         # One file that runs anywhere, without Microsoft's runtime.

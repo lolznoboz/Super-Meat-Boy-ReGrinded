@@ -21,7 +21,7 @@
 #include "platform/PlatformTime.h"
 #include "platform/PlatformWindow.h"
 #include "platform/common/Png.h"
-#include "platform/ps3/Dxt.h"
+#include "platform/common/Dxt.h"
 #include "platform/ps3/Ps3Shaders.h"
 #include "platform/ps3/Ps3Video.h"
 #include "platform/ps3/TexturePack.h"

@@ -1,6 +1,6 @@
 // A quick encoder: each block's colours go on the line between the corners
 // of the box around them, its alphas between the smallest and largest.
-#include "platform/ps3/Dxt.h"
+#include "platform/common/Dxt.h"
 
 #include <string.h>
 #include <algorithm>

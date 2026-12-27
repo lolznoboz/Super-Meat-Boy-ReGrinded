@@ -17,6 +17,7 @@
     X(glAttachShader) X(glBindAttribLocation) X(glBindBuffer) X(glBindFramebuffer) X(glBindRenderbuffer) \
     X(glBindTexture) X(glBlendEquation) X(glBlendFunc) X(glBufferData) X(glBufferSubData) \
     X(glCheckFramebufferStatus) X(glClear) X(glClearColor) X(glClearDepthf) X(glColorMask) X(glCompileShader) \
+    X(glCompressedTexImage2D) \
     X(glCreateProgram) X(glCreateShader) X(glCullFace) X(glDeleteBuffers) X(glDeleteFramebuffers) \
     X(glDeleteProgram) X(glDeleteShader) X(glDeleteTextures) X(glDepthFunc) X(glDepthMask) X(glDisable) \
     X(glDisableVertexAttribArray) X(glDrawArrays) X(glEnable) X(glEnableVertexAttribArray) \
@@ -65,6 +66,7 @@ PIGLET_CALLS(PIGLET_DECLARE)
 #define glClearDepthf ::Platform::Piglet::p_glClearDepthf
 #define glColorMask ::Platform::Piglet::p_glColorMask
 #define glCompileShader ::Platform::Piglet::p_glCompileShader
+#define glCompressedTexImage2D ::Platform::Piglet::p_glCompressedTexImage2D
 #define glCreateProgram ::Platform::Piglet::p_glCreateProgram
 #define glCreateShader ::Platform::Piglet::p_glCreateShader
 #define glCullFace ::Platform::Piglet::p_glCullFace

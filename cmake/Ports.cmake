@@ -44,13 +44,17 @@ if(SMB_PLATFORM STREQUAL "LINUX")
 elseif(SMB_PLATFORM STREQUAL "PS4")
     list(APPEND SMB_PLATFORM_SOURCES
         src/platform/common/PlatformHttp_None.cpp
+        src/platform/common/Dxt.cpp
         src/platform/common/PlatformInput_NoKeyboard.cpp
         src/platform/gl/PlatformGraphics_GLES2.cpp
         src/platform/ps4/AudioOutput_PS4.cpp
         src/platform/ps4/GlContext_PS4.cpp
         src/platform/ps4/PlatformInput_PS4.cpp
         src/platform/ps4/PlatformWindow_PS4.cpp
+        src/platform/ps4/WideText_PS4.cpp
     )
+    # Piglet has some 170 MB for textures; the title screen alone has 300.
+    add_compile_definitions(SMB_GL_COMPRESS)
     # The 467 MB of archives don't fit in what a program gets for its heap.
     add_compile_definitions(SMB_ARCHIVES_ON_DISK)
 elseif(SMB_PLATFORM STREQUAL "PS3")
@@ -66,7 +70,7 @@ elseif(SMB_PLATFORM STREQUAL "PS3")
         src/platform/posix/PlatformHttp_Posix.cpp
         src/platform/common/PlatformInput_NoKeyboard.cpp
         src/platform/ps3/AudioOutput_PS3.cpp
-        src/platform/ps3/Dxt.cpp
+        src/platform/common/Dxt.cpp
         src/platform/ps3/Guards.cpp
         src/platform/ps3/PlatformGraphics_RSX.cpp
         src/platform/ps3/PlatformInput_PS3.cpp

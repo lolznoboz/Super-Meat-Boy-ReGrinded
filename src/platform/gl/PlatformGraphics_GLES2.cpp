@@ -17,6 +17,7 @@
 #include "platform/PlatformThread.h"
 #include "platform/PlatformTime.h"
 #include "platform/PlatformWindow.h"
+#include "platform/common/Dxt.h"
 #include "platform/common/Png.h"
 #include "platform/gl/GlContext.h"
 
@@ -40,6 +41,12 @@
 #ifndef GL_DEPTH_COMPONENT32_OES
 #define GL_DEPTH_COMPONENT32_OES 0x81A7
 #endif
+#ifndef GL_COMPRESSED_RGB_S3TC_DXT1_EXT
+#define GL_COMPRESSED_RGB_S3TC_DXT1_EXT 0x83F0
+#endif
+#ifndef GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+#define GL_COMPRESSED_RGBA_S3TC_DXT5_EXT 0x83F3
+#endif
 
 namespace Platform {
 
@@ -50,7 +57,10 @@ struct GfxTexture
     bool     target = false;
     GLuint   frameBuffer = 0;
     bool     pending = true;          // `pixels` is still to be sent
-    std::vector<uint8_t> pixels;      // R, G, B, A; empty for an empty texture
+    std::vector<uint8_t> pixels;      // R, G, B, A, or blocks; empty for an empty texture
+    GLenum   compressed = 0;          // what blocks they are
+    std::vector<uint8_t> half;        // the same at half the size, for when memory runs out
+    uint32_t bytes = 0;               // what the GL has of it
     GLint    filterMin = 0, filterMag = 0, wrapS = 0, wrapT = 0;   // what it is set to
 };
 
@@ -127,6 +137,8 @@ pthread_t   g_owner;
 bool        g_owned = false;
 GLenum      g_depthFormat = GL_DEPTH_COMPONENT16;   // the finest there is
 GLuint      g_noTexture = 0;
+bool        g_compress = false, g_compressOdd = false;   // the second: sizes that are no multiple of 4
+uint32_t    g_textureKB = 0;
 bool        g_statesDirty = true;
 GLuint      g_boundFrameBuffer = 0;
 GLuint      g_boundTexture = 0;
@@ -160,6 +172,7 @@ void WriteStatistics()
         Log_Printf(g_engineLog, "OpenGL: %s: %u frames, %.1f ms each (longest %.1f), %.1f ms of it showing them, %u draws, %u slow",
                    g_framesName, (unsigned)s.frames, (double)s.sum * ms / s.frames, (double)s.longest * ms,
                    (double)s.shown * ms / s.frames, (unsigned)(s.draws / s.frames), (unsigned)s.slow);
+        Log_Printf(g_engineLog, "OpenGL: %u MB of textures", (unsigned)(g_textureKB >> 10));
     }
     const int64_t last = s.last;
     g_statistics = Statistics();
@@ -249,23 +262,121 @@ void BindTexture(GLuint id)
     g_boundTexture = id;
 }
 
+// The blocks of a texture. False if there is no memory for them.
+bool SendBlocks(GLenum format, uint32_t width, uint32_t height, const std::vector<uint8_t>& blocks)
+{
+    glCompressedTexImage2D(GL_TEXTURE_2D, 0, format, (GLsizei)width, (GLsizei)height, 0, (GLsizei)blocks.size(), blocks.data());
+    const GLenum error = glGetError();
+    if (error != GL_NO_ERROR)
+        Log_Printf(g_engineLog, "ERROR: OpenGL: %x from a compressed texture of %u x %u, after %u MB of textures", (unsigned)error,
+                   (unsigned)width, (unsigned)height, (unsigned)(g_textureKB >> 10));
+    return error == GL_NO_ERROR;
+}
+
+// Finds out which compressed textures the GL takes.
+void TryCompression(const char* extensions)
+{
+#if defined(SMB_GL_COMPRESS)
+    if (!extensions || !strstr(extensions, "GL_EXT_texture_compression_s3tc"))
+        return;
+    const auto takes = [](uint32_t width, uint32_t height) {
+        const std::vector<uint8_t> rgba((size_t)width * height * 4, 255);
+        std::vector<uint8_t> one, five;
+        Dxt_Encode(rgba.data(), width, height, false, &one);
+        Dxt_Encode(rgba.data(), width, height, true, &five);
+        GLuint id = 0;
+        glGenTextures(1, &id);
+        BindTexture(id);
+        const bool fine = SendBlocks(GL_COMPRESSED_RGB_S3TC_DXT1_EXT, width, height, one) &&
+                          SendBlocks(GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, width, height, five);
+        glDeleteTextures(1, &id);
+        g_boundTexture = 0;
+        return fine;
+    };
+    CheckErrors("before compressed textures");
+    g_compress = takes(1000, 1000);
+    g_compressOdd = g_compress && takes(665, 1022);
+    Log_Printf(g_engineLog, "OpenGL: compressed textures: %s", g_compressOdd ? "of all sizes" : g_compress ? "of some sizes" : "no");
+#else
+    (void)extensions;
+#endif
+}
+
+// Makes a picture a quarter or an eighth of its size in memory, if it is a
+// large one. Any thread.
+void Compress(GfxTexture* texture)
+{
+    const uint32_t w = texture->width, h = texture->height;
+    if (!g_compress || w * h <= 512 * 512 || (!g_compressOdd && (w % 4 || h % 4)))
+        return;
+    std::vector<uint8_t> rgba;
+    rgba.swap(texture->pixels);
+    bool alpha = false;
+    for (size_t i = 3; i < rgba.size() && !alpha; i += 4)
+        alpha = rgba[i] != 255;
+    texture->compressed = alpha ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
+    Dxt_Encode(rgba.data(), w, h, alpha, &texture->pixels);
+    // Four pixels into one, each colour as much as can be seen of it. A
+    // size that would not do is left out.
+    const uint32_t hw = w / 2, hh = h / 2;
+    if (!g_compressOdd && (hw % 4 || hh % 4))
+        return;
+    for (uint32_t y = 0; y < hh; ++y) {
+        for (uint32_t x = 0; x < hw; ++x) {
+            uint32_t sum[4] = {}, plain[3] = {};
+            for (uint32_t k = 0; k < 4; ++k) {
+                const uint8_t* p = &rgba[((size_t)(y * 2 + k / 2) * w + x * 2 + k % 2) * 4];
+                for (uint32_t c = 0; c < 3; ++c) {
+                    sum[c] += (uint32_t)p[c] * p[3];
+                    plain[c] += p[c];
+                }
+                sum[3] += p[3];
+            }
+            uint8_t* to = &rgba[((size_t)y * hw + x) * 4];   // never ahead of what is read
+            for (uint32_t c = 0; c < 3; ++c)
+                to[c] = (uint8_t)(sum[3] ? sum[c] / sum[3] : plain[c] / 4);
+            to[3] = (uint8_t)(sum[3] / 4);
+        }
+    }
+    Dxt_Encode(rgba.data(), hw, hh, alpha, &texture->half);
+}
+
 // Sends a texture's pixels, if that is still to do.
 void SendTexture(GfxTexture* texture)
 {
-    std::vector<uint8_t> pixels;
+    std::vector<uint8_t> pixels, half;
     {
         ScopedLock lock(g_lock);
         if (!texture->pending)
             return;
         texture->pending = false;
         pixels.swap(texture->pixels);
+        half.swap(texture->half);
         g_pending.erase(std::remove(g_pending.begin(), g_pending.end(), texture), g_pending.end());
     }
     GlContext_Step("sending a texture");
     glGenTextures(1, &texture->id);
     BindTexture(texture->id);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)texture->width, (GLsizei)texture->height, 0, GL_RGBA,
-                 GL_UNSIGNED_BYTE, pixels.empty() ? nullptr : pixels.data());
+    CheckErrors("before a texture");
+    if (texture->compressed) {
+        texture->bytes = (uint32_t)pixels.size();
+        if (!SendBlocks(texture->compressed, texture->width, texture->height, pixels) && !half.empty()) {
+            texture->bytes = (uint32_t)half.size();
+            SendBlocks(texture->compressed, texture->width / 2, texture->height / 2, half);
+        }
+    } else {
+        texture->bytes = texture->width * texture->height * 4;
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)texture->width, (GLsizei)texture->height, 0, GL_RGBA,
+                     GL_UNSIGNED_BYTE, pixels.empty() ? nullptr : pixels.data());
+        const GLenum error = glGetError();
+        if (error != GL_NO_ERROR)
+            Log_Printf(g_engineLog, "ERROR: OpenGL: %x from a texture of %u x %u, after %u MB of textures", (unsigned)error,
+                       (unsigned)texture->width, (unsigned)texture->height, (unsigned)(g_textureKB >> 10));
+    }
+    {
+        ScopedLock lock(g_lock);
+        g_textureKB += texture->bytes >> 10;
+    }
     // No other levels: without this nothing would be drawn.
     texture->filterMin = texture->filterMag = GL_NEAREST;
     texture->wrapS = texture->wrapT = GL_CLAMP_TO_EDGE;
@@ -728,6 +839,7 @@ bool Gfx_Open(void* window, uint32_t width, uint32_t height, GfxInfo* info, char
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    TryCompression(extensions);
     glDisable(GL_DITHER);
     SetDefaults();
     MakeBackBuffer(width, height);
@@ -1016,6 +1128,7 @@ GfxTexture* Gfx_CreateImageTexture(const void* data, uint32_t size, uint32_t* wi
         return nullptr;
     GfxTexture* texture = NewTexture(w, h, false);
     texture->pixels.swap(pixels);
+    Compress(texture);
     *width = w;
     *height = h;
     ScopedLock lock(g_lock);
@@ -1030,8 +1143,10 @@ void Gfx_DestroyTexture(GfxTexture* texture)
     {
         ScopedLock lock(g_lock);
         g_pending.erase(std::remove(g_pending.begin(), g_pending.end(), texture), g_pending.end());
-        if (g_open && texture->id)
+        if (g_open && texture->id) {
             g_oldTextures.push_back(texture->id);
+            g_textureKB -= texture->bytes >> 10;
+        }
         if (g_open && texture->frameBuffer)
             g_oldFrameBuffers.push_back(texture->frameBuffer);
     }
