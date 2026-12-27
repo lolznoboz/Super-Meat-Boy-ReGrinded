@@ -31,6 +31,35 @@ namespace Platform {
 
 namespace {
 
+#if defined(SMB_PLATFORM_PS4)
+// What the PS4's kernel fills in. The struct stat of OpenOrbis has a wider
+// st_mode, which puts everything after it in the wrong place.
+struct FileInfo
+{
+    uint32_t st_dev, st_ino;
+    uint16_t st_mode, st_nlink;
+    uint32_t st_uid, st_gid, st_rdev;
+    int64_t  accessTime[2];
+    int64_t  modifiedTime[2];
+    int64_t  changedTime[2];
+    int64_t  st_size;
+    int64_t  st_blocks;
+    uint32_t st_blksize, st_flags, st_gen;
+    int32_t  st_lspare;
+    int64_t  createdTime[2];
+};
+static_assert(sizeof(FileInfo) == 120, "FileInfo");
+
+int GetInfo(const char* path, FileInfo* info) { return stat(path, (struct stat*)info); }
+int GetInfo(int fd, FileInfo* info) { return fstat(fd, (struct stat*)info); }
+time_t ModifiedTime(const FileInfo& info) { return (time_t)info.modifiedTime[0]; }
+#else
+typedef struct stat FileInfo;
+int GetInfo(const char* path, FileInfo* info) { return stat(path, info); }
+int GetInfo(int fd, FileInfo* info) { return fstat(fd, info); }
+time_t ModifiedTime(const FileInfo& info) { return info.st_mtime; }
+#endif
+
 // '\\' to '/', and "a//b" and "./a" to "a/b" and "a".
 std::string Clean(const char* path)
 {
@@ -48,8 +77,8 @@ std::string Clean(const char* path)
 
 bool Exists(const std::string& path)
 {
-    struct stat info;
-    return stat(path.c_str(), &info) == 0;
+    FileInfo info;
+    return GetInfo(path.c_str(), &info) == 0;
 }
 
 // The name in `folder` that is `name` in some other case; "" if none.
@@ -174,8 +203,8 @@ void Stream_Close(FileStream* stream)
 
 uint32_t Stream_Size(FileStream* stream)
 {
-    struct stat info;
-    return fstat(Native(stream), &info) == 0 ? (uint32_t)info.st_size : 0;
+    FileInfo info;
+    return GetInfo(Native(stream), &info) == 0 ? (uint32_t)info.st_size : 0;
 }
 
 uint32_t Stream_Read(FileStream* stream, void* dst, uint32_t size) { return ReadAll(Native(stream), dst, size); }
@@ -210,8 +239,8 @@ struct ReadFile
 
 bool File_Exists(const char* path)
 {
-    struct stat info;
-    return stat(ReadPath(path).c_str(), &info) == 0 && !S_ISDIR(info.st_mode);
+    FileInfo info;
+    return GetInfo(ReadPath(path).c_str(), &info) == 0 && !S_ISDIR(info.st_mode);
 }
 
 ReadFile* File_OpenRead(const char* path)
@@ -219,8 +248,8 @@ ReadFile* File_OpenRead(const char* path)
     int fd = open(ReadPath(path).c_str(), O_RDONLY | O_BINARY);
     if (fd < 0)
         return nullptr;
-    struct stat info;
-    if (fstat(fd, &info) != 0 || S_ISDIR(info.st_mode)) {
+    FileInfo info;
+    if (GetInfo(fd, &info) != 0 || S_ISDIR(info.st_mode)) {
         close(fd);
         return nullptr;
     }
@@ -273,8 +302,8 @@ static void ListFolder(const std::string& folder, const char* extension, std::ve
         size_t len = strlen(entry->d_name);
         if (len <= extLen || strcasecmp(entry->d_name + len - extLen, extension) != 0)
             continue;
-        struct stat info;
-        if (stat((folder + "/" + entry->d_name).c_str(), &info) != 0 || S_ISDIR(info.st_mode))
+        FileInfo info;
+        if (GetInfo((folder + "/" + entry->d_name).c_str(), &info) != 0 || S_ISDIR(info.st_mode))
             continue;
         bool known = false;
         for (const std::string& name : *names)
@@ -320,11 +349,11 @@ bool File_Replace(const char* from, const char* to)
 
 bool File_Time(const char* path, FileTime* out)
 {
-    struct stat info;
-    if (stat(ReadPath(path).c_str(), &info) != 0)
+    FileInfo info;
+    if (GetInfo(ReadPath(path).c_str(), &info) != 0)
         return false;
     struct tm utc;
-    time_t when = info.st_mtime;
+    time_t when = ModifiedTime(info);
     if (!gmtime_r(&when, &utc))
         return false;
     out->year = utc.tm_year + 1900;

@@ -1,7 +1,7 @@
 // Platform audio: the small layer between the engine's sound code and the
-// system's audio API. Only a Windows backend exists (XAudio2, in
-// win32/PlatformAudio_XAudio2.cpp); it behaves as the original game's
-// direct XAudio2 calls did.
+// system's audio API. win32/PlatformAudio_XAudio2.cpp behaves as the original
+// game's direct XAudio2 calls did; the other systems share a mixer
+// (common/AudioMixer.cpp) and only play what it makes.
 //
 // The engine plays MS-ADPCM sounds through source voices: a voice takes
 // buffers of encoded data and calls its listener back (on the audio

@@ -10,11 +10,18 @@ namespace Platform {
 
 CriticalSection::CriticalSection()
 {
-    pthread_mutexattr_t attributes;
-    pthread_mutexattr_init(&attributes);
-    pthread_mutexattr_settype(&attributes, PTHREAD_MUTEX_RECURSIVE);
-    pthread_mutex_init(&m_mutex, &attributes);
-    pthread_mutexattr_destroy(&attributes);
+    // The PS4's calls keep a pointer in the attributes, for which the type
+    // of OpenOrbis is too small, and number the kinds as FreeBSD does.
+    union { pthread_mutexattr_t attributes; void* pointer; } room = {};
+#if defined(SMB_PLATFORM_PS4)
+    const int recursive = 2;
+#else
+    const int recursive = PTHREAD_MUTEX_RECURSIVE;
+#endif
+    pthread_mutexattr_init(&room.attributes);
+    pthread_mutexattr_settype(&room.attributes, recursive);
+    pthread_mutex_init(&m_mutex, &room.attributes);
+    pthread_mutexattr_destroy(&room.attributes);
 }
 
 CriticalSection::~CriticalSection() { pthread_mutex_destroy(&m_mutex); }

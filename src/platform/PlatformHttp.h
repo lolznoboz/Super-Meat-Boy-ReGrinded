@@ -1,6 +1,7 @@
 // Platform HTTP: one request at a time to a web server, for Super Meat
-// World's site (the original links libcurl). Only a Windows backend exists
-// (win32/PlatformHttp_WinHttp.cpp).
+// World's site (the original links libcurl): win32/PlatformHttp_WinHttp.cpp
+// and posix/PlatformHttp_Posix.cpp. The consoles have none
+// (common/PlatformHttp_None.cpp).
 #pragma once
 
 #include <stddef.h>

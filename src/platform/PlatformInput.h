@@ -1,9 +1,10 @@
 // Platform input: the small layer between the engine's game pad and mouse
-// code (Src\DIDevices.cpp / Src\Joystick.cpp) and the system's APIs. Only
-// Windows backends exist: XInput 9.1.0 (win32/PlatformInput_XInput.cpp) and
+// code (Src\DIDevices.cpp / Src\Joystick.cpp) and the system's APIs. On
+// Windows: XInput 9.1.0 (win32/PlatformInput_XInput.cpp) and
 // DirectInput 8 for the other pads (win32/PlatformInput_DirectInput.cpp), as
 // the original read its pads, and the DualShock 4 and DualSense as HID
-// devices (win32/PlatformInput_Sony.cpp, not in the original).
+// devices (win32/PlatformInput_Sony.cpp, not in the original). Elsewhere
+// sdl/, ps3/ and ps4/ have one each.
 #pragma once
 
 #include <stdint.h>
