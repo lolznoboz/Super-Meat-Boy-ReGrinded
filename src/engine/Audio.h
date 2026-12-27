@@ -164,6 +164,9 @@ void Audio_UnmuteAll();
 
 extern Audio* g_audio;   // DAT_0070bf94
 
+// Guards the device's lists. Taken before XAudio_VoiceLock, never after.
+Platform::RecursiveMutex& Audio_DeviceLock();
+
 // The 0x004fb230 ... 0x004fb240 pair the menus, the HUD and the
 // cutscenes put around their drawing: the clips drawn in between play
 // their sounds at a fixed volume, and distance counts again afterwards.

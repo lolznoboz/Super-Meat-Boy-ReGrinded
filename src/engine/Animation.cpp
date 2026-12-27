@@ -868,12 +868,21 @@ FlashLibrary::~FlashLibrary()
     Log_Printf(g_engineLog, "Destroying Library: %s", m_path.c_str());
     Log::Indent(g_engineLog);
     Loader_WaitGroup(m_loaderGroup, 1);   // 0x00510ff0
+#if defined(SMB_PLATFORM_PS3)
+    Log_Printf(g_engineLog, "Pictures");   // says where a console stopped
+#endif
     delete m_atlas;
     m_atlas = nullptr;
+#if defined(SMB_PLATFORM_PS3)
+    Log_Printf(g_engineLog, "Clips");
+#endif
     for (FlashLibraryEntry* e : m_entries)
         delete e;
     delete[] m_namePtrs;
     delete[] m_names;
+#if defined(SMB_PLATFORM_PS3)
+    Log_Printf(g_engineLog, "Sounds");
+#endif
     // 0x004ff5c0: the sound sets, and the sounds still playing from them.
     if (g_audio)
         g_audio->StopOwner(this);   // 0x004fc420

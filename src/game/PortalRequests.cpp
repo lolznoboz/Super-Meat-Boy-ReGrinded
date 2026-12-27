@@ -285,7 +285,18 @@ std::string Token(bool renew)
 PortalRequest::Ref PortalRequest::Send(const Form& form)
 {
     Ref request = std::make_shared<PortalRequest>();
-    Platform::Thread([request, form] { request->Run(form); }).detach();
+    // The list keeps it alive until it is answered. The thread has no Ref of
+    // its own: on the PS3 counting them is not safe between threads.
+    static std::vector<Ref>& running = *new std::vector<Ref>;
+    for (size_t i = 0; i < running.size();) {
+        if (running[i]->Finished())
+            running.erase(running.begin() + i);
+        else
+            ++i;
+    }
+    running.push_back(request);
+    PortalRequest* asked = request.get();
+    Platform::Thread([asked, form] { asked->Run(form); }).detach();
     return request;
 }
 

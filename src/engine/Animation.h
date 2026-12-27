@@ -17,6 +17,7 @@
 #include "Texture.h"
 
 #include <stdint.h>
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -350,7 +351,7 @@ private:
     char*               m_names = nullptr;       // +0x5c
     const char**        m_namePtrs = nullptr;    // +0x60 clips, then text fields
     float               m_fps = 0;               // +0x64
-    int                 m_loaderGroup = 0;       // +0x68
+    std::atomic<int>    m_loaderGroup{ 0 };      // +0x68 -1 once the pictures are there
     int                 m_unk6c = 0;             // +0x6c
     std::vector<std::vector<AudioCue*>> m_sounds;  // +0x74 one cue set per sound name (0x34 bytes each)
     int                 m_currentCueSet = -1;    // +0x7c

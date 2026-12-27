@@ -108,6 +108,12 @@ rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
 - **Quitting.** The program may only end once the sound's thread has stopped and
   the RSX has nothing left to do (`End` in `ps3/PlatformWindow_PS3.cpp`); without
   that a real console crashes. The log says how far it got.
+- **Threads.** The toolchain is made for programs with one thread:
+  `std::shared_ptr` does not count safely between threads (don't share one
+  between two), `Guards.cpp` makes function-local statics safe, and
+  `VideoMemory.h` stands in for PSL1GHT's `rsxMemalign`, which keeps its notes in
+  video memory. In the engine, `Audio_DeviceLock` always comes before
+  `XAudio_VoiceLock`.
 - **Hangs.** A thread of its own (`Watch` in `ps3/PlatformWindow_PS3.cpp`) puts
   the log on the disk ten times a second, writes down what is known when no
   picture comes for five seconds, and ends the program after 15 (if the RSX

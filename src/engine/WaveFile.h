@@ -8,6 +8,7 @@
 #include "platform/PlatformThread.h"
 
 #include <stdint.h>
+#include <atomic>
 
 class File;
 
@@ -88,7 +89,7 @@ private:
     uint8_t*   m_data = nullptr;      // +0x04 sound data, or the stream buffers
     uint32_t   m_dataSize = 0;        // +0x08
     WaveFormat m_format = {};         // +0x0c
-    int        m_streaming = 0;       // +0x24
+    std::atomic<int> m_streaming{ 0 };   // +0x24
     uint32_t   m_flags = 0;           // +0x28 AudioCueFlags
     uint32_t   m_streamStart = 0;     // +0x2c file offset of the data
     uint32_t   m_streamed = 0;        // +0x30 bytes read so far

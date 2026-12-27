@@ -203,6 +203,9 @@ void XAudio_ReleaseInstance(SoundInstance* instance)
 // 0x00530d10
 void XAudio_StopInstance(SoundInstance* instance)
 {
+    // Always the device's lock first, as in Audio::Update; two threads that
+    // take the two in different orders wait for each other forever.
+    std::lock_guard<Platform::RecursiveMutex> device(Audio_DeviceLock());
     std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
     VoiceSlot* slot = instance ? instance->voice : nullptr;
     if (!slot)
@@ -214,6 +217,10 @@ void XAudio_StopInstance(SoundInstance* instance)
         if (g_audio)
             g_audio->DropEffectsOn(slot->instance);   // 0x004fb730
         DestroyVoice(slot->voice);
+        // Not in the original: a sound that ended just before would be
+        // reaped later, through an instance that may be gone by then.
+        slot->instance = nullptr;
+        slot->finished = 0;
     }
 }
 
@@ -225,9 +232,12 @@ void XAudio_SetInstanceVolume(SoundInstance* instance, int volume)
         Platform::Audio_SetVoiceVolume(instance->voice->voice, (float)volume / 100.0f);
 }
 
-// 0x00530e40 (the voice lock is not taken; the audio device's is)
+// 0x00530e40 (the original only has the audio device's lock here; another
+// thread may be deleting the sound of the same voice)
 void XAudio_ReapFinished()
 {
+    std::lock_guard<Platform::RecursiveMutex> device(Audio_DeviceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
     for (VoiceSlot& slot : g_voices) {
         if (slot.finished != 1)
             continue;

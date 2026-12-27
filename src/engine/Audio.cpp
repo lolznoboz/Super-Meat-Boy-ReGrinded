@@ -15,16 +15,18 @@ namespace SMB_1 {
 Audio* g_audio = nullptr;
 const float* const kNoSoundPosition = (const float*)(intptr_t)-1;
 
-namespace {
-
-int g_audioHeld = 0;   // DAT_0070bf98
-
-// DAT_0070c020: guards the device's lists.
-Platform::RecursiveMutex& DeviceLock()
+// DAT_0070c020: guards the device's lists, and the list of the music.
+Platform::RecursiveMutex& Audio_DeviceLock()
 {
     static Platform::RecursiveMutex lock;
     return lock;
 }
+
+namespace {
+
+int g_audioHeld = 0;   // DAT_0070bf98
+
+Platform::RecursiveMutex& DeviceLock() { return Audio_DeviceLock(); }
 
 // Loaded sounds by path (0x88-byte records at DAT_0070c014, guarded by
 // DAT_0070bfa0).
@@ -57,6 +59,7 @@ std::vector<SoundInstance*>& MusicInstances()
 // 0x004fc010 (on the music list)
 void ForgetMusicInstance(SoundInstance* instance)
 {
+    std::lock_guard<Platform::RecursiveMutex> lock(DeviceLock());
     std::vector<SoundInstance*>& list = MusicInstances();
     for (size_t i = 0; i < list.size(); ++i) {
         if (list[i] == instance) {
@@ -375,6 +378,9 @@ AudioCue::~AudioCue()
 // 0x004fbd00
 SoundInstance* AudioCue::Play(int mode, int volume, int flags, SoundInstance* instance)
 {
+    // Not in the original: Audio::Update on another thread would free an
+    // instance that is listed but has no voice yet.
+    std::lock_guard<Platform::RecursiveMutex> lock(DeviceLock());
     if (instance == nullptr && (flags & 1)) {
         instance = new SoundInstance;   // 0x004fac80
         if (g_audio)
@@ -405,6 +411,7 @@ SoundInstance* AudioCue::Play(int mode, int volume, int flags, SoundInstance* in
 // slot another sound has taken.
 void SoundInstance::Stop()
 {
+    std::lock_guard<Platform::RecursiveMutex> lock(DeviceLock());
     if (playing != 1 || voice == nullptr)
         return;
     ForgetMusicInstance(this);   // 0x004fc010
@@ -415,6 +422,7 @@ void SoundInstance::Stop()
 // 0x004fca00
 void SoundInstance::SetVolume(int value)
 {
+    std::lock_guard<Platform::RecursiveMutex> lock(DeviceLock());
     if (voice == nullptr)
         return;
     volume = value;
@@ -425,6 +433,7 @@ void SoundInstance::SetVolume(int value)
 // 0x004fc910
 void Audio_SetMusicVolume(int volume)
 {
+    std::lock_guard<Platform::RecursiveMutex> lock(DeviceLock());
     for (SoundInstance* instance : MusicInstances()) {
         if (!instance)
             continue;
@@ -438,6 +447,7 @@ void Audio_SetMusicVolume(int volume)
 // 0x004fbc90
 void Audio_SetHeld(int held)
 {
+    std::lock_guard<Platform::RecursiveMutex> lock(DeviceLock());
     g_audioHeld = held;
     for (SoundInstance* instance : MusicInstances())
         if (instance)

@@ -67,6 +67,7 @@ elseif(SMB_PLATFORM STREQUAL "PS3")
         src/platform/common/PlatformInput_NoKeyboard.cpp
         src/platform/ps3/AudioOutput_PS3.cpp
         src/platform/ps3/Dxt.cpp
+        src/platform/ps3/Guards.cpp
         src/platform/ps3/PlatformGraphics_RSX.cpp
         src/platform/ps3/PlatformInput_PS3.cpp
         src/platform/ps3/PlatformWindow_PS3.cpp

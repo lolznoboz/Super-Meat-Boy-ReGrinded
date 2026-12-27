@@ -44,17 +44,6 @@ void JobThread(void* param)
     State().lock.Leave();
 }
 
-// 0x00510940: allocates a job record and adds it to the list.
-LoaderJob* NewJob()
-{
-    LoaderState& s = State();
-    s.lock.Enter();
-    LoaderJob* job = new LoaderJob;
-    s.jobs.push_back(job);
-    s.lock.Leave();
-    return job;
-}
-
 } // namespace
 
 // 0x00510850
@@ -66,7 +55,7 @@ int Loader_NewGroup()
 // 0x00510690
 void Loader_Start(const LoaderJobDesc& desc)
 {
-    LoaderJob* job = NewJob();
+    LoaderJob* job = new LoaderJob;
     job->func = desc.func;
     job->arg = desc.arg;
     job->group = desc.group;
@@ -75,8 +64,16 @@ void Loader_Start(const LoaderJobDesc& desc)
     // set; nothing sets it on the paths rebuilt so far.
 
     // 0x0044c1e0 with priority class 0: THREAD_PRIORITY_LOWEST.
+    // The original lists the record first (0x00510940) and fills it in
+    // without the lock; other threads that wait or clean up could come upon
+    // it half filled in, or free it before its thread was noted.
+    LoaderState& s = State();
+    s.lock.Enter();
+    s.jobs.push_back(job);
     job->thread = Platform::Thread_Start(JobThread, job, Platform::THREAD_LOWEST);
-    if (!job->thread) {
+    const bool started = job->thread != nullptr;
+    s.lock.Leave();
+    if (!started) {
         job->func(job->arg);
         State().lock.Enter();
         job->finished = 1;

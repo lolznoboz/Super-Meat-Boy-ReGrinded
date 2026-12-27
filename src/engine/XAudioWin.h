@@ -25,7 +25,7 @@ struct VoiceSlot
     XAudioCue*            sound = nullptr;    // +0x04
     SoundInstance*        instance = nullptr; // +0x08
     float                 savedVolume = 0;    // +0x0c kept by Audio_MuteAll
-    int                   finished = 0;       // +0x10 a sound effect that ended
+    std::atomic<int>      finished{ 0 };      // +0x10 a sound effect that ended
 };
 
 class XAudioCue : public Platform::AudioVoiceListener

@@ -25,6 +25,7 @@
 #include "platform/ps3/Ps3Shaders.h"
 #include "platform/ps3/Ps3Video.h"
 #include "platform/ps3/TexturePack.h"
+#include "platform/ps3/VideoMemory.h"
 
 #include <malloc.h>
 #include <ppu-types.h>
@@ -230,6 +231,8 @@ struct Old
     int      tile;       // or -1
 };
 std::vector<Old> g_old;
+VideoMemory      g_memory;            // who has what of the RSX's memory
+uint8_t*         g_memoryStart = nullptr;
 
 void SetDefaults()
 {
@@ -338,6 +341,18 @@ void FreeTile(int tile)
     g_tiles &= ~(1u << tile);
 }
 
+// These two with g_lock held.
+void* Take(uint32_t size, uint32_t align, uint32_t* offset)
+{
+    return g_memory.Take((size + 127) & ~127u, align, offset) ? g_memoryStart + *offset : nullptr;
+}
+
+void Give(void* memory)
+{
+    if (memory && !g_memory.Give((uint32_t)((uint8_t*)memory - g_memoryStart)))
+        Log_Printf(g_engineLog, "ERROR: video memory at %p was given back twice", memory);
+}
+
 void FreeOld()
 {
     ScopedLock lock(g_lock);
@@ -345,7 +360,7 @@ void FreeOld()
     for (size_t i = 0; i < g_old.size();) {
         if ((int32_t)(finished - g_old[i].frame) >= 0) {
             FreeTile(g_old[i].tile);
-            rsxFree(g_old[i].memory);
+            Give(g_old[i].memory);
             g_old[i] = g_old.back();
             g_old.pop_back();
         } else {
@@ -360,11 +375,8 @@ void* Allocate(uint32_t size, uint32_t* offset, uint32_t align = 128)
         bool waiting;
         {
             ScopedLock lock(g_lock);
-            void* memory = rsxMemalign(align, (size + 127) & ~127u);
-            if (memory) {
-                rsxAddressToOffset(memory, offset);
+            if (void* memory = Take(size, align, offset))
                 return memory;
-            }
             waiting = !g_old.empty();
         }
         // Some may be on its way back.
@@ -641,7 +653,7 @@ void SendSurface(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t heigh
         if (g_depth) {
             ScopedLock lock(g_lock);
             FreeTile(g_depthTile);
-            rsxFree(g_depth);
+            Give(g_depth);
         }
         g_depthPitch = TilePitch(w);
         const uint32_t size = TileSize(g_depthPitch, h);
@@ -902,6 +914,10 @@ bool Gfx_Open(void*, uint32_t width, uint32_t height, GfxInfo* info, char* error
         snprintf(error, errorSize, "The RSX can't be used");
         return false;
     }
+    gcmConfiguration memory;
+    gcmGetConfiguration(&memory);
+    g_memoryStart = (uint8_t*)memory.localAddress;
+    g_memory.Start((memory.localSize - 4096) & ~127u);   // as much as PSL1GHT uses
     const Ps3Video& mode = Ps3Video_Mode();
     videoConfiguration video;
     memset(&video, 0, sizeof(video));
@@ -1201,10 +1217,9 @@ bool KeepCopy(GfxBuffer* b, uint32_t need)
         ScopedLock lock(g_lock);
         if (g_kept + need > KEEP_SHARE)
             return false;
-        void* memory = rsxMemalign(128, (need + 127) & ~127u);
+        void* memory = Take(need, 128, &b->keptOffset);
         if (!memory)
             return false;
-        rsxAddressToOffset(memory, &b->keptOffset);
         memcpy(memory, b->data.data(), need);
         b->kept = memory;
         b->keptSize = need;
