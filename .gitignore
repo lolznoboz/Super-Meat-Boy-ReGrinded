@@ -17,6 +17,7 @@ out/
 *.wav
 *.png
 *.fnt
+*.ico
 SuperMeatBoy.exe.c
 
 # Local test folder (hard links to your game data)

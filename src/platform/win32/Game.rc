@@ -1,4 +1,5 @@
-// Not from the original: Kyle's icon for the exe, the window and the taskbar.
+// Not from the original: an icon for the exe, the window and the taskbar.
+// SMB.ico isn't in the repo; CMakeLists.txt leaves this file out without it.
 #include "Resource.h"
 
 IDI_GAME ICON "SMB.ico"

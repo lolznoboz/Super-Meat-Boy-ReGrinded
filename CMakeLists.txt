@@ -149,9 +149,15 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Win32/UserProfile.cpp
     src/second/Devices.cpp
     src/second/RaceOverlay.cpp
-    src/platform/win32/Game.rc
 )
 target_include_directories(SuperMeatBoy PRIVATE src)
+
+# The icon of the exe and its window. It isn't in the repo: put your own at
+# src/platform/win32/SMB.ico and configure again. Without one the game builds
+# with Windows' default icon.
+if(EXISTS "${CMAKE_SOURCE_DIR}/src/platform/win32/SMB.ico")
+    target_sources(SuperMeatBoy PRIVATE src/platform/win32/Game.rc)
+endif()
 
 # The second player of the two-player race plays in a copy of the game of
 # their own (see src/second/SecondGame.h): the same source files compiled
