@@ -16,7 +16,7 @@
 #include "platform/posix/PlatformPaths.h"
 #include "platform/ps4/Piglet.h"
 
-#include <orbis/Sysmodule.h>
+#include <orbis/SystemService.h>
 #include <orbis/libkernel.h>
 #include <stdio.h>
 #include <string.h>
@@ -28,6 +28,9 @@ namespace Piglet {
 #define PIGLET_DEFINE(name) decltype(p_##name) p_##name = nullptr;
 PIGLET_CALLS(PIGLET_DEFINE)
 } // namespace Piglet
+
+const char* volatile g_glStep = "nothing yet";
+volatile unsigned    g_glFrames = 0;   // shown so far
 
 namespace {
 
@@ -129,9 +132,11 @@ int LoadPiglet()
 
 bool GlContext_Open(void*, char* error, size_t errorSize)
 {
+    GlContext_Step("starting Piglet");
     // The game opens its device twice. Piglet is set up once and stays.
     if (g_context != EGL_NO_CONTEXT)
         return GlContext_MakeCurrent(true);
+    Log_Printf(g_engineLog, "PS4: made on " __DATE__ " at " __TIME__);
     static const int s_piglet = LoadPiglet();
     if (s_piglet <= 0) {
         snprintf(error, errorSize, s_piglet < 0 ? "Put libScePigletv2VSH.sprx and libSceShaccVSH.sprx into /data/SuperMeatBoy/"
@@ -170,7 +175,9 @@ bool GlContext_Open(void*, char* error, size_t errorSize)
         step = "eglInitialize";
     else if (!eglBindAPI(EGL_OPENGL_ES_API))
         step = "eglBindAPI";
-    else if (!eglSwapInterval(g_display, 1))
+    // Not 1, though Piglet takes it: every program known to draw with it on a
+    // console has 0. The engine keeps the time of its frames itself.
+    else if (!eglSwapInterval(g_display, 0))
         step = "eglSwapInterval";
     else if (!eglChooseConfig(g_display, kConfig, &config, 1, &count) || count < 1)
         step = "eglChooseConfig";
@@ -188,6 +195,13 @@ bool GlContext_Open(void*, char* error, size_t errorSize)
     GLboolean compiler = GL_FALSE;
     glGetBooleanv(GL_SHADER_COMPILER, &compiler);
     Log_Printf(g_engineLog, "PS4: Piglet says %s compiler", compiler ? "it has a" : "it has no");
+    // An empty picture, before the game's own, and only then away with the
+    // system's: should this one not come, it isn't the game's drawing.
+    glViewport(0, 0, kWidth, kHeight);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    GlContext_Swap();
+    sceSystemServiceHideSplashScreen();
     return true;
 }
 
@@ -199,9 +213,13 @@ void GlContext_Close()
 
 bool GlContext_MakeCurrent(bool current)
 {
-    if (current)
-        return eglMakeCurrent(g_display, g_surface, g_surface, g_context) == EGL_TRUE;
-    return eglMakeCurrent(g_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) == EGL_TRUE;
+    const EGLSurface surface = current ? g_surface : EGL_NO_SURFACE;
+    if (eglMakeCurrent(g_display, surface, surface, current ? g_context : EGL_NO_CONTEXT))
+        return true;
+    static int s_failed = 0;
+    if (++s_failed <= 10)
+        Log_Printf(g_engineLog, "ERROR: PS4: the context can't be %s: %x", current ? "taken" : "let go", (unsigned)eglGetError());
+    return false;
 }
 
 void GlContext_Size(int* width, int* height)
@@ -213,11 +231,16 @@ void GlContext_Size(int* width, int* height)
 void GlContext_Swap()
 {
     static unsigned s_frame = 0, s_failed = 0;
+    GlContext_Step("showing a frame");
+    if (s_frame < 5)
+        Log_Printf(g_engineLog, "PS4: showing frame %u", s_frame);
     const EGLBoolean shown = eglSwapBuffers(g_display, g_surface);
     if (!shown && ++s_failed <= 10)
         Log_Printf(g_engineLog, "ERROR: PS4: frame %u can't be shown: %x", s_frame, (unsigned)eglGetError());
-    if (s_frame == 0)
-        Log_Printf(g_engineLog, "PS4: the first frame was shown");
+    if (s_frame < 5)
+        Log_Printf(g_engineLog, "PS4: frame %u was shown", s_frame);
+    g_glFrames = s_frame + 1;
+    GlContext_Step("the game's own work");
     if (s_frame++ % 600 == 0) {
         size_t left = 0;   // OpenOrbis's header has the parameter wrong
         if (((int32_t(*)(size_t*))sceKernelAvailableFlexibleMemorySize)(&left) == 0)

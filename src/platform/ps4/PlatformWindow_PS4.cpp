@@ -4,11 +4,13 @@
 //
 // The package (/app0) can't be written to, so UserData/ is kept in
 // /data/SuperMeatBoy/. Game files put there are found before the package's.
+#include "engine/Log.h"
 #include "platform/PlatformDisplay.h"
 #include "platform/PlatformServices.h"
 #include "platform/PlatformThread.h"
 #include "platform/PlatformTime.h"
 #include "platform/PlatformWindow.h"
+#include "platform/gl/GlContext.h"
 #include "platform/posix/PlatformPaths.h"
 
 #include <orbis/Sysmodule.h>
@@ -132,11 +134,21 @@ void Files_Settle();   // PlatformFile_Posix.cpp
 static std::atomic<bool> g_settling(false);
 static ThreadHandle*     g_settler = nullptr;
 
+extern volatile unsigned g_glFrames;   // GlContext_PS4.cpp
+
 // Puts what the game wrote on the disk, so that it is there should the
-// console have to be switched off.
+// console have to be switched off, and writes down when no frame is shown
+// for long, and what is waited for.
 static void Settle(void*)
 {
+    unsigned frames = 0, waits = 0;   // half seconds
     while (g_settling) {
+        if (frames != g_glFrames) {
+            frames = g_glFrames;
+            waits = 0;
+        } else if (++waits == 10 || waits == 30 || waits == 60) {
+            Log_Printf(g_engineLog, "ERROR: PS4: no picture for %u s after %u frames; it is at: %s", waits / 2, frames, g_glStep);
+        }
         Files_Settle();
         for (int i = 0; i < 10 && g_settling; ++i)
             sceKernelUsleep(50000);
@@ -218,7 +230,6 @@ int main(int argc, char** argv)
             commandLine += ' ';
         commandLine += argv[i];
     }
-    sceSystemServiceHideSplashScreen();
     Platform::g_settling = true;
     Platform::g_settler = Platform::Thread_Start(Platform::Settle, nullptr, Platform::THREAD_NORMAL);
     const int result = Game_Main(nullptr, commandLine.c_str());

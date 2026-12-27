@@ -161,9 +161,13 @@ as well.
 - **The log** is `/data/SuperMeatBoy/UserData/TommunismEngine.log`
   (`TommunismEngine_before.log` is the one of the time before): the modules,
   what Piglet can do, shaders that fail, OpenGL errors, the memory left, and
-  frame times for each level. A crash leaves `crash.txt` next to it, with
+  frame times for each level. When no frame is shown for 5 seconds it says
+  what the drawing was at. A crash leaves `crash.txt` next to it, with
   places counted from `Game_Main`; `llvm-nm SuperMeatBoy.elf` tells which
   functions they are in.
+- **`eglSwapInterval` stays 0.** The first run on a console, with 1, stood
+  still before its first picture; other programs that draw with Piglet all
+  have 0. The engine times its frames itself.
 - **shadPS4** has none of the system's libraries that the two modules need, so
   the game stops or crashes there while it loads the compiler.
 - **OpenOrbis's headers.** Its `struct stat` and `pthread_mutexattr_t` don't

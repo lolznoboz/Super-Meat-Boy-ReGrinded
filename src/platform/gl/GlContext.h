@@ -15,4 +15,13 @@ void GlContext_Size(int* width, int* height);
 // Shows the frame; waits for the screen.
 void GlContext_Swap();
 
+// What the drawing thread is about to do, for a system that writes down where
+// the game stands still.
+#if defined(SMB_PLATFORM_PS4)
+extern const char* volatile g_glStep;
+inline void GlContext_Step(const char* step) { g_glStep = step; }
+#else
+inline void GlContext_Step(const char*) {}
+#endif
+
 } // namespace Platform

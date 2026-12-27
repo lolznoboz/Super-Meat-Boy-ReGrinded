@@ -273,7 +273,11 @@ Engine::Engine(const EngineParams& params)
     CreateAudio();
 
     if (m_renderTest) {
+#if !defined(SMB_PLATFORM_PS4)
+        // Nothing uses its result. On a PS4 it was where the first run on a
+        // console stood still.
         RunRenderTest();
+#endif
         DestroyGraphics();
         delete g_window;
     }

@@ -37,6 +37,9 @@
 #ifndef GL_DEPTH_COMPONENT24_OES
 #define GL_DEPTH_COMPONENT24_OES 0x81A6
 #endif
+#ifndef GL_DEPTH_COMPONENT32_OES
+#define GL_DEPTH_COMPONENT32_OES 0x81A7
+#endif
 
 namespace Platform {
 
@@ -122,7 +125,8 @@ uint32_t    g_vertexVersion = 1, g_pixelVersion = 1;
 bool        g_open = false;
 pthread_t   g_owner;
 bool        g_owned = false;
-bool        g_depth24 = false;
+GLenum      g_depthFormat = GL_DEPTH_COMPONENT16;   // the finest there is
+GLuint      g_noTexture = 0;
 bool        g_statesDirty = true;
 GLuint      g_boundFrameBuffer = 0;
 GLuint      g_boundTexture = 0;
@@ -257,6 +261,7 @@ void SendTexture(GfxTexture* texture)
         pixels.swap(texture->pixels);
         g_pending.erase(std::remove(g_pending.begin(), g_pending.end(), texture), g_pending.end());
     }
+    GlContext_Step("sending a texture");
     glGenTextures(1, &texture->id);
     BindTexture(texture->id);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)texture->width, (GLsizei)texture->height, 0, GL_RGBA,
@@ -278,8 +283,13 @@ GLuint DepthBuffer(uint32_t width, uint32_t height)
     if (!id) {
         glGenRenderbuffers(1, &id);
         glBindRenderbuffer(GL_RENDERBUFFER, id);
-        glRenderbufferStorage(GL_RENDERBUFFER, g_depth24 ? GL_DEPTH_COMPONENT24_OES : GL_DEPTH_COMPONENT16,
-                              (GLsizei)width, (GLsizei)height);
+        CheckErrors("before a depth buffer");
+        glRenderbufferStorage(GL_RENDERBUFFER, g_depthFormat, (GLsizei)width, (GLsizei)height);
+        if (g_depthFormat != GL_DEPTH_COMPONENT16 && glGetError() != GL_NO_ERROR) {
+            Log_Printf(g_engineLog, "OpenGL: no depth buffer of format %x", (unsigned)g_depthFormat);
+            g_depthFormat = GL_DEPTH_COMPONENT16;
+            glRenderbufferStorage(GL_RENDERBUFFER, g_depthFormat, (GLsizei)width, (GLsizei)height);
+        }
     }
     return id;
 }
@@ -448,6 +458,7 @@ bool VertexBody(const GfxShaderDesc& desc, GfxShader* shader, std::string* probl
 
 GLuint CompileShader(GLenum type, const std::string& text)
 {
+    GlContext_Step("compiling a shader");
     GLuint id = glCreateShader(type);
     const char* source = text.c_str();
     glShaderSource(id, 1, &source, nullptr);
@@ -479,6 +490,7 @@ Program Link(const std::string& vertexText, const std::string& pixelText)
     glBindAttribLocation(program.id, ATTRIB_COLOR, "aColor");
     for (int i = 0; i < NUM_ATTRIBS - ATTRIB_TEXCOORD; ++i)
         glBindAttribLocation(program.id, ATTRIB_TEXCOORD + i, (std::string("aTex") + (char)('0' + i)).c_str());
+    GlContext_Step("linking a shader");
     glLinkProgram(program.id);
     glDeleteShader(vertex);
     glDeleteShader(pixel);
@@ -529,7 +541,10 @@ Program* CurrentProgram()
         "attribute vec4 aPos;\n" + attributes + varyings +
         "void main() {\nvec4 pos = aPos;\n" + unset + g_vertexShader->body +
         "gl_Position = vec4(pos.x + pos.w * uHalf.x, pos.w * uHalf.y - pos.y, 2.0 * pos.z - pos.w, pos.w);\n"
-        "gl_PointSize = 1.0;\n}\n";
+#if !defined(SMB_PLATFORM_PS4)   // the game draws no points
+        "gl_PointSize = 1.0;\n"
+#endif
+        "}\n";
     const std::string pixel =
         "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
         "uniform vec4 uP[6];\n"
@@ -701,7 +716,17 @@ bool Gfx_Open(void* window, uint32_t width, uint32_t height, GfxInfo* info, char
     // Many; the log takes no more than 1 KB at a time.
     for (size_t from = 0, all = extensions ? strlen(extensions) : 0; from < all; from += 800)
         Log_Printf(g_engineLog, "OpenGL: %.800s", extensions + from);
-    g_depth24 = (extensions && strstr(extensions, "GL_OES_depth24")) || (version && strstr(version, "OpenGL ES 3"));
+    if ((extensions && strstr(extensions, "GL_OES_depth24")) || (version && strstr(version, "OpenGL ES 3")))
+        g_depthFormat = GL_DEPTH_COMPONENT24_OES;
+    else if (extensions && strstr(extensions, "GL_OES_depth32"))   // Piglet
+        g_depthFormat = GL_DEPTH_COMPONENT32_OES;
+    // What a shader sees where no texture is set: black, as in Direct3D.
+    static const uint8_t kBlack[4] = { 0, 0, 0, 255 };
+    glGenTextures(1, &g_noTexture);
+    BindTexture(g_noTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, kBlack);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glDisable(GL_DITHER);
     SetDefaults();
@@ -753,6 +778,7 @@ bool Gfx_Present()
     GlContext_Size(&width, &height);
     GfxTexture* picture = g_backBuffer;
     SendTexture(picture);
+    GlContext_Step("putting the frame together");
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     g_boundFrameBuffer = 0;
     glDisable(GL_SCISSOR_TEST);
@@ -791,6 +817,7 @@ bool Gfx_Present()
     glEnableVertexAttribArray(ATTRIB_POSITION);
     glVertexAttribPointer(ATTRIB_POSITION, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    GlContext_Step("asking for errors");
     CheckErrors("from a frame");
     const int64_t before = Time_Ticks();
     GlContext_Swap();
@@ -841,6 +868,7 @@ void Gfx_Clear(bool target, bool depth, uint32_t argb)
 {
     if (!Acquire())
         return;
+    GlContext_Step("clearing");
     BindTarget();
     // Direct3D clears the viewport, whatever the write states are.
     glEnable(GL_SCISSOR_TEST);
@@ -920,7 +948,9 @@ void Gfx_Draw(GfxPrimitive primitive, uint32_t primitiveCount)
 {
     if (!primitiveCount || !g_layout || !g_vertexShader || !g_pixelShader || !Acquire())
         return;
+    GlContext_Step("a draw: its target");
     BindTarget();
+    GlContext_Step("a draw: its states");
     glViewport((GLint)g_viewport.x, (GLint)g_viewport.y, (GLsizei)g_viewport.width, (GLsizei)g_viewport.height);
     SendStates();
 
@@ -948,10 +978,12 @@ void Gfx_Draw(GfxPrimitive primitive, uint32_t primitiveCount)
         BindTexture(g_texture->id);
         SendSampler(g_texture);
     } else {
-        BindTexture(0);
+        BindTexture(g_noTexture);
     }
+    GlContext_Step("a draw: its vertices");
     if (!SendVertices())
         return;
+    GlContext_Step("a draw");
 
     static const GLenum kModes[] = { GL_TRIANGLES, GL_TRIANGLE_FAN, GL_TRIANGLE_STRIP, GL_TRIANGLES, GL_POINTS, GL_LINES };
     const uint32_t n = primitiveCount;
@@ -962,6 +994,7 @@ void Gfx_Draw(GfxPrimitive primitive, uint32_t primitiveCount)
     }
     glDrawArrays(kModes[primitive], 0, (GLsizei)counts[primitive]);
     ++g_statistics.draws;
+    GlContext_Step("the game's own work");
     if (g_scissorOn)
         glDisable(GL_SCISSOR_TEST);
 }
