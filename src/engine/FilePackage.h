@@ -33,6 +33,10 @@ public:
 
     // Reads `size` bytes at `offset` in the archive.
     void ReadAt(uint32_t offset, void* dst, uint32_t size) const;
+#if defined(SMB_ARCHIVES_ON_DISK)
+    // Logs whether all of the archive is there (not in the original).
+    void Check(const char* path) const;
+#endif
 
 private:
     struct DirEntry  { uint32_t dirIndex, firstFile; };

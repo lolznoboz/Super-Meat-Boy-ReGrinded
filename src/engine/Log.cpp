@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <string>
 
 Log* g_engineLog = nullptr;   // DAT_00711788
 Log* g_gameLog = nullptr;     // DAT_0071178c
@@ -43,10 +44,11 @@ void Log::WriteText(const char* text)
 {
     m_lock.Enter();
     if (m_enabled == 1) {
-        for (int i = 0; i < m_indent; ++i)
-            m_file->Write("\t", 1);
-        m_file->Write(text, (uint32_t)strlen(text));
-        m_file->Write("\n", 1);
+        // One write for the line: on a console each takes its time.
+        std::string line((size_t)(m_indent > 0 ? m_indent : 0), '\t');
+        line += text;
+        line += '\n';
+        m_file->Write(line.data(), (uint32_t)line.size());
     }
     m_lock.Leave();
 }

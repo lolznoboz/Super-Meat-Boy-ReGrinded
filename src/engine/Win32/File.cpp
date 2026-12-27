@@ -107,6 +107,9 @@ File::File(const FileDesc& desc)
 // 0x0044c610
 File::~File()
 {
+#if defined(SMB_ARCHIVES_ON_DISK)
+    free(m_buffer);
+#endif
     if (!(m_flags & FILE_PRELOADED) && !(m_flags & FILE_MEMORY)) {
         if (!(m_flags & (FILE_IN_PACKAGE | FILE_IN_OVERRIDE)))
             Platform::Stream_Close(m_handle);
@@ -118,6 +121,10 @@ File::~File()
 // 0x00454170
 uint32_t File::Read(void* dst, uint32_t size)
 {
+#if defined(SMB_ARCHIVES_ON_DISK)
+    if (m_flags & (FILE_IN_OVERRIDE | FILE_IN_PACKAGE))
+        return ReadArchive(dst, size);
+#endif
     if (m_flags & FILE_IN_OVERRIDE) {
         uint32_t left = m_pos < m_size ? m_size - m_pos : 0;
         uint32_t n = Platform::File_ReadAt(m_override->archive, (uint64_t)m_override->offset + m_pos, dst,
@@ -145,6 +152,47 @@ uint32_t File::Read(void* dst, uint32_t size)
     m_pos += n;
     return n;
 }
+
+#if defined(SMB_ARCHIVES_ON_DISK)
+uint32_t File::ReadArchiveAt(uint32_t position, void* dst, uint32_t size)
+{
+    if (m_flags & FILE_IN_OVERRIDE)
+        return Platform::File_ReadAt(m_override->archive, (uint64_t)m_override->offset + position, dst, size);
+    m_package->ReadAt(m_packageOffset + position, dst, size);
+    return size;
+}
+
+uint32_t File::ReadArchive(void* dst, uint32_t size)
+{
+    // Small for sounds: the game keeps many of them open.
+    const uint32_t most = m_package && m_package == g_gameData ? 64 * 1024 : 4 * 1024;
+    const uint32_t left = m_pos < m_size ? m_size - m_pos : 0;
+    if (size > left)
+        size = left;
+    uint32_t done = 0;
+    while (done < size) {
+        if (m_buffer && m_pos >= m_bufferAt && m_pos - m_bufferAt < m_buffered) {
+            const uint32_t from = m_pos - m_bufferAt;
+            const uint32_t n = size - done < m_buffered - from ? size - done : m_buffered - from;
+            memcpy((uint8_t*)dst + done, m_buffer + from, n);
+            done += n;
+            m_pos += n;
+            continue;
+        }
+        if (size - done >= most || (!m_buffer && !(m_buffer = (uint8_t*)malloc(most)))) {
+            const uint32_t n = ReadArchiveAt(m_pos, (uint8_t*)dst + done, size - done);
+            m_pos += n;
+            return done + n;
+        }
+        const uint32_t rest = m_size - m_pos;
+        m_bufferAt = m_pos;
+        m_buffered = ReadArchiveAt(m_pos, m_buffer, rest < most ? rest : most);
+        if (!m_buffered)
+            break;
+    }
+    return done;
+}
+#endif
 
 // 0x00454460
 void File::Write(const void* src, uint32_t size)

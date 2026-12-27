@@ -23,7 +23,7 @@ packages made with them, online.
 | | Builds | Tried | Not tried, or missing |
 |---|---|---|---|
 | Linux | yes | menus and level 1-1, sound, saving | a real gamepad, a computer other than the one it was made on, the rest of the levels |
-| PS3 | yes, with a `.pkg` | RPCS3: into level 1-1 at 60 frames a second, gamepad, sound | a real PS3; installing the `.pkg`; long play and the largest levels (memory) |
+| PS3 | yes, with a `.pkg` | a real PS3: Forest levels, but with missing text, no sound, long loading, 20 to 40 frames a second and broken graphics after the XMB. RPCS3, after the changes made for these: Forest levels and the boss at 60 frames a second, sound | those changes on a real PS3; other chapters; long play |
 | PS4 | yes, with a `.pkg` | shadPS4: starts, reads its files, runs the menus and loads levels, but with drawing left out | **anything on screen**; a real PS4; sound and gamepad |
 
 ## Linux
@@ -62,7 +62,25 @@ rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
 - **Memory.** Level 1-1 alone has some 325 MB of pictures on the PC and the
   console has 256 MB for them. The first 96 MB of large pictures are kept as
   they are, later ones as DXT1 or DXT5, and at half the size when even that
-  doesn't fit. Soft gradients can show bands.
+  doesn't fit. Soft gradients can show bands. The large ones in
+  `ps3textures.dat` are all DXT1 or DXT5.
+- **`ps3textures.dat`.** The game's pictures, made ready for the RSX on the
+  computer; the PS3 takes long to do that itself. Build the tool with the
+  Windows or Linux version and put the file next to `EBOOT.BIN`. It holds the
+  game's art, so keep it to yourself like the archives. Without it the game
+  still runs. Make it again when `new_gamedata.dat` changes.
+
+      cmake --build build --config Release --target ps3textures
+      ps3textures ps3textures.dat gamedata.dat new_gamedata.dat
+
+- **The log.** `UserData/TommunismEngine.log` says whether the archives are
+  complete, which reads failed and, every 600 frames (`PS3:`), how long the
+  frames took, how much of that was waiting for the RSX, and how long the RSX
+  itself worked. RPCS3's times say nothing about a console's.
+- **What RPCS3 doesn't show.** It has no vertex cache to go stale and its disk
+  is quick. So small draws send their vertices with the commands, all of the
+  RSX's settings are sent anew for each frame, and `File` reads the archives
+  through a buffer. librsx's `rsxSetTimeStamp` is broken; don't use it.
 - **Byte order.** The PS3 is big-endian. Read files with `File::ReadValue` or
   `ReadU32LE`, and the two halves of a tile with `TileWord`.
 - `gamedata.dat` and `gameaudio.dat` stay on the disk instead of in memory

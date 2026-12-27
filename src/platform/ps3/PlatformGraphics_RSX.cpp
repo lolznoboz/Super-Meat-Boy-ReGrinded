@@ -9,27 +9,37 @@
 //  - The game's textures don't fit in the 256 MB of video memory as they
 //    are, so the large ones are kept as DXT1 or DXT5 once the others have
 //    taken their share.
-//  - What changes from draw to draw (vertices, and pixel shaders, which have
-//    their constants inside) is written to a ring of video memory, one half
-//    for each frame.
+//  - Pixel shaders, which have their constants inside, and the vertices of
+//    large draws are written to a ring of video memory, one half for each
+//    frame. The vertices of the others go along with the commands, which
+//    keeps the RSX's vertex cache out of it.
+//  - Only what changed is sent, but all of it anew for each frame: the RSX is
+//    shared with the system, whose menu leaves its own settings behind.
 #include "platform/PlatformGraphics.h"
+#include "engine/Log.h"
 #include "platform/PlatformThread.h"
+#include "platform/PlatformTime.h"
 #include "platform/PlatformWindow.h"
 #include "platform/common/Png.h"
 #include "platform/ps3/Dxt.h"
 #include "platform/ps3/Ps3Shaders.h"
 #include "platform/ps3/Ps3Video.h"
+#include "platform/ps3/TexturePack.h"
 
 #include <malloc.h>
 #include <ppu-types.h>
 #include <rsx/rsx.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/systime.h>
 #include <sysutil/video.h>
 #include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
+
+// In librsx, but not in its headers.
+extern "C" void rsxDrawInlineVertexArray(gcmContextData* context, u8 type, u32 count, const void* data);
 
 namespace Platform {
 
@@ -78,8 +88,10 @@ struct GfxShader
 namespace {
 
 enum { NUM_VERTEX_CONSTANTS = 44, NUM_PIXEL_CONSTANTS = 6, NUM_STREAMS = 8 };
-enum { COMMAND_SIZE = 512 * 1024, HOST_SIZE = 1024 * 1024, RING_HALF = 3 * 1024 * 1024 };
+enum { COMMAND_SIZE = 1024 * 1024, HOST_SIZE = 2 * 1024 * 1024, RING_HALF = 3 * 1024 * 1024 };
 enum { LABEL = 255 };
+// Draws up to this many bytes of vertices take them along.
+enum { INLINE_BYTES = 8 * 1024 };
 // Pictures up to this many pixels are always kept as they are, larger ones
 // while they don't take more bytes than this together.
 enum { SMALL_PICTURE = 256 * 256, PLAIN_SHARE = 96 * 1024 * 1024 };
@@ -98,6 +110,7 @@ struct Rect
 GfxTexture* g_target = nullptr;       // null: the back buffer
 GfxTexture* g_texture = nullptr;
 GfxTexture* g_backBuffer = nullptr;
+const GfxTexture* g_boundTarget = nullptr;   // the one the RSX draws into
 GfxLayout*  g_layout = nullptr;
 GfxShader*  g_vertexShader = nullptr;
 GfxShader*  g_pixelShader = nullptr;
@@ -121,10 +134,47 @@ struct Shown
     void*    memory = nullptr;
     uint32_t offset = 0;
 };
-Shown       g_shown[2];
+// One is on the screen, one may be waiting for the next refresh, and one is
+// free, so that a frame that is a little late costs no whole refresh.
+enum { NUM_SHOWN = 3 };
+Shown       g_shown[NUM_SHOWN];
 uint32_t    g_shownPitch = 0;
 int         g_next = 0;
-bool        g_flipped = false;
+uint32_t          g_flipsAsked = 0;
+volatile uint32_t g_flipsDone = 0;    // counted by the system's thread
+
+// What the RSX was sent last in this frame.
+struct Sent
+{
+    struct Attribute
+    {
+        uint32_t offset;
+        uint8_t  stride, elements, type;
+    };
+    struct Texture
+    {
+        uint32_t offset, pitch, width, height, filterMin, filterMag, wrapU, wrapV;
+        uint32_t format;
+    };
+    bool      constants, viewport, shader;    // whether these are known
+    float     rows[16], texRows[8];
+    Rect      rect;
+    Texture   texture;
+    Attribute attributes[16];
+    const rsxFragmentProgram* program;
+    uint32_t  code[256];
+};
+Sent g_sent;
+
+// For the log.
+struct Statistics
+{
+    int64_t  start = 0;           // of this frame
+    int64_t  waited = 0;          // ticks in this frame
+    int64_t  sumFrame = 0, sumWaited = 0, longest = 0;
+    uint64_t sumRsx = 0;          // nanoseconds
+    uint32_t frames = 0, rsxFrames = 0, draws = 0;
+} g_statistics;
 
 void*       g_depth = nullptr;
 uint32_t    g_depthOffset = 0, g_depthWidth = 0, g_depthHeight = 0;
@@ -175,10 +225,25 @@ void SetDefaults()
 // The label holds the number of the last frame the RSX has finished.
 uint32_t FinishedFrame() { return *(volatile u32*)gcmGetLabelAddress(LABEL); }
 
+// Lets the threads that load go on meanwhile: they are the least urgent, so
+// one that only asks over and over would keep them from running.
+void Pause() { sysUsleep(50); }
+
+// Has the RSX write down the time once it gets here. librsx's own function
+// for this leaves the command unfinished.
+void SendTimeStamp(uint32_t index)
+{
+    rsxSetWaitForIdle(g_context);            // makes room for a command and its number
+    g_context->current[-2] = 1u << 18 | 0x1800;   // one number, NV4097_GET_REPORT
+    g_context->current[-1] = 1u << 24 | index << 4;
+}
+
 void WaitForFrame(uint32_t frame)
 {
+    const int64_t start = Time_Ticks();
     while ((int32_t)(FinishedFrame() - frame) < 0)
-        Thread_Sleep(0);
+        Pause();
+    g_statistics.waited += Time_Ticks() - start;
 }
 
 // Ends the frame for the ring's sake: everything asked for gets done.
@@ -189,7 +254,10 @@ void FinishAll()
     WaitForFrame(g_frame);
     ++g_frame;
     g_ringUsed = 0;
+    // The other half gets used again: nothing sent before is there to stay.
     g_pixelDirty = true;
+    g_sent.shader = false;
+    rsxInvalidateVertexCache(g_context);
 }
 
 // ---- Video memory ----
@@ -354,6 +422,11 @@ void SendPixelShader(const GfxShader* shader, const float (*constants)[4])
         for (uint32_t i = 0; i < c.places->num; ++i)
             memcpy((uint8_t*)code + c.places->offset[i], words, sizeof(words));
     }
+    if (g_sent.shader && g_sent.program == shader->program && memcmp(g_sent.code, code, size) == 0)
+        return;
+    g_sent.shader = true;
+    g_sent.program = shader->program;
+    memcpy(g_sent.code, code, size);
     uint32_t offset;
     memcpy(Room(size, 64, &offset), code, size);
     rsxLoadFragmentProgramLocation(g_context, shader->program, offset, GCM_LOCATION_RSX);
@@ -407,9 +480,24 @@ uint8_t Wrap(uint32_t address)
 void SendTexture(const GfxTexture* t, uint32_t filterMin, uint32_t filterMag, uint32_t wrapU, uint32_t wrapV)
 {
     if (!t || !t->memory) {
+        memset(&g_sent.texture, 0, sizeof(g_sent.texture));
         rsxTextureControl(g_context, 0, GCM_FALSE, 0, 0, GCM_TEXTURE_MAX_ANISO_1);
         return;
     }
+    Sent::Texture now;
+    memset(&now, 0, sizeof(now));
+    now.offset = t->offset;
+    now.pitch = t->pitch;
+    now.width = t->realWidth;
+    now.height = t->realHeight;
+    now.filterMin = filterMin;
+    now.filterMag = filterMag;
+    now.wrapU = wrapU;
+    now.wrapV = wrapV;
+    now.format = t->format;
+    if (memcmp(&now, &g_sent.texture, sizeof(now)) == 0)
+        return;
+    g_sent.texture = now;
     gcmTexture texture;
     memset(&texture, 0, sizeof(texture));
     texture.format = t->format | GCM_TEXTURE_FORMAT_LIN;
@@ -439,6 +527,10 @@ void SendTexture(const GfxTexture* t, uint32_t filterMin, uint32_t filterMag, ui
 
 void SendViewport(const Rect& v)
 {
+    if (g_sent.viewport && memcmp(&g_sent.rect, &v, sizeof(v)) == 0)
+        return;
+    g_sent.viewport = true;
+    g_sent.rect = v;
     const float scale[4] = { (float)v.width * 0.5f, (float)v.height * -0.5f, 1.0f, 0.0f };
     const float offset[4] = { (float)v.x + (float)v.width * 0.5f + 0.5f, (float)v.y + (float)v.height * 0.5f + 0.5f,
                               0.0f, 0.0f };
@@ -483,8 +575,6 @@ void SendSurface(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t heigh
     surface.height = (u16)height;
     rsxSetSurface(g_context, &surface);
 }
-
-const GfxTexture* g_boundTarget = nullptr;
 
 bool BindTarget()
 {
@@ -542,12 +632,115 @@ void Halve(std::vector<uint8_t>* pixels, uint32_t* width, uint32_t* height)
     *height = h;
 }
 
-void CallCount(uint32_t type, uint32_t count) { rsxDrawVertexArray(g_context, type, 0, count); }
-
-void NoAttributes()
+void SendConstants(const float* rows, const float* texRows)
 {
+    if (!g_sent.constants || memcmp(g_sent.rows, rows, sizeof(g_sent.rows)) != 0) {
+        memcpy(g_sent.rows, rows, sizeof(g_sent.rows));
+        rsxLoadVertexProgramParameterBlock(g_context, g_rows, 4, rows);
+    }
+    if (!g_sent.constants || memcmp(g_sent.texRows, texRows, sizeof(g_sent.texRows)) != 0) {
+        memcpy(g_sent.texRows, texRows, sizeof(g_sent.texRows));
+        rsxLoadVertexProgramParameterBlock(g_context, g_texRows, 2, texRows);
+    }
+    g_sent.constants = true;
+}
+
+// No elements: the shader gets (0, 0, 0, 1).
+void SendAttribute(uint8_t index, uint32_t offset, uint8_t stride, uint8_t elements, uint8_t type)
+{
+    Sent::Attribute& a = g_sent.attributes[index];
+    if (a.offset == offset && a.stride == stride && a.elements == elements && a.type == type)
+        return;
+    a.offset = offset;
+    a.stride = stride;
+    a.elements = elements;
+    a.type = type;
+    rsxBindVertexArrayAttrib(g_context, index, 0, offset, stride, elements, type, GCM_LOCATION_RSX);
+}
+
+// Everything the RSX can be told that this depends on.
+void SendAll()
+{
+    memset(&g_sent, 0, sizeof(g_sent));
+    g_statesDirty = g_pixelDirty = true;
+    g_boundTarget = nullptr;
+    SendTimeStamp((g_frame & 1) * 2);
+    rsxLoadVertexProgram(g_context, g_vertexProgram, g_vertexCode);
+    rsxSetTransformBranchBits(g_context, 0);
+    rsxSetUserClipPlaneControl(g_context, 0, 0, 0, 0, 0, 0);
+    rsxSetZMinMaxControl(g_context, GCM_TRUE, GCM_FALSE, GCM_FALSE);
+    rsxSetShadeModel(g_context, GCM_SHADE_MODEL_SMOOTH);
+    rsxSetFrontPolygonMode(g_context, GCM_POLYGON_MODE_FILL);
+    rsxSetBackPolygonMode(g_context, GCM_POLYGON_MODE_FILL);
+    rsxSetPolygonOffsetFillEnable(g_context, GCM_FALSE);
+    rsxSetPolygonOffsetLineEnable(g_context, GCM_FALSE);
+    rsxSetPolygonSmoothEnable(g_context, GCM_FALSE);
+    rsxSetCylindricalWrap(g_context, 0);
+    rsxSetTwoSideLightEnable(g_context, GCM_FALSE);
+    rsxSetPointSpriteControl(g_context, GCM_FALSE, 0, 0);
+    rsxSetPointSize(g_context, 1.0f);
+    rsxSetRestartIndexEnable(g_context, GCM_FALSE);
+    rsxSetFrequencyDividerOperation(g_context, 0);
+    rsxSetAntialiasingControl(g_context, GCM_FALSE, GCM_FALSE, GCM_FALSE, 0xffff);
+    rsxSetColorMaskMrt(g_context, 0);
+    rsxSetBlendEnableMrt(g_context, GCM_FALSE, GCM_FALSE, GCM_FALSE);
+    rsxSetBlendColor(g_context, 0, 0);
+    rsxSetLogicOpEnable(g_context, GCM_FALSE);
+    rsxSetDitherEnable(g_context, GCM_FALSE);
+    rsxSetFragmentProgramGammaEnable(g_context, GCM_FALSE);
+    rsxSetAlphaTestEnable(g_context, GCM_FALSE);   // the game never asks for it
+    rsxSetStencilTestEnable(g_context, GCM_FALSE);
+    rsxSetTwoSidedStencilTestEnable(g_context, GCM_FALSE);
+    rsxSetStencilMask(g_context, 0xff);
+    rsxSetDepthBoundsTestEnable(g_context, GCM_FALSE);
+    rsxSetZCullEnable(g_context, GCM_FALSE, GCM_FALSE);
     for (uint8_t i = 0; i < 16; ++i)
+        rsxTextureControl(g_context, i, GCM_FALSE, 0, 0, GCM_TEXTURE_MAX_ANISO_1);
+    for (uint8_t i = 0; i < 4; ++i)
+        rsxVertexTextureControl(g_context, i, GCM_FALSE, 0, 0);
+    for (uint8_t i = 0; i < 16; ++i) {
+        g_sent.attributes[i].type = GCM_VERTEX_DATA_TYPE_F32;
         rsxBindVertexArrayAttrib(g_context, i, 0, 0, 0, 0, GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
+    }
+    // This half of the ring held something else until now.
+    rsxInvalidateVertexCache(g_context);
+    rsxInvalidateTextureCache(g_context, GCM_INVALIDATE_TEXTURE);
+}
+
+void OnFlip(const u32) { g_flipsDone = g_flipsDone + 1; }
+
+// Now and then what the frames took, as only the console itself can tell.
+void CountFrame()
+{
+    enum { EVERY = 600 };
+    Statistics& s = g_statistics;
+    const int64_t now = Time_Ticks(), took = now - s.start;
+    const double ms = 1000.0 / (double)Time_TicksPerSecond();
+    s.start = now;
+    if (took * ms < 1000.0) {   // else it was loading
+        s.sumFrame += took;
+        s.sumWaited += s.waited;
+        s.longest = std::max(s.longest, took);
+        ++s.frames;
+        // The frame before this one is finished (see Gfx_Present).
+        const u32 index = ((g_frame - 1) & 1) * 2;
+        const u64 from = gcmGetTimeStamp(index), to = gcmGetTimeStamp(index + 1);
+        if (to > from && to - from < 1000000000ull) {
+            s.sumRsx += to - from;
+            ++s.rsxFrames;
+        }
+    }
+    s.waited = 0;
+    if (s.frames < EVERY)
+        return;
+    char text[200];
+    snprintf(text, sizeof(text), "PS3: %u frames, %.1f ms each (longest %.1f), %.1f ms of it waiting, RSX %.1f ms, %u draws",
+             (unsigned)s.frames, (double)s.sumFrame * ms / s.frames, (double)s.longest * ms,
+             (double)s.sumWaited * ms / s.frames, s.rsxFrames ? (double)s.sumRsx / 1e6 / s.rsxFrames : 0.0,
+             (unsigned)(s.draws / s.frames));
+    Log_Printf(g_engineLog, "%s", text);
+    s = Statistics();
+    s.start = now;
 }
 
 } // namespace
@@ -589,9 +782,10 @@ bool Gfx_Open(void*, uint32_t width, uint32_t height, GfxInfo* info, char* error
     }
     *(volatile u32*)gcmGetLabelAddress(LABEL) = 0;
     gcmSetFlipMode(GCM_FLIP_VSYNC);
+    gcmSetFlipHandler(OnFlip);
     g_shownPitch = mode.width * 4;
     bool enough = true;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < NUM_SHOWN; ++i) {
         g_shown[i].memory = Allocate(g_shownPitch * mode.height, &g_shown[i].offset);
         enough = enough && g_shown[i].memory;
         if (enough) {
@@ -619,11 +813,8 @@ bool Gfx_Open(void*, uint32_t width, uint32_t height, GfxInfo* info, char* error
     }
     g_rows = rows->index + g_vertexProgram->const_start;
     g_texRows = texRows->index + g_vertexProgram->const_start;
-    rsxLoadVertexProgram(g_context, g_vertexProgram, g_vertexCode);
-    rsxSetShadeModel(g_context, GCM_SHADE_MODEL_SMOOTH);
-    rsxSetColorMaskMrt(g_context, 0);
-    NoAttributes();
     SetDefaults();
+    SendAll();
     g_open = true;
     return true;
 }
@@ -668,12 +859,6 @@ bool Gfx_Present()
     if (!g_open)
         return false;
     g_drawing = pthread_self();
-    // Until the one before is on the screen, this buffer is.
-    if (g_flipped)
-        while (gcmGetFlipStatus() != 0)
-            Thread_Sleep(0);
-    gcmResetFlipStatus();
-
     const Ps3Video& mode = Ps3Video_Mode();
     if (BindTarget())   // so that a new back buffer is black
         SendSurface(g_shown[g_next].offset, g_shownPitch, mode.width, mode.height);
@@ -694,29 +879,39 @@ bool Gfx_Present()
     const float dx = -1.0f / (float)mode.width, dy = 1.0f / (float)mode.height;
     const float rows[16] = { 2, 0, 0, -1 + dx,  0, -2, 0, 1 + dy,  0, 0, 0, 0,  0, 0, 0, 1 };
     const float texRows[8] = { 1, 0, 0, 0,  0, 1, 0, 0 };
-    rsxLoadVertexProgramParameterBlock(g_context, g_rows, 4, rows);
-    rsxLoadVertexProgramParameterBlock(g_context, g_texRows, 2, texRows);
-    static const float kQuad[8] = { 0, 0, 1, 0, 0, 1, 1, 1 };
-    uint32_t offset;
-    memcpy(Room(sizeof(kQuad), 16, &offset), kQuad, sizeof(kQuad));
-    NoAttributes();
-    rsxInvalidateVertexCache(g_context);
-    rsxBindVertexArrayAttrib(g_context, GCM_VERTEX_ATTRIB_POS, 0, offset, 8, 2, GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
-    rsxBindVertexArrayAttrib(g_context, GCM_VERTEX_ATTRIB_TEX0, 0, offset, 8, 2, GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
-    CallCount(GCM_TYPE_TRIANGLE_STRIP, 4);
+    SendConstants(rows, texRows);
+    for (uint8_t i = 0; i < 16; ++i)
+        if (i != GCM_VERTEX_ATTRIB_POS && i != GCM_VERTEX_ATTRIB_TEX0)
+            SendAttribute(i, 0, 0, 0, GCM_VERTEX_DATA_TYPE_F32);
+    // The texture coordinates of its corners are the corners too.
+    static const float kCorners[16] = { 0, 0, 0, 0,  1, 0, 1, 0,  0, 1, 0, 1,  1, 1, 1, 1 };
+    SendAttribute(GCM_VERTEX_ATTRIB_POS, 0, 16, 2, GCM_VERTEX_DATA_TYPE_F32);
+    SendAttribute(GCM_VERTEX_ATTRIB_TEX0, 0, 16, 2, GCM_VERTEX_DATA_TYPE_F32);
+    rsxDrawInlineVertexArray(g_context, GCM_TYPE_TRIANGLE_STRIP, 16, kCorners);
 
+    SendTimeStamp((g_frame & 1) * 2 + 1);
     rsxSetWriteBackendLabel(g_context, LABEL, g_frame);
+    // The picture before has to be on the screen first. The RSX waits for
+    // that itself, and then goes on with the next frame.
+    if (g_flipsAsked)
+        gcmSetWaitFlip(g_context);
     gcmSetFlip(g_context, (u8)g_next);
     rsxFlushBuffer(g_context);
-    gcmSetWaitFlip(g_context);
-    g_flipped = true;
-    g_next ^= 1;
+    ++g_flipsAsked;
+    g_next = (g_next + 1) % NUM_SHOWN;
 
     // The next frame gets the half of the ring the one before this had.
     WaitForFrame(g_frame - 1);
+    // No more than one picture may wait, or the game would answer late.
+    const int64_t start = Time_Ticks(), limit = Time_TicksPerSecond() / 10;
+    while ((int32_t)(g_flipsAsked - g_flipsDone) > 1 && Time_Ticks() - start < limit)
+        Pause();
+    g_statistics.waited += Time_Ticks() - start;
+    CountFrame();
     ++g_frame;
     g_ringUsed = 0;
     FreeOld();
+    SendAll();
     return false;
 }
 
@@ -789,6 +984,42 @@ void Gfx_SetPixelConstants(uint32_t reg, const float* values, uint32_t count)
     }
 }
 
+namespace {
+
+// The attribute of the vertex shader an element is, or -1.
+int Attribute(const GfxElement& e)
+{
+    if (e.usage == GFX_USAGE_POSITION)
+        return GCM_VERTEX_ATTRIB_POS;
+    if (e.usage == GFX_USAGE_COLOR)
+        return GCM_VERTEX_ATTRIB_COLOR0;
+    if (e.usage == GFX_USAGE_TEXCOORD && e.usageIndex == 0)
+        return GCM_VERTEX_ATTRIB_TEX0;
+    return -1;
+}
+
+// Whether the vertices can be sent with the commands: all numbers, in the
+// order of the attributes, with nothing between them.
+bool GoAlong(uint32_t count)
+{
+    const std::vector<GfxElement>& elements = g_layout->elements;
+    if (elements.empty() || elements[0].stream >= NUM_STREAMS)
+        return false;
+    const Stream& s = g_streams[elements[0].stream];
+    uint32_t at = 0;
+    int last = -1;
+    for (const GfxElement& e : elements) {
+        const int index = Attribute(e);
+        if (e.stream != elements[0].stream || e.format == GFX_COLOR || e.offset != at || index <= last)
+            return false;
+        last = index;
+        at += (e.format + 1) * 4;
+    }
+    return at == s.stride && count * s.stride <= INLINE_BYTES && count * s.stride <= s.buffer->data.size();
+}
+
+} // namespace
+
 void Gfx_Draw(GfxPrimitive primitive, uint32_t primitiveCount)
 {
     if (!g_open || !primitiveCount || !g_layout || !g_vertexShader || !g_pixelShader || !g_pixelShader->program)
@@ -800,15 +1031,18 @@ void Gfx_Draw(GfxPrimitive primitive, uint32_t primitiveCount)
     const uint32_t counts[] = { n * 3, n + 2, n + 2, n * 3, n, n * 2 };
     const uint32_t count = counts[primitive];
 
+    for (const GfxElement& e : g_layout->elements)
+        if (e.stream < NUM_STREAMS && !g_streams[e.stream].buffer)
+            return;
+    ++g_statistics.draws;
     // The vertices first: if the ring is full, everything before is done.
-    for (int pass = 0; pass < 2; ++pass) {
+    const bool along = GoAlong(count);
+    for (int pass = 0; pass < 2 && !along; ++pass) {
         const uint32_t frame = g_frame;
         for (const GfxElement& e : g_layout->elements) {
             if (e.stream >= NUM_STREAMS)
                 continue;
             const Stream& s = g_streams[e.stream];
-            if (!s.buffer)
-                return;
             GfxBuffer* b = s.buffer;
             const uint32_t need = std::min((uint32_t)b->data.size(), count * s.stride);
             if (b->frame == g_frame && b->copied >= need)
@@ -838,29 +1072,28 @@ void Gfx_Draw(GfxPrimitive primitive, uint32_t primitiveCount)
         SendPixelShader(g_pixelShader, g_pixelConstants);
     }
     static const float kIdentity[2][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 } };
-    rsxLoadVertexProgramParameterBlock(g_context, g_rows, 4, g_vertexConstants[0]);
-    rsxLoadVertexProgramParameterBlock(g_context, g_texRows, 2,
-                                       g_vertexShader->texGen < 0 ? kIdentity[0]
-                                                                  : g_vertexConstants[28 + g_vertexShader->texGen * 2]);
-    NoAttributes();
-    rsxInvalidateVertexCache(g_context);
+    SendConstants(g_vertexConstants[0], g_vertexShader->texGen < 0 ? kIdentity[0]
+                                                                   : g_vertexConstants[28 + g_vertexShader->texGen * 2]);
+    bool used[16] = {};
     for (const GfxElement& e : g_layout->elements) {
-        uint8_t index;
-        if (e.usage == GFX_USAGE_POSITION)
-            index = GCM_VERTEX_ATTRIB_POS;
-        else if (e.usage == GFX_USAGE_COLOR)
-            index = GCM_VERTEX_ATTRIB_COLOR0;
-        else if (e.usage == GFX_USAGE_TEXCOORD && e.usageIndex == 0)
-            index = GCM_VERTEX_ATTRIB_TEX0;
-        else
+        const int index = Attribute(e);
+        if (index < 0)
             continue;   // no shader looks at the others
         const Stream& s = g_streams[e.stream];
         const bool color = e.format == GFX_COLOR;
-        rsxBindVertexArrayAttrib(g_context, index, 0, s.buffer->offset + e.offset, (u8)s.stride,
-                                 color ? 4 : (u8)(e.format + 1),
-                                 color ? GCM_VERTEX_DATA_TYPE_U8 : GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
+        used[index] = true;
+        SendAttribute((uint8_t)index, along ? 0 : s.buffer->offset + e.offset, (u8)s.stride,
+                      color ? 4 : (u8)(e.format + 1), color ? GCM_VERTEX_DATA_TYPE_U8 : GCM_VERTEX_DATA_TYPE_F32);
     }
-    CallCount(kTypes[primitive], count);
+    for (uint8_t i = 0; i < 16; ++i)
+        if (!used[i])
+            SendAttribute(i, 0, 0, 0, GCM_VERTEX_DATA_TYPE_F32);
+    if (along) {
+        const Stream& s = g_streams[g_layout->elements[0].stream];
+        rsxDrawInlineVertexArray(g_context, (u8)kTypes[primitive], count * s.stride / 4, s.buffer->data.data());
+    } else {
+        rsxDrawVertexArray(g_context, kTypes[primitive], 0, count);
+    }
 }
 
 // ---- Textures ----
@@ -870,10 +1103,41 @@ GfxTexture* Gfx_CreateTexture(uint32_t width, uint32_t height, uint32_t, GfxForm
     return NewTarget(width, height);   // drawn into or not, it is the same
 }
 
+// The picture as made beforehand, or null.
+static GfxTexture* FromPack(const uint8_t* png, uint32_t size)
+{
+    uint32_t w, h;
+    TexturePackFormat format;
+    std::vector<uint8_t> pixels;
+    if (!TexturePack_Load(png, size, &w, &h, &format, &pixels))
+        return nullptr;
+    uint32_t offset = 0;
+    void* memory = Allocate((uint32_t)pixels.size(), &offset);
+    if (!memory)
+        return nullptr;   // made from the PNG, it can be made smaller
+    memcpy(memory, pixels.data(), pixels.size());
+    GfxTexture* t = new GfxTexture;
+    t->memory = memory;
+    t->offset = offset;
+    t->width = t->realWidth = w;
+    t->height = t->realHeight = h;
+    t->cleared = true;
+    t->format = format == TEXPACK_ARGB ? GCM_TEXTURE_FORMAT_A8R8G8B8
+                : format == TEXPACK_DXT1 ? GCM_TEXTURE_FORMAT_DXT1 : GCM_TEXTURE_FORMAT_DXT45;
+    t->pitch = format == TEXPACK_ARGB ? w * 4 : (w + 3) / 4 * (format == TEXPACK_DXT1 ? 8 : 16);
+    return t;
+}
+
 GfxTexture* Gfx_CreateImageTexture(const void* data, uint32_t size, uint32_t* width, uint32_t* height)
 {
     uint32_t w = 0, h = 0;
     std::vector<uint8_t> pixels;
+    if (GfxTexture* ready = FromPack((const uint8_t*)data, size)) {
+        *width = ready->width;
+        *height = ready->height;
+        g_newTextures = true;
+        return ready;
+    }
     if (!Png_Decode((const uint8_t*)data, size, &w, &h, &pixels))
         return nullptr;
     GfxTexture* t = new GfxTexture;

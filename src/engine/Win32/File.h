@@ -135,6 +135,10 @@ public:
     uint32_t Tell() const;
     void     Rewind() { Seek(0); }
     uint32_t Flags() const    { return m_flags; }
+#if defined(SMB_ARCHIVES_ON_DISK)
+    File(const File&) = delete;
+    File& operator=(const File&) = delete;
+#endif
     const uint8_t* Data() const { return m_data; }
 
     // 0x004544e0: true if the file exists on disk or in a package.
@@ -153,4 +157,13 @@ private:
     // +0x18: when it was last written; nothing reads that
     FilePackage* m_package;         // +0x20  (sizeof(File) == 0x24 in the original)
     const OverrideFile* m_override = nullptr;   // FILE_IN_OVERRIDE
+#if defined(SMB_ARCHIVES_ON_DISK)
+    // Reads from an archive through a buffer: an animation is some 200,000
+    // numbers, and on a console each read of the disk takes a while.
+    uint32_t ReadArchive(void* dst, uint32_t size);
+    uint32_t ReadArchiveAt(uint32_t position, void* dst, uint32_t size);
+    uint8_t* m_buffer = nullptr;
+    uint32_t m_bufferAt = 0;     // in the file
+    uint32_t m_buffered = 0;
+#endif
 };

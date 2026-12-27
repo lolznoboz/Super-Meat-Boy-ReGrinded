@@ -52,6 +52,17 @@ if(WIN32)
     target_link_libraries(smbcheck smbdata)
 endif()
 
+# Makes the PS3's texture file, on the computer.
+if(WIN32 OR SMB_PLATFORM STREQUAL "LINUX")
+    add_executable(ps3textures EXCLUDE_FROM_ALL tools/ps3textures.cpp src/platform/common/Lz.cpp src/platform/common/Png.cpp
+        src/platform/ps3/Dxt.cpp src/platform/ps3/TexturePackKey.cpp)
+    target_include_directories(ps3textures PRIVATE src)
+    if(NOT WIN32)
+        find_package(Threads REQUIRED)
+        target_link_libraries(ps3textures Threads::Threads)
+    endif()
+endif()
+
 # The reconstructed game. Run it from the game folder (it opens
 # gamedata.dat, UserData/... relative to the working directory).
 add_executable(SuperMeatBoy WIN32

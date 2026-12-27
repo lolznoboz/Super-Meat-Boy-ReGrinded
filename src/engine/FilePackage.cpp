@@ -1,11 +1,14 @@
 // .dat archives. See FilePackage.h for the format.
 #include "FilePackage.h"
+#include "Log.h"
 #include "Win32/File.h"
 #include "platform/PlatformFile.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <algorithm>
 #include <string>
 
 FilePackage* g_gameData = nullptr;    // DAT_00711e08
@@ -61,7 +64,24 @@ FilePackage::FilePackage(const char* path)
         m_fileNamePtrs[i] = p;
         p += strlen(p) + 1;
     }
+#if defined(SMB_ARCHIVES_ON_DISK)
+    Check(path);
+#endif
 }
+
+#if defined(SMB_ARCHIVES_ON_DISK)
+void FilePackage::Check(const char* path) const
+{
+    uint64_t end = 0;
+    for (int i = 0; i < m_fileCount; ++i)
+        end = std::max(end, (uint64_t)m_files[i].offset + m_files[i].size);
+    const uint64_t size = m_disk ? Platform::File_Size(m_disk) : 0;
+    uint8_t last = 0;
+    const bool there = size >= end && (end == 0 || Platform::File_ReadAt(m_disk, end - 1, &last, 1) == 1);
+    Log_Printf(g_engineLog, there ? "%s: %u of %u bytes" : "ERROR: %s is not complete: %u of %u bytes, or they can't be read",
+               path, (unsigned)size, (unsigned)end);
+}
+#endif
 
 FilePackage::~FilePackage()
 {
@@ -80,7 +100,12 @@ FilePackage::~FilePackage()
 void FilePackage::ReadAt(uint32_t offset, void* dst, uint32_t size) const
 {
 #if defined(SMB_ARCHIVES_ON_DISK)
-    Platform::File_ReadAt(m_disk, offset, dst, size);
+    const uint32_t got = Platform::File_ReadAt(m_disk, offset, dst, size);
+    if (got != size) {
+        memset((uint8_t*)dst + got, 0, size - got);
+        Log_Printf(g_engineLog, "ERROR: only %u of %u bytes could be read at %u (error %i)", (unsigned)got, (unsigned)size,
+                   (unsigned)offset, errno);
+    }
 #else
     memcpy(dst, m_file->Data() + offset, size);
 #endif

@@ -23,6 +23,7 @@ if [ -n "$game" ]; then
     done
     # Made by the player or a mod; not everyone has it.
     if [ -f "$game/new_gamedata.dat" ]; then cp "$game/new_gamedata.dat" USRDIR/; fi
+    if [ -f "$game/ps3textures.dat" ]; then cp "$game/ps3textures.dat" USRDIR/; fi
     cp -r "$game/resources" USRDIR/
 fi
 "$bin/pkg" --contentid $content ./ ../SuperMeatBoy.pkg > /dev/null

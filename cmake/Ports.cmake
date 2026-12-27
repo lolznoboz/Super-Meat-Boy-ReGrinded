@@ -54,6 +54,7 @@ elseif(SMB_PLATFORM STREQUAL "PS3")
         DEPENDS src/platform/ps3/shaders/Shaders.cmake src/platform/ps3/shaders/Vertex.vcg
         COMMENT "Compiling the shaders")
     list(APPEND SMB_PLATFORM_SOURCES
+        src/platform/common/Lz.cpp
         src/platform/common/PlatformHttp_None.cpp
         src/platform/common/PlatformInput_NoKeyboard.cpp
         src/platform/ps3/AudioOutput_PS3.cpp
@@ -61,6 +62,8 @@ elseif(SMB_PLATFORM STREQUAL "PS3")
         src/platform/ps3/PlatformGraphics_RSX.cpp
         src/platform/ps3/PlatformInput_PS3.cpp
         src/platform/ps3/PlatformWindow_PS3.cpp
+        src/platform/ps3/TexturePack.cpp
+        src/platform/ps3/TexturePackKey.cpp
         ${shaders}/Ps3Shaders.cpp
     )
     # All there is is 256 MB.

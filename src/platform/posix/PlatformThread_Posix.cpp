@@ -3,6 +3,9 @@
 #include "platform/PlatformThread.h"
 
 #include <sched.h>
+#if defined(SMB_PLATFORM_PS3)
+#include <sys/systime.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 
@@ -135,7 +138,9 @@ void Thread_Release(ThreadHandle* thread) { Drop(thread); }
 void Thread_Sleep(uint32_t milliseconds) { usleep(milliseconds * 1000); }
 
 #if defined(SMB_PLATFORM_PS3)
-void Thread_Yield() { sysThreadYield(); }
+// Giving way only helps threads as urgent as this one, and those that load
+// are less so. The game's loops look again and again, so a moment is enough.
+void Thread_Yield() { sysUsleep(50); }
 #else
 void Thread_Yield() { sched_yield(); }
 #endif
