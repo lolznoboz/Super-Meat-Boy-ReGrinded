@@ -1,8 +1,12 @@
-// Makes ps3textures.dat (src/platform/ps3/TexturePack.h) of the pictures in
-// the game's archives:
-//   ps3textures <out> gamedata.dat new_gamedata.dat [more files]
-// Put the result next to the PS3's EBOOT.BIN. It holds the game's art, so it
-// is yours alone, like the archives it is made of.
+// Makes ps3textures.dat (src/platform/ps3/TexturePack.h), the pictures of
+// your own copy of the game made ready for the PS3 version:
+//   ps3textures [game folder] [-o file]
+// Or start it with a double click, or drag the game's folder onto it. Without
+// a folder it looks next to itself, in the current folder and in Steam's.
+// It reads gamedata.dat, new_gamedata.dat and mods/*.dat, changes none of
+// them, and leaves ps3textures.dat next to itself. That belongs next to the
+// PS3's EBOOT.BIN. It holds the game's art, so it is yours alone, like the
+// archives it is made of.
 #include "platform/common/Lz.h"
 #include "platform/common/Png.h"
 #include "platform/ps3/Dxt.h"
@@ -13,27 +17,35 @@
 #include <string.h>
 #include <algorithm>
 #include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
 #include <map>
 #include <string>
 #include <thread>
 
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
 using namespace Platform;
+namespace fs = std::filesystem;
 
 typedef std::vector<uint8_t> Bytes;
 
 static uint32_t U32LE(const uint8_t* p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 
-static bool ReadWhole(const char* path, Bytes* out)
+static bool ReadWhole(const fs::path& path, Bytes* out)
 {
-    FILE* f = fopen(path, "rb");
-    if (!f)
+    std::error_code error;
+    const uintmax_t size = fs::file_size(path, error);
+    std::ifstream f(path, std::ios::binary);
+    if (error || !f || size > 0x7fffffff)
         return false;
-    fseek(f, 0, SEEK_END);
-    out->resize((size_t)ftell(f));
-    fseek(f, 0, SEEK_SET);
-    const bool ok = fread(out->data(), 1, out->size(), f) == out->size();
-    fclose(f);
-    return ok;
+    out->resize((size_t)size);
+    return size == 0 || (f.read((char*)out->data(), (std::streamsize)size) && f.gcount() == (std::streamsize)size);
 }
 
 // ---- Packing (LZ4's block format) ----
@@ -296,52 +308,201 @@ static void Convert(Picture* p)
     p->ok = Lz_Unpack(p->packed.data(), p->packed.size(), check.data(), check.size()) && check == out;
 }
 
-// The parts of an archive the PS3 has no use for: the smaller versions of
-// the art. Empty for a file that is not laid out like gamedata.dat.
-static std::vector<std::pair<size_t, size_t>> Skipped(const Bytes& d)
+// Reads the table of an archive (src/engine/FilePackage.h). False if it is
+// none or a part of it is missing. `skipped` gets the parts the PS3 has no use
+// for: the smaller versions of the art.
+static bool ReadTable(const Bytes& d, std::vector<std::pair<size_t, size_t>>* skipped)
 {
-    std::vector<std::pair<size_t, size_t>> out;
     if (d.size() < 16)
-        return out;
+        return false;
     const uint64_t dirs = U32LE(&d[0]), files = 4 + dirs * 8;
     if (files + 4 > d.size())
-        return out;
+        return false;
     const uint64_t count = U32LE(&d[(size_t)files]), names = files + 4 + count * 12;
     if (names + 8 > d.size())
-        return out;
+        return false;
     uint64_t name = names + 8 + U32LE(&d[(size_t)names]);
-    for (uint64_t i = 0; i < count && name < d.size(); ++i) {
+    for (uint64_t i = 0; i < count; ++i) {
+        if (name >= d.size())
+            return false;
         const char* path = (const char*)&d[(size_t)name];
         const size_t length = strnlen(path, d.size() - (size_t)name);
         const uint8_t* e = &d[(size_t)(files + 4 + i * 12)];
-        if (length > 7 && (strncmp(path, "pc_low/", 7) == 0 || strncmp(path, "pc_med/", 7) == 0))
-            out.push_back({ U32LE(e), (size_t)U32LE(e) + U32LE(e + 4) });
+        const uint64_t from = U32LE(e), to = from + U32LE(e + 4);
+        if (to > d.size())
+            return false;
+        if (strncmp(path, "pc_low/", 7) == 0 || strncmp(path, "pc_med/", 7) == 0)
+            skipped->push_back({ (size_t)from, (size_t)to });
         name += length + 1;
     }
+    return true;
+}
+
+static void Put32(std::ofstream& f, uint32_t v)
+{
+    const char b[4] = { (char)(v >> 24), (char)(v >> 16), (char)(v >> 8), (char)v };
+    f.write(b, 4);
+}
+
+// ---- Finding the game ----
+
+static bool IsFile(const fs::path& path)
+{
+    std::error_code error;
+    return fs::is_regular_file(path, error);
+}
+
+static std::string Text(const fs::path& path)
+{
+#if defined(_WIN32)
+    // As the console shows it.
+    const std::wstring w = path.wstring();
+    std::string text((size_t)WideCharToMultiByte(GetConsoleOutputCP(), 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr), 0);
+    WideCharToMultiByte(GetConsoleOutputCP(), 0, w.data(), (int)w.size(), &text[0], (int)text.size(), nullptr, nullptr);
+    return text;
+#else
+    return path.string();
+#endif
+}
+
+static fs::path ProgramFolder()
+{
+#if defined(_WIN32)
+    wchar_t name[2048];
+    const DWORD length = GetModuleFileNameW(nullptr, name, 2048);
+    return length && length < 2048 ? fs::path(name).parent_path() : fs::path(".");
+#else
+    std::error_code error;
+    const fs::path name = fs::read_symlink("/proc/self/exe", error);
+    return error ? fs::path(".") : name.parent_path();
+#endif
+}
+
+static std::vector<fs::path> SteamFolders()
+{
+    std::vector<fs::path> steam;
+#if defined(_WIN32)
+    wchar_t text[1024];
+    DWORD size = sizeof(text);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", RRF_RT_REG_SZ, nullptr, text, &size) == 0)
+        steam.push_back(text);
+    size = sizeof(text);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Valve\\Steam", L"InstallPath", RRF_RT_REG_SZ | RRF_SUBKEY_WOW6432KEY,
+                     nullptr, text, &size) == 0)
+        steam.push_back(text);
+#else
+    if (const char* home = getenv("HOME")) {
+        steam.push_back(fs::path(home) / ".steam/steam");
+        steam.push_back(fs::path(home) / ".local/share/Steam");
+        steam.push_back(fs::path(home) / ".var/app/com.valvesoftware.Steam/.local/share/Steam");
+    }
+#endif
+    // Its other libraries: lines of "path" "D:\\SteamLibrary", in UTF-8.
+    std::vector<fs::path> all = steam;
+    for (const fs::path& s : steam) {
+        std::ifstream list(s / "steamapps" / "libraryfolders.vdf");
+        for (std::string line; std::getline(list, line);) {
+            size_t at = line.find("\"path\"");
+            if (at == std::string::npos || (at = line.find('"', at + 6)) == std::string::npos)
+                continue;
+            std::string path;
+            for (++at; at < line.size() && line[at] != '"'; ++at) {
+                if (line[at] == '\\' && at + 1 < line.size())
+                    ++at;
+                path += line[at];
+            }
+            all.push_back(fs::u8path(path));
+        }
+    }
+    for (fs::path& s : all)
+        s = s / "steamapps" / "common" / "Super Meat Boy";
+    return all;
+}
+
+// The folder with gamedata.dat that `path`, a folder or a file in it, means.
+static fs::path GameFolder(fs::path path)
+{
+    if (IsFile(path))
+        path = path.has_parent_path() ? path.parent_path() : fs::path(".");
+    return IsFile(path / "gamedata.dat") ? path : fs::path();
+}
+
+static fs::path AskForGame()
+{
+    printf("The game was not found. Drag its folder (the one with gamedata.dat) into this\n"
+           "window and press Enter, or just press Enter to stop:\n> ");
+    fflush(stdout);
+#if defined(_WIN32)
+    wchar_t text[2048];
+    DWORD length = 0;
+    if (!ReadConsoleW(GetStdHandle(STD_INPUT_HANDLE), text, 2047, &length, nullptr))
+        return fs::path();
+    std::wstring line(text, length);
+    const wchar_t* const around = L" \t\r\n\"'";
+#else
+    std::string line;
+    if (!isatty(0) || !std::getline(std::cin, line))
+        return fs::path();
+    const char* const around = " \t\r\n\"'";
+#endif
+    const size_t from = line.find_first_not_of(around);
+    if (from == line.npos)
+        return fs::path();
+    return GameFolder(line.substr(from, line.find_last_not_of(around) - from + 1));
+}
+
+// The archives the game reads, as OverridePackages.cpp finds them. This
+// project's own new_gamedata.dat may also lie next to this program.
+static std::vector<fs::path> Archives(const fs::path& game)
+{
+    std::vector<fs::path> out = { game / "gamedata.dat" };
+    std::vector<fs::path> places = { game };
+    std::error_code error;
+    if (!fs::equivalent(game, ProgramFolder(), error))
+        places.push_back(ProgramFolder());
+    bool own = false;
+    for (const fs::path& place : places) {
+        if (IsFile(place / "new_gamedata.dat")) {
+            out.push_back(place / "new_gamedata.dat");
+            own = true;
+        }
+        std::vector<fs::path> mods;
+        for (fs::directory_iterator i(place / "mods", error), end; !error && i != end; i.increment(error)) {
+            std::string extension = i->path().extension().string();
+            for (char& c : extension)
+                c = c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;
+            if (extension == ".dat")
+                mods.push_back(i->path());
+        }
+        std::sort(mods.begin(), mods.end());
+        out.insert(out.end(), mods.begin(), mods.end());
+    }
+    if (!own)
+        printf("No new_gamedata.dat: if you use one on the PS3, put it next to gamedata.dat\n"
+               "or this program and start again.\n");
     return out;
 }
 
-static void Put32(FILE* f, uint32_t v)
-{
-    const uint8_t b[4] = { (uint8_t)(v >> 24), (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v };
-    fwrite(b, 1, 4, f);
-}
+// ---- The program ----
 
-int main(int argc, char** argv)
+static int Make(const fs::path& game, const fs::path& result)
 {
-    if (argc < 3) {
-        fprintf(stderr, "ps3textures <out> <archive or picture>...\n");
-        return 2;
-    }
-    std::vector<Bytes> files((size_t)argc - 2);
+    const std::vector<fs::path> archives = Archives(game);
+    std::vector<Bytes> files(archives.size());
     std::map<uint64_t, Picture> pictures;
-    for (int i = 2; i < argc; ++i) {
-        Bytes& d = files[(size_t)i - 2];
-        if (!ReadWhole(argv[i], &d)) {
-            fprintf(stderr, "%s can't be read\n", argv[i]);
-            return 1;
+    for (size_t i = 0; i < archives.size(); ++i) {
+        Bytes& d = files[i];
+        printf("Reading %s\n", Text(archives[i]).c_str());
+        std::vector<std::pair<size_t, size_t>> skipped;
+        const bool read = ReadWhole(archives[i], &d);
+        if (!read || !ReadTable(d, &skipped)) {
+            printf("%s: %s\n", i ? "Left out" : "ERROR", read ? "this file is not complete, or not one of the game's archives"
+                                                             : "this file can't be read");
+            if (i == 0)
+                return 1;
+            d.clear();   // the game leaves it out too
+            continue;
         }
-        const auto skipped = Skipped(d);
         for (size_t at = 0; at + 8 < d.size(); ++at) {
             if (d[at] != 0x89 || memcmp(&d[at], "\x89PNG\r\n\x1a\n", 8) != 0)
                 continue;
@@ -357,9 +518,15 @@ int main(int argc, char** argv)
             }
         }
     }
+    if (pictures.empty()) {
+        printf("ERROR: there are no pictures in these files\n");
+        return 1;
+    }
     std::vector<Picture*> work;
     for (auto& p : pictures)
         work.push_back(&p.second);
+    printf("Converting %u pictures ...\n", (unsigned)work.size());
+    fflush(stdout);
     std::atomic<size_t> next{ 0 };
     std::vector<std::thread> threads;
     for (unsigned i = 0; i < std::max(1u, std::thread::hardware_concurrency() / 2); ++i)
@@ -372,15 +539,14 @@ int main(int argc, char** argv)
     uint32_t count = 0;
     for (const Picture* p : work)
         count += p->ok;
-    FILE* f = fopen(argv[1], "wb");
-    if (!f) {
-        fprintf(stderr, "%s can't be written\n", argv[1]);
-        return 1;
-    }
-    fwrite("SMT1", 1, 4, f);
+
+    // Under another name first, so that there is never half a file.
+    fs::path unfinished = result;
+    unfinished += ".tmp";
+    std::ofstream f(unfinished, std::ios::binary);
+    f.write("SMT1", 4);
     Put32(f, count);
     uint32_t offset = 8 + count * TEXPACK_ENTRY;
-    uint64_t unpacked = 0;
     for (const auto& entry : pictures) {
         const Picture& p = entry.second;
         if (!p.ok)
@@ -393,13 +559,76 @@ int main(int argc, char** argv)
         Put32(f, (uint32_t)p.packed.size());
         Put32(f, p.unpacked);
         offset += (uint32_t)p.packed.size();
-        unpacked += p.unpacked;
     }
     for (const Picture* p : work)
         if (p->ok)
-            fwrite(p->packed.data(), 1, p->packed.size(), f);
-    const bool ok = !ferror(f);
-    fclose(f);
-    printf("%u of %u pictures, %.1f MB (%.1f MB unpacked)\n", count, (unsigned)work.size(), offset / 1e6, unpacked / 1e6);
-    return ok && count == work.size() ? 0 : 1;
+            f.write((const char*)p->packed.data(), (std::streamsize)p->packed.size());
+    f.close();
+    std::error_code error;
+    if (f)
+        fs::rename(unfinished, result, error);
+    if (!f || error) {
+        std::error_code ignored;
+        fs::remove(unfinished, ignored);
+        printf("ERROR: %s can't be written. Move this program to a folder of your own,\n"
+               "or name another place with -o.\n", Text(result).c_str());
+        return 1;
+    }
+    if (count != work.size())
+        printf("%u pictures could not be converted; the PS3 will do those itself.\n", (unsigned)(work.size() - count));
+    printf("\nDone: %s (%u pictures, %.1f MB)\n"
+           "Copy it next to EBOOT.BIN on the PS3, with the same .dat files you used here.\n"
+           "It holds the game's art: please don't share it.\n", Text(result).c_str(), (unsigned)count, offset / 1e6);
+    return 0;
+}
+
+static int Run(const std::vector<fs::path>& arguments)
+{
+    fs::path game, result = ProgramFolder() / "ps3textures.dat";
+    for (size_t i = 0; i < arguments.size(); ++i) {
+        const fs::path& a = arguments[i];
+        if (a == "-o" && i + 1 < arguments.size()) {
+            result = arguments[++i];
+        } else if (a == "-h" || a == "--help" || a == "-o" || !game.empty()) {
+            printf("ps3textures [game folder] [-o file]\n");
+            return 2;
+        } else if ((game = GameFolder(a)).empty()) {
+            printf("ERROR: there is no gamedata.dat in %s\n", Text(a).c_str());
+            return 1;
+        }
+    }
+    if (game.empty())
+        game = GameFolder(ProgramFolder());
+    if (game.empty())
+        game = GameFolder(".");
+    if (game.empty())
+        for (const fs::path& folder : SteamFolders())
+            if (game.empty())
+                game = GameFolder(folder);
+    if (game.empty())
+        game = AskForGame();
+    if (game.empty()) {
+        printf("ERROR: no gamedata.dat found\n");
+        return 1;
+    }
+    return Make(game, result);
+}
+
+#if defined(_WIN32)
+int wmain(int argc, wchar_t** argv)
+#else
+int main(int argc, char** argv)
+#endif
+{
+    const int code = Run(std::vector<fs::path>(argv + 1, argv + argc));
+#if defined(_WIN32)
+    // Started with a double click, the window would close with the program.
+    DWORD ids[2];
+    if (GetConsoleProcessList(ids, 2) == 1) {
+        printf("\nPress Enter to close this window.");
+        fflush(stdout);
+        getchar();
+    }
+#endif
+    return code;
 }

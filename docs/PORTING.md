@@ -64,14 +64,19 @@ rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
   they are, later ones as DXT1 or DXT5, and at half the size when even that
   doesn't fit. Soft gradients can show bands. The large ones in
   `ps3textures.dat` are all DXT1 or DXT5.
-- **`ps3textures.dat`.** The game's pictures, made ready for the RSX on the
-  computer; the PS3 takes long to do that itself. Build the tool with the
-  Windows or Linux version and put the file next to `EBOOT.BIN`. It holds the
-  game's art, so keep it to yourself like the archives. Without it the game
-  still runs. Make it again when `new_gamedata.dat` changes.
+- **`ps3textures.dat`.** The game's pictures, made ready for the RSX on a
+  computer; the PS3 takes long to do that itself. Everyone makes their own
+  with `ps3textures` (`tools/ps3textures.cpp`; Windows and Linux): start it and
+  it finds the game next to itself or in Steam, or drag the game's folder onto
+  it. Put the `ps3textures.dat` it leaves next to itself beside `EBOOT.BIN`.
+  - If you use `new_gamedata.dat` or `mods/`, have them in the game's folder or
+    next to the tool, and make the file again when they change.
+  - The tool can be shared, the file it makes can't: it holds the game's art.
+  - Without the file, or for a picture not in it, the PS3 does the work.
+
+  To build the tool:
 
       cmake --build build --config Release --target ps3textures
-      ps3textures ps3textures.dat gamedata.dat new_gamedata.dat
 
 - **The log.** `UserData/TommunismEngine.log` says whether the archives are
   complete, which reads failed and, every 600 frames (`PS3:`), how long the
