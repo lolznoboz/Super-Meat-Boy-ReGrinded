@@ -4,6 +4,8 @@
 # Win32 so struct layouts and pointer sizes match the binary:
 #   cmake -S . -B build -A Win32
 #   cmake --build build --config Release
+#
+# Linux, PS3 and PS4: see docs/PORTING.md.
 cmake_minimum_required(VERSION 3.20)
 project(SMBSourcePort CXX)
 
@@ -15,8 +17,18 @@ if(MSVC)
     add_compile_options(/W3 /utf-8)
 endif()
 
-if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+# The platforms: Windows, or one of these. The consoles' toolchain files
+# (cmake/) set theirs.
+if(NOT WIN32 AND NOT SMB_PLATFORM)
+    set(SMB_PLATFORM LINUX)
+endif()
+
+if(WIN32 AND NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
     message(WARNING "Configure with -A Win32: the reconstruction targets 32-bit x86 like the original exe.")
+endif()
+
+if(SMB_PLATFORM)
+    include(cmake/Ports.cmake)
 endif()
 
 # Data-format layer (ported from the SMB_PS3 project, validated against the PC data).
@@ -35,8 +47,10 @@ add_library(smbdata STATIC
 )
 target_include_directories(smbdata PUBLIC src)
 
-add_executable(smbcheck tools/smbcheck.cpp)
-target_link_libraries(smbcheck smbdata)
+if(WIN32)
+    add_executable(smbcheck tools/smbcheck.cpp)
+    target_link_libraries(smbcheck smbdata)
+endif()
 
 # The reconstructed game. Run it from the game folder (it opens
 # gamedata.dat, UserData/... relative to the working directory).
@@ -100,23 +114,7 @@ add_executable(SuperMeatBoy WIN32
     src/engine/Audio.cpp
     src/engine/AudioEffects.cpp
     src/engine/XAudioWin.cpp
-    src/platform/win32/PlatformAudio_XAudio2.cpp
-    src/platform/win32/PlatformUser_Win32.cpp
     src/platform/local/PlatformServices_Local.cpp
-    src/platform/JoystickReport.cpp
-    src/platform/SonyPadReport.cpp
-    src/platform/win32/PlatformInput_Win32.cpp
-    src/platform/win32/PlatformInput_XInput.cpp
-    src/platform/win32/PlatformInput_Sony.cpp
-    src/platform/win32/PlatformInput_DirectInput.cpp
-    src/platform/win32/PlatformDisplay_Win32.cpp
-    src/platform/win32/PlatformFile_Win32.cpp
-    src/platform/win32/PlatformHttp_WinHttp.cpp
-    src/platform/win32/PlatformGraphics_D3D9.cpp
-    src/platform/win32/PlatformKeyboard_DirectInput.cpp
-    src/platform/win32/PlatformThread_Win32.cpp
-    src/platform/win32/PlatformTime_Win32.cpp
-    src/platform/win32/PlatformWindow_Win32.cpp
     src/engine/Camera.cpp
     src/engine/D3DGraphics.cpp
     src/engine/Engine.cpp
@@ -155,12 +153,34 @@ add_executable(SuperMeatBoy WIN32
     src/second/Devices.cpp
     src/second/RaceOverlay.cpp
 )
+if(WIN32)
+    target_sources(SuperMeatBoy PRIVATE
+        src/platform/win32/PlatformAudio_XAudio2.cpp
+        src/platform/win32/PlatformUser_Win32.cpp
+        src/platform/JoystickReport.cpp
+        src/platform/SonyPadReport.cpp
+        src/platform/win32/PlatformInput_Win32.cpp
+        src/platform/win32/PlatformInput_XInput.cpp
+        src/platform/win32/PlatformInput_Sony.cpp
+        src/platform/win32/PlatformInput_DirectInput.cpp
+        src/platform/win32/PlatformDisplay_Win32.cpp
+        src/platform/win32/PlatformFile_Win32.cpp
+        src/platform/win32/PlatformHttp_WinHttp.cpp
+        src/platform/win32/PlatformGraphics_D3D9.cpp
+        src/platform/win32/PlatformKeyboard_DirectInput.cpp
+        src/platform/win32/PlatformThread_Win32.cpp
+        src/platform/win32/PlatformTime_Win32.cpp
+        src/platform/win32/PlatformWindow_Win32.cpp
+    )
+else()
+    target_sources(SuperMeatBoy PRIVATE ${SMB_PLATFORM_SOURCES})
+endif()
 target_include_directories(SuperMeatBoy PRIVATE src)
 
 # The icon of the exe and its window. It isn't in the repo: put your own at
 # src/platform/win32/SMB.ico and configure again. Without one the game builds
 # with Windows' default icon.
-if(EXISTS "${CMAKE_SOURCE_DIR}/src/platform/win32/SMB.ico")
+if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/src/platform/win32/SMB.ico")
     target_sources(SuperMeatBoy PRIVATE src/platform/win32/Game.rc)
 endif()
 
@@ -182,6 +202,12 @@ foreach(source IN LISTS SMB_ALL_SOURCES)
         target_sources(SuperMeatBoy PRIVATE ${second_file})
     endif()
 endforeach()
+
+if(NOT WIN32)
+    smb_port_finish(SuperMeatBoy)
+    return()   # what follows is Windows only
+endif()
+
 target_link_libraries(SuperMeatBoy smbdata winmm shell32 ole32 dinput8 dxguid xinput9_1_0 hid winhttp)
 
 # Audio: XAudio2 2.9 from Microsoft's XAudio2Redist NuGet package, which

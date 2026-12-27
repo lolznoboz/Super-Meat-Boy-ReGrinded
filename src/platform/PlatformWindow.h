@@ -38,6 +38,8 @@ void        Window_PostQuit();
 void Window_ShowError(void* window, const char* title, const char* text);
 // Writes to the debugger, where there is one.
 void Debug_Print(const char* text);
+// Whether `option` is one of the program's arguments, exactly.
+bool App_HasOption(const char* option);
 // Starts the program again with `arguments`; this one is about to end.
 void App_Restart(void* window, const char* arguments);
 

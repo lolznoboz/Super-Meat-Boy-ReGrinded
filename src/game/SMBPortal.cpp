@@ -5,6 +5,7 @@
 #include "engine/Animation.h"
 #include "engine/Engine.h"
 #include "engine/Log.h"
+#include "platform/PlatformWindow.h"
 
 #include <algorithm>
 #include <stdlib.h>
@@ -45,9 +46,8 @@ SMBPortal::SMBPortal()
         g_portalLibrary->SetText(t[0], "%s", t[1]);   // 0x00503cd0
     for (int& id : m_levelIds)
         id = -1;
-    for (int i = 1; i < __argc; ++i)
-        if (strcmp(__argv[i], "-smwstats") == 0)
-            g_portalSendStats = 1;
+    if (Platform::App_HasOption("-smwstats"))
+        g_portalSendStats = 1;
     m_browser = new SMBLevelPortalInterface;   // 0x0049cb90
     m_browser->Init();                         // vtable slot 2
     g_portal = this;

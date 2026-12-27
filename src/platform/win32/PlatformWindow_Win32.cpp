@@ -5,6 +5,8 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <stdlib.h>
+#include <string.h>
 
 namespace Platform {
 
@@ -147,6 +149,14 @@ void Window_ShowError(void* window, const char* title, const char* text)
 void Debug_Print(const char* text)
 {
     OutputDebugStringA(text);
+}
+
+bool App_HasOption(const char* option)
+{
+    for (int i = 1; i < __argc; ++i)
+        if (strcmp(__argv[i], option) == 0)
+            return true;
+    return false;
 }
 
 // Part of 0x004f8300.
