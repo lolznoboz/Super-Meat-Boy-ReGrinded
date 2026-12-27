@@ -56,6 +56,13 @@ public:
     virtual void BeginTiles() = 0;                                    // 0  0x0051c0f0
     virtual void EndTiles() = 0;                                      // 1  0x0051c0d0
     virtual void DrawTile(const LevelTile* tile, const float* pos) = 0;   // 2  0x00491e60
+#if defined(SMB_TILE_BATCHES)
+    // Not in the original, which draws each tile by itself: a PS3 can't do
+    // that for some 500 of them in time. AddTile takes a tile for later,
+    // FlushTiles draws those taken, in their order.
+    virtual void AddTile(const LevelTile* tile, const float* pos) = 0;
+    virtual void FlushTiles() = 0;
+#endif
     virtual void DrawCachedTiles(void* cache) {}                      // 3  0x00492030 TODO
     virtual void DrawObject(TileLevelSetPiece* object, int unused) = 0;   // 5  0x00490b70
     virtual void DrawLayerExtras(int layerIndex) {}                   // 6  0x00494500 TODO (the entities)

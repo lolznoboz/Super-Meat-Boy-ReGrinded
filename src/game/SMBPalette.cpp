@@ -256,6 +256,11 @@ SMBPalette::~SMBPalette()
     delete m_halfTile;
     delete m_triangle;
     delete m_smallTriangle;
+#if defined(SMB_TILE_BATCHES)
+    if (m_batchStream)
+        delete m_batchStream->streams[0];
+    delete m_batchStream;
+#endif
     delete m_file;
 }
 
@@ -345,10 +350,16 @@ void SMBPalette::EndTiles()
 // 0x00491e60
 void SMBPalette::DrawTile(const LevelTile* tile, const float* pos)
 {
+    if ((TileWord(tile, 0) & 0xff) == 0)
+        return;
+    g_graphics->Draw(SetUpTile(tile, pos), nullptr);
+    m_lastTile = *tile;
+}
+
+VertexStream* SMBPalette::SetUpTile(const LevelTile* tile, const float* pos)
+{
     const uint16_t words[2] = { TileWord(tile, 0), TileWord(tile, 1) };
     int8_t index = (int8_t)(words[0] & 0xff);
-    if (index == 0)
-        return;
     if (*tile != m_lastTile) {
         // A different tile from the last one: bind its cell, the texture
         // turned by bits 0-1 of the second word.
@@ -374,9 +385,103 @@ void SMBPalette::DrawTile(const LevelTile* tile, const float* pos)
     case 2:  shape = m_triangle; break;
     case 3:  shape = m_smallTriangle; break;
     }
-    g_graphics->Draw(shape, nullptr);
-    m_lastTile = *tile;
+    return shape;
 }
+
+#if defined(SMB_TILE_BATCHES)
+void SMBPalette::AddTile(const LevelTile* tile, const float* pos)
+{
+    if ((TileWord(tile, 0) & 0xff) == 0)
+        return;
+    if (m_tileShapes.empty())
+        m_tileShapes.resize(KNOWN_TILES);
+    TileShape& shape = m_tileShapes[(*tile * 2654435761u) >> 24];
+    if (shape.tile != *tile || shape.numVertices == 0) {
+        // The same as SetUpTile has the vertex shader do.
+        const uint16_t words[2] = { TileWord(tile, 0), TileWord(tile, 1) };
+        static const float kFull[4][4] = { { -1, 1, 0, 0 }, { 1, 1, 1, 0 }, { -1, -1, 0, 1 }, { 1, -1, 1, 1 } };
+        static const float kHalf[4][4] = { { -1, 1, 0, 0 }, { 1, 1, 1, 0 }, { -1, 0, 0, 0.5f }, { 1, 0, 1, 0.5f } };
+        static const float kTriangle[4][4] = { { -1, 1, 0, 0 }, { 1, 1, 1, 0 }, { -1, -1, 0, 1 }, {} };
+        static const float kSmall[4][4] = { { -1, 1, 0, 0 }, { 0, 1, 0.5f, 0 }, { -1, 0, 0, 0.5f }, {} };
+        static const float (*const kShapes[4])[4] = { kFull, kHalf, kTriangle, kSmall };
+        const int kind = (words[1] >> 2) & 3;
+        const float (*corners)[4] = kShapes[kind];
+        const float textureTurn = QuarterTurns(words[1]), turn = QuarterTurns(words[0] >> 12);
+        const int flip = words[0] >> 14;
+        const float scale[2] = { kTileSize * (flip & 1 ? -1.0f : 1.0f) * 0.5f, kTileSize * (flip & 2 ? -1.0f : 1.0f) * 0.5f };
+        Matrix44 place;
+        place.SetScaleRotateTranslate(scale, &turn, nullptr);
+        float uv[8];
+        for (int i = 0; i < 4; ++i) {
+            uv[i * 2] = corners[i][2];
+            uv[i * 2 + 1] = corners[i][3];
+        }
+        m_tiles->MapCoords((int8_t)(words[0] & 0xff), &textureTurn, uv);
+        static const int kOrder[6] = { 0, 1, 2, 2, 1, 3 };
+        shape.tile = *tile;
+        shape.numVertices = kind < 2 ? 6 : 3;
+        for (int i = 0; i < shape.numVertices; ++i) {
+            float* v = &shape.vertices[i * 4];
+            place.Transform2(v, corners[kOrder[i]], false);
+            v[2] = uv[kOrder[i] * 2];
+            v[3] = uv[kOrder[i] * 2 + 1];
+        }
+    }
+    for (int i = 0; i < shape.numVertices; ++i) {
+        const float* v = &shape.vertices[i * 4];
+        const float moved[4] = { v[0] + pos[0], v[1] + pos[1], v[2], v[3] };
+        m_batch.insert(m_batch.end(), moved, moved + 4);
+    }
+    m_batchLast = *tile;
+    m_batchLastPos[0] = pos[0];
+    m_batchLastPos[1] = pos[1];
+    if (m_batch.size() + TILE_FLOATS > BATCH_TILES * TILE_FLOATS)
+        DrawBatch();
+}
+
+void SMBPalette::DrawBatch()
+{
+    if (m_batch.empty())
+        return;
+    if (!m_batchStream) {
+        VertexBufferDesc desc = {};
+        desc.size = BATCH_TILES * TILE_FLOATS * 4;
+        desc.stride = 0x10;
+        desc.usage = 5;
+        desc.frequency = 1;
+        VertexBuffer* vb = VertexBuffer_Create(desc);
+        m_batchStream = VertexStream_Create(1, 1, 3, PRIM_TRIANGLELIST, &vb, g_declPos2Tex2);
+    }
+    VertexBuffer* vb = m_batchStream->streams[0];
+    if (void* to = VertexBuffer_Lock(vb))
+        memcpy(to, m_batch.data(), m_batch.size() * 4);
+    VertexBuffer_Unlock(vb);
+    m_batchStream->vertexCount = (uint32_t)(m_batch.size() / 4);
+    m_batchStream->primitiveCount = m_batchStream->vertexCount / 3;
+    m_batch.clear();
+
+    g_graphics->ClearTexGens();
+    m_tileSlot = g_graphics->SetTexture(0xff, m_tiles->GetTexture());
+    g_graphics->SetMatrix(0, nullptr);
+    g_graphics->SetRenderState(RS_CULLMODE, 0);
+    g_graphics->ClearPixelStages();
+    g_graphics->SetPixelStage(SourceTexture(m_tileSlot), 1, SRC_NONE, 0, OP_NONE, OUT_CHANNEL1);
+    g_graphics->Desired().dirty |= DIRTY_STREAMS;   // its size is another each time
+    g_graphics->Draw(m_batchStream, nullptr);
+}
+
+void SMBPalette::FlushTiles()
+{
+    if (m_batchLast == 0)
+        return;
+    DrawBatch();
+    // What comes next finds everything as the last tile alone leaves it.
+    m_lastTile = 0xffffffff;
+    SetUpTile(&m_batchLast, m_batchLastPos);
+    m_lastTile = m_batchLast;
+    m_batchLast = 0;
+}
+#endif
 
 // ---------------------------------------------------------------------------
 // Objects

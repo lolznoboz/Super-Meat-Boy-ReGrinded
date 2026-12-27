@@ -76,6 +76,10 @@ public:
     void BeginTiles() override;                                        // 0x0051c0f0
     void EndTiles() override;                                          // 0x0051c0d0
     void DrawTile(const LevelTile* tile, const float* pos) override;   // 0x00491e60
+#if defined(SMB_TILE_BATCHES)
+    void AddTile(const LevelTile* tile, const float* pos) override;
+    void FlushTiles() override;
+#endif
     void DrawObject(TileLevelSetPiece* object, int unused) override;   // 0x00490b70
     // 0x0048e000: works out the tiles' open faces; with `build` (a new
     // level) also lists its special tiles.
@@ -261,6 +265,21 @@ private:
     // 0x00488410: the vertex streams, tile sheet, backgrounds, parallax
     // strips and set pieces (again after a device reset in the original).
     void CreateGraphics();
+
+    // DrawTile up to the draw; returns the tile's shape.
+    VertexStream* SetUpTile(const LevelTile* tile, const float* pos);
+#if defined(SMB_TILE_BATCHES)
+    void DrawBatch();
+    // 7.5 KB of vertices, which a PS3 takes along with its commands.
+    enum { BATCH_TILES = 80, TILE_FLOATS = 6 * 4, KNOWN_TILES = 256 };
+    // The vertices of a tile around its centre, by its number.
+    struct TileShape { LevelTile tile; int numVertices; float vertices[TILE_FLOATS]; };
+    std::vector<TileShape> m_tileShapes;
+    std::vector<float>     m_batch;
+    VertexStream*          m_batchStream = nullptr;
+    LevelTile              m_batchLast = 0;
+    float                  m_batchLastPos[2] = {};
+#endif
 
     void DrawBackground(TileLevelSetPiece* obj);
     void DrawParallax(TileLevelSetPiece* obj);

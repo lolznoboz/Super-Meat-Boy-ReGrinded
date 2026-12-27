@@ -81,6 +81,9 @@ rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
   is quick. So small draws send their vertices with the commands, all of the
   RSX's settings are sent anew for each frame, and `File` reads the archives
   through a buffer. librsx's `rsxSetTimeStamp` is broken; don't use it.
+- **Tiles.** The original draws each tile by itself, which is too much for the
+  PS3's processor. The ports draw up to 80 at a time (`SMB_TILE_BATCHES`,
+  `SMBPalette::AddTile`); Windows does as the original.
 - **Byte order.** The PS3 is big-endian. Read files with `File::ReadValue` or
   `ReadU32LE`, and the two halves of a tile with `TileWord`.
 - `gamedata.dat` and `gameaudio.dat` stay on the disk instead of in memory

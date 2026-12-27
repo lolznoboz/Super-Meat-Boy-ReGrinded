@@ -17,6 +17,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 // One recorded fragment call: an index into the library's fragment-name
 // table and up to 10 parameter indices into its declaration/argument
@@ -63,5 +64,9 @@ private:
     const char* const* m_fragmentNames;    // +0x9e0
     const char* const* m_arguments;        // +0x9e4
     int           m_numParams;
+    // The recordings seen so far, by their numbers (not in the original): to
+    // write the text for each draw took a PS3 longer than the draw itself.
+    struct Known { uint32_t hash; std::vector<int> calls; Platform::GfxShader* shader; };
+    std::vector<Known> m_known;
     std::unordered_map<std::string, Platform::GfxShader*> m_cache;   // +0x984 (keyed by a hash in the original)
 };

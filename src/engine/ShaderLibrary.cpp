@@ -6,6 +6,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <algorithm>
 #include <vector>
 
 static std::string ReadText(File& file)
@@ -140,12 +141,27 @@ std::string ShaderLibrary::GenerateMain()
 // 0x00521fe0
 Platform::GfxShader* ShaderLibrary::GetShader()
 {
+    int key[MAX_CALLS * 12];
+    size_t size = 0;
+    uint32_t hash = 2166136261u;
+    for (int i = 0; i < m_numCalls; ++i) {
+        const FragmentCall& call = m_calls[i];
+        key[size++] = call.fragment;
+        key[size++] = call.numParams;
+        for (int p = 0; p < call.numParams; ++p)
+            key[size++] = call.params[p];
+    }
+    for (size_t i = 0; i < size; ++i)
+        hash = (hash ^ (uint32_t)key[i]) * 16777619u;
+    for (const Known& k : m_known)
+        if (k.hash == hash && k.calls.size() == size && std::equal(k.calls.begin(), k.calls.end(), key))
+            return k.shader;
+
     std::string main = GenerateMain();
     auto found = m_cache.find(main);
-    if (found != m_cache.end())
-        return found->second;
-    Platform::GfxShader* shader = Compile(m_source + main);
+    Platform::GfxShader* shader = found != m_cache.end() ? found->second : Compile(m_source + main);
     m_cache[main] = shader;
+    m_known.push_back(Known{ hash, std::vector<int>(key, key + size), shader });
     return shader;
 }
 

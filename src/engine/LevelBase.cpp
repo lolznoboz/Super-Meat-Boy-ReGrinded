@@ -100,9 +100,16 @@ void TileLevelLayer::Render()
                     continue;
                 float pos[2] = { level->m_origin[0] + (float)column * kTileSize + kTileSize * 0.5f,
                                  level->m_origin[1] + (float)row * kTileSize + kTileSize * 0.5f };
+#if defined(SMB_TILE_BATCHES)
+                level->m_palette->AddTile(tile, pos);
+#else
                 level->m_palette->DrawTile(tile, pos);
+#endif
             }
         }
+#if defined(SMB_TILE_BATCHES)
+        level->m_palette->FlushTiles();
+#endif
     } else if (level->m_renderMode == 1) {
         level->m_palette->DrawCachedTiles(m_cache);
     }
