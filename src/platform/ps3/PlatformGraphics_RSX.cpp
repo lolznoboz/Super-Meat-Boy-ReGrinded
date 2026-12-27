@@ -958,6 +958,25 @@ void Gfx_Close()
     Gfx_DestroyTexture(picture);
 }
 
+// Not Gfx_Close: the game closes its device in the middle too.
+void Ps3Graphics_End()
+{
+    if (!g_context)
+        return;
+    g_open = false;
+    if (g_flipsAsked)
+        gcmSetWaitFlip(g_context);
+    rsxSetWriteBackendLabel(g_context, LABEL, g_frame);
+    rsxFlushBuffer(g_context);
+    const int64_t limit = Time_Ticks() + Time_TicksPerSecond();
+    while (((int32_t)(FinishedFrame() - g_frame) < 0 || g_flipsDone != g_flipsAsked) && Time_Ticks() < limit)
+        Pause();
+    if (Time_Ticks() >= limit)
+        Log_Printf(g_engineLog, "PS3: the RSX did not finish");
+    gcmSetFlipHandler(nullptr);
+    g_context = nullptr;
+}
+
 bool Gfx_CanReset() { return true; }
 
 bool Gfx_Reset(uint32_t width, uint32_t height)

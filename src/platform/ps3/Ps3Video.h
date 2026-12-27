@@ -14,4 +14,8 @@ struct Ps3Video
 };
 const Ps3Video& Ps3Video_Mode();
 
+// Before the program ends: waits until the RSX has nothing left to do. It would
+// go on reading memory that is gone, and take the whole console down.
+void Ps3Graphics_End();
+
 } // namespace Platform

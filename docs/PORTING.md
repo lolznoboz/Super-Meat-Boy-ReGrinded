@@ -105,6 +105,9 @@ rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
   speed for any of this.
 - **The internet.** Super Meat World works (`posix/PlatformHttp_Posix.cpp`, as
   on Linux). Without a connection its lists stay empty, and the log says why.
+- **Quitting.** The program may only end once the sound's thread has stopped and
+  the RSX has nothing left to do (`End` in `ps3/PlatformWindow_PS3.cpp`); without
+  that a real console crashes. The log says how far it got.
 - **The save notice.** The consoles (`SMB_CONSOLE`) show
   `Intro/save_console.am` of `new_gamedata.dat`, the Xbox 360's, with
   `autosavemsg` of `locdb.txt`; without that file, `save.am` with the same

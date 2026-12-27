@@ -10,10 +10,13 @@
 #include "platform/PlatformTime.h"
 #include "platform/PlatformWindow.h"
 #include "platform/posix/PlatformPaths.h"
+#include "platform/common/AudioMixer.h"
 #include "platform/ps3/Ps3Video.h"
+#include "engine/Log.h"
 
 #include <lv2/process.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/process.h>
 #include <sys/systime.h>
@@ -130,8 +133,25 @@ bool App_HasOption(const char* option)
     return false;
 }
 
+// Ends what goes on by itself: the sound's thread and the RSX. The system
+// takes the program's memory away without waiting for either.
+static void End()
+{
+    static bool s_ended = false;
+    if (s_ended)
+        return;
+    s_ended = true;
+    Log_Printf(g_engineLog, "PS3: ending the sound");
+    AudioOutput_Close();
+    Log_Printf(g_engineLog, "PS3: ending the graphics");
+    Ps3Graphics_End();
+    sysUtilUnregisterCallback(0);
+    Log_Printf(g_engineLog, "PS3: ended");
+}
+
 void App_Restart(void*, const char* arguments)
 {
+    End();
     const char* args[] = { arguments, nullptr };
     sysProcessExitSpawn2(g_argv[0], args, nullptr, nullptr, 0, 1001, SYS_PROCESS_SPAWN_STACK_SIZE_1M);
 }
@@ -185,5 +205,12 @@ int main(int argc, char** argv)
             commandLine += ' ';
         commandLine += argv[i];
     }
-    return Game_Main(nullptr, commandLine.c_str());
+    atexit(End);   // for errors that end the program elsewhere
+    const int result = Game_Main(nullptr, commandLine.c_str());
+    End();
+    fflush(nullptr);
+    // At once: other threads may still be loading, and would do so with what
+    // the end of a C++ program destroys.
+    sysProcessExit(result);
+    return result;
 }
