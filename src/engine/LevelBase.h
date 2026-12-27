@@ -36,6 +36,17 @@ static const float kTileSize = 20.0f;   // DAT_006f94c4
 // small triangle).
 typedef uint32_t LevelTile;
 
+// Its first (0) or second (1) word. The original has a pointer to them; on a
+// big-endian machine they are the other way round in memory.
+inline uint16_t& TileWord(LevelTile* tile, int word)
+{
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    word ^= 1;
+#endif
+    return ((uint16_t*)tile)[word];
+}
+inline uint16_t TileWord(const LevelTile* tile, int word) { return TileWord(const_cast<LevelTile*>(tile), word); }
+
 // The interface the level palette gives the level (vtable 0x006807b8, at
 // +0x08 in SMBPalette).
 class TilePalette

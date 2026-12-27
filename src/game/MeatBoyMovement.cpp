@@ -43,7 +43,7 @@ float StepSeconds()
 
 int ShapeOf(const LevelTile* tile)
 {
-    return (((const uint16_t*)tile)[1] >> 2) & 3;
+    return (TileWord(tile, 1) >> 2) & 3;
 }
 
 // The slope bits of the flags (16-26, sign-extended); 5 when not on a slope.
@@ -995,8 +995,8 @@ void MeatBoyCharactor::UpdateAirborne()
     LevelTile* right = level->TileAtCell(column, row);
     int leftCorner = SlopeCorner(left, leftCentre);
     int rightCorner = SlopeCorner(right, rightCentre);
-    uint16_t leftWord = ((const uint16_t*)left)[1];
-    uint16_t rightWord = ((const uint16_t*)right)[1];
+    uint16_t leftWord = TileWord(left, 1);
+    uint16_t rightWord = TileWord(right, 1);
 
     bool onLeft = false;
     // Bit 8 of the second word: the tile's right face is open; bit 9 its left.

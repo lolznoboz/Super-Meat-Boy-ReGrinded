@@ -33,7 +33,47 @@ if(SMB_PLATFORM STREQUAL "LINUX")
         src/platform/sdl/PlatformInput_SDL.cpp
         src/platform/sdl/PlatformWindow_SDL.cpp
     )
+elseif(SMB_PLATFORM STREQUAL "PS4")
+    list(APPEND SMB_PLATFORM_SOURCES
+        src/platform/common/PlatformHttp_None.cpp
+        src/platform/common/PlatformInput_NoKeyboard.cpp
+        src/platform/gl/PlatformGraphics_GLES2.cpp
+        src/platform/ps4/AudioOutput_PS4.cpp
+        src/platform/ps4/GlContext_PS4.cpp
+        src/platform/ps4/PlatformInput_PS4.cpp
+        src/platform/ps4/PlatformWindow_PS4.cpp
+    )
+    # The 467 MB of archives don't fit in what a program gets for its heap.
+    add_compile_definitions(SMB_ARCHIVES_ON_DISK)
+elseif(SMB_PLATFORM STREQUAL "PS3")
+    set(SMB_PS3_ID "SMBP00002" CACHE STRING "The PS3 package's title id")
+    set(shaders ${CMAKE_BINARY_DIR}/shaders)
+    add_custom_command(OUTPUT ${shaders}/Ps3Shaders.cpp
+        COMMAND ${CMAKE_COMMAND} -DCGCOMP=${PS3DEV}/bin/cgcomp -DOUT=${shaders}
+            -P ${CMAKE_SOURCE_DIR}/src/platform/ps3/shaders/Shaders.cmake
+        DEPENDS src/platform/ps3/shaders/Shaders.cmake src/platform/ps3/shaders/Vertex.vcg
+        COMMENT "Compiling the shaders")
+    list(APPEND SMB_PLATFORM_SOURCES
+        src/platform/common/PlatformHttp_None.cpp
+        src/platform/common/PlatformInput_NoKeyboard.cpp
+        src/platform/ps3/AudioOutput_PS3.cpp
+        src/platform/ps3/Dxt.cpp
+        src/platform/ps3/PlatformGraphics_RSX.cpp
+        src/platform/ps3/PlatformInput_PS3.cpp
+        src/platform/ps3/PlatformWindow_PS3.cpp
+        ${shaders}/Ps3Shaders.cpp
+    )
+    # All there is is 256 MB.
+    add_compile_definitions(SMB_ARCHIVES_ON_DISK SMB_PS3_ID="${SMB_PS3_ID}")
 endif()
+
+# The game's own files (gamedata.dat, resources/ ...), to be put into a
+# console's package. They are not part of this project.
+set(SMB_GAME_DIR "" CACHE PATH "Folder of the PC version's files, for the package")
+
+# What lets a program use Piglet, the PS4's OpenGL ES (from the piglet sample
+# of OpenOrbis).
+set(SMB_PS4_AUTHINFO "000000000000000000000000001C004000FF000000000080000000000000000000000000000000000000008000400040000000000000008000000000000000080040FFFF000000F000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")
 
 function(smb_port_finish target)
     target_link_libraries(${target} smbdata)
@@ -55,5 +95,31 @@ function(smb_port_finish target)
         find_package(Threads REQUIRED)
         target_link_libraries(${target} GLESv2 Threads::Threads)
         set_target_properties(${target} PROPERTIES OUTPUT_NAME "SuperMeatBoy")
+    elseif(SMB_PLATFORM STREQUAL "PS3")
+        target_link_libraries(${target} -lrsx -lgcm_sys -lio -laudio -lsysutil -lsysmodule -lrt -llv2 -lm)
+        set_target_properties(${target} PROPERTIES OUTPUT_NAME "SuperMeatBoy.elf")
+        set(stripped ${CMAKE_BINARY_DIR}/SuperMeatBoy.stripped.elf)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${PS3DEV}/ppu/bin/ppu-strip $<TARGET_FILE:${target}> -o ${stripped}
+            COMMAND ${PS3DEV}/bin/sprxlinker ${stripped}
+            # For RPCS3 and ps3load; the package signs its own.
+            COMMAND ${PS3DEV}/bin/fself ${stripped} ${CMAKE_BINARY_DIR}/SuperMeatBoy.self
+            COMMENT "Making SuperMeatBoy.self")
+        add_custom_target(package
+            COMMAND ${CMAKE_COMMAND} -E env PS3DEV=${PS3DEV}
+                sh ${CMAKE_SOURCE_DIR}/cmake/ps3_package.sh ${CMAKE_BINARY_DIR} "${SMB_GAME_DIR}" ${SMB_PS3_ID}
+            DEPENDS ${target} USES_TERMINAL VERBATIM)
+    elseif(SMB_PLATFORM STREQUAL "PS4")
+        target_link_libraries(${target} -lc -lkernel -lc++ -lSceSysmodule -lSceSystemService -lSceUserService
+            -lScePad -lSceAudioOut -lScePigletv2VSH)
+        set_target_properties(${target} PROPERTIES OUTPUT_NAME "SuperMeatBoy.elf")
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E env OO_PS4_TOOLCHAIN=${OO} ${OO}/bin/linux/create-fself
+                -in=$<TARGET_FILE:${target}> -out=${CMAKE_BINARY_DIR}/SuperMeatBoy.oelf
+                --eboot ${CMAKE_BINARY_DIR}/eboot.bin --paid 0x3800000000000035 --authinfo ${SMB_PS4_AUTHINFO}
+            COMMENT "Making eboot.bin")
+        add_custom_target(package
+            COMMAND sh ${CMAKE_SOURCE_DIR}/cmake/ps4_package.sh ${CMAKE_BINARY_DIR} "${SMB_GAME_DIR}"
+            DEPENDS ${target} USES_TERMINAL VERBATIM)
     endif()
 endfunction()

@@ -81,3 +81,15 @@ int      Compat_Rand();
 #define rand  Compat_Rand
 
 #endif
+
+#if defined(SMB_PLATFORM_PS3)
+// Its C++ library is built without this one.
+#include <string>
+namespace std {
+inline wstring to_wstring(int value)
+{
+    const string digits = to_string(value);
+    return wstring(digits.begin(), digits.end());
+}
+}
+#endif

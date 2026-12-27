@@ -423,7 +423,7 @@ int Lighting2D::BuildShadows(const Light2D& light, float* out)
     for (int column = 0; column < level->m_width; ++column) {
         for (int row = 0; row < level->m_height; ++row) {
             const LevelTile* tile = level->TileAtCell(column, row);   // 0x0050c370
-            const uint16_t flags = ((const uint16_t*)tile)[1];
+            const uint16_t flags = TileWord(tile, 1);
             const uint32_t faces = flags >> 6;
             if (!palette->BlocksLight(tile))   // 0x0048cd40
                 continue;

@@ -153,7 +153,7 @@ void MeatChunks::Update(MeatBoyCharactor* owner)
         else
             side = came != below ? 2 : 1;
         // Only a face that is open (bits 6-9 of the second word).
-        uint16_t word = ((const uint16_t*)tile)[1];
+        uint16_t word = TileWord(tile, 1);
         if (side & (word >> 6))
             g_game->m_bloodyTiles.Mark(tile, side, centre, corner, owner->SplatClip());   // 0x0046b760 / 0x004e0f50
     }

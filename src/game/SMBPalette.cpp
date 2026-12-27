@@ -345,7 +345,7 @@ void SMBPalette::EndTiles()
 // 0x00491e60
 void SMBPalette::DrawTile(const LevelTile* tile, const float* pos)
 {
-    const uint16_t* words = (const uint16_t*)tile;
+    const uint16_t words[2] = { TileWord(tile, 0), TileWord(tile, 1) };
     int8_t index = (int8_t)(words[0] & 0xff);
     if (index == 0)
         return;
@@ -703,14 +703,14 @@ void SMBPalette::DrawSetPiece(TileLevelSetPiece* obj)
 
 static int TileShapeOf(const LevelTile* tile)
 {
-    return (((const uint16_t*)tile)[1] >> 2) & 3;
+    return (TileWord(tile, 1) >> 2) & 3;
 }
 
 // A tile's own turn and flip (bits 12-15 of its first word) as a matrix
 // around `centre`.
 static void TileTransform(Matrix44* m, const LevelTile* tile, const float* centre)
 {
-    uint16_t word = ((const uint16_t*)tile)[0];
+    uint16_t word = TileWord(tile, 0);
     float angle = QuarterTurns(word >> 12);
     float scale[2] = { 1.0f, 1.0f };
     switch (word >> 14) {
@@ -1060,20 +1060,21 @@ static int CollideHalf(const LevelTile* tile, float* pos, const float* prevPos, 
 // cleared.
 static void PrepareTile(TileLevel* level, LevelTile* tile, int column, int row)
 {
-    uint16_t* w = (uint16_t*)tile;
-    if ((w[0] & 0xff) == 0) {
-        w[1] &= 0x3f;
+    uint16_t& w0 = TileWord(tile, 0);
+    uint16_t& w1 = TileWord(tile, 1);
+    if ((w0 & 0xff) == 0) {
+        w1 &= 0x3f;
         return;
     }
     float centre[2] = { level->m_origin[0] + (float)column * kTileSize + kTileSize * 0.5f,   // 0x0050c6a0
                         level->m_origin[1] + (float)row * kTileSize + kTileSize * 0.5f };
     uint32_t faces = TileFaces(tile, centre);
-    w[1] = (uint16_t)((w[1] & 0x3f) | (faces << 6));
-    int shape = (w[1] & 0xc) >> 2;
+    w1 = (uint16_t)((w1 & 0x3f) | (faces << 6));
+    int shape = (w1 & 0xc) >> 2;
     if (shape == TILESHAPE_SLOPE || shape == TILESHAPE_SMALLSLOPE)
-        w[1] |= (uint16_t)(SlopeCorner(tile, centre) << 14);
+        w1 |= (uint16_t)(SlopeCorner(tile, centre) << 14);
     else if (shape == TILESHAPE_HALF)
-        w[1] |= (uint16_t)(HalfTileSide(tile, centre) << 14);
+        w1 |= (uint16_t)(HalfTileSide(tile, centre) << 14);
 }
 
 // 0x0048e000: the palette's pass over a level just made current (`build`
@@ -1142,9 +1143,10 @@ bool SMBPalette::BlocksLight(const LevelTile* tile)
 // 0x0048ded0
 void SMBPalette::RemoveTile(SpecialTile& special)
 {
-    uint16_t* w = (uint16_t*)special.tile;
-    w[1] &= 0x3f;
-    w[0] &= 0xff00;
+    uint16_t& w0 = TileWord(special.tile, 0);
+    uint16_t& w1 = TileWord(special.tile, 1);
+    w1 &= 0x3f;
+    w0 &= 0xff00;
     m_tilesChanged = 1;
     TileLevel* level = g_game->m_level;
     if (!level)
@@ -1227,7 +1229,7 @@ void SMBPalette::UpdateLocks()
     TileLevel* level = g_game->m_level;
     if (!level)
         return;
-    auto present = [](const LevelTile* tile) { return (((const uint16_t*)tile)[1] & 0xffc0) != 0; };
+    auto present = [](const LevelTile* tile) { return (TileWord(tile, 1) & 0xffc0) != 0; };
     size_t count = m_lockBreaks.size();
     for (size_t i = 0; i < count; ++i) {
         LockBreak entry = m_lockBreaks[i];
@@ -1311,7 +1313,7 @@ void SMBPalette::UpdateAppear()
     TileLevel* level = g_game->m_level;
     if (!level)
         return;
-    auto present = [](const LevelTile* tile) { return (((const uint16_t*)tile)[1] & 0xffc0) != 0; };
+    auto present = [](const LevelTile* tile) { return (TileWord(tile, 1) & 0xffc0) != 0; };
     size_t count = m_appearQueue.size();
     for (size_t i = 0; i < count; ++i) {
         LockBreak entry = m_appearQueue[i];
@@ -1960,11 +1962,10 @@ void SMBPalette::DrawConveyors()
         int column, row;
         level->CellOf(conveyor.tile, &column, &row);   // 0x0050c4e0
         if (lowColumn <= column && column <= highColumn && highRow <= row && row <= lowRow) {
-            const uint16_t* words = (const uint16_t*)conveyor.tile;
             clip->m_position[0] = level->m_origin[0] + (float)column * kTileSize + kTileSize * 0.5f;   // 0x0050c6a0
             clip->m_position[1] = level->m_origin[1] + (float)row * kTileSize + kTileSize * 0.5f;
             clip->m_scale[0] = clip->m_scale[1] = 1.0f;
-            float turn = QuarterTurns(words[0] >> 12);
+            float turn = QuarterTurns(TileWord(conveyor.tile, 0) >> 12);
             clip->m_skew[0] = clip->m_skew[1] = turn;
             clip->m_entry = m_conveyorClip;
             clip->m_time = conveyor.time;
@@ -2038,9 +2039,10 @@ void SMBPalette::DrawLayerExtras(int layerIndex)
         } else {
             // An on/off block back in place.
             special.state = SPECIALTILE_WHOLE;
-            uint16_t* w = (uint16_t*)special.tile;
-            w[0] = (uint16_t)((w[0] & 0xff00) | (m_onOffTile & 0xff));
-            w[1] = (uint16_t)((special.faces << 6) | (w[1] & 0x3f));
+            uint16_t& w0 = TileWord(special.tile, 0);
+            uint16_t& w1 = TileWord(special.tile, 1);
+            w0 = (uint16_t)((w0 & 0xff00) | (m_onOffTile & 0xff));
+            w1 = (uint16_t)((special.faces << 6) | (w1 & 0x3f));
             m_tilesChanged = 1;
         }
     }
@@ -2091,7 +2093,7 @@ int SMBPalette::CollideTile(LevelTile* tile, float* pos, const float* prevPos, f
         return 0;
     uint32_t faces = TileFaces(tile, centre);
     if (useTileMask == 1)
-        faces = ((const uint16_t*)tile)[1] >> 6;
+        faces = TileWord(tile, 1) >> 6;
     if (((uint32_t)side & faces) == 0)
         return 0;
     const float* half = obj->HalfSize();
@@ -2240,7 +2242,7 @@ void SMBPalette::ResetLevel()
     // The special tiles back as they were.
     for (SpecialTile& special : m_specialTiles) {
         special.state = SPECIALTILE_WHOLE;
-        *(uint16_t*)special.tile = (uint16_t)((*(uint16_t*)special.tile & 0xff00) | (special.id & 0xff));
+        TileWord(special.tile, 0) = (uint16_t)((TileWord(special.tile, 0) & 0xff00) | (special.id & 0xff));
         special.timer = 0.5f;
         special.clipTime = 0.0f;
     }
@@ -2294,7 +2296,7 @@ void SMBPalette::ResetLevel()
     if (TileLevel* level = g_game->m_level)
         PrepareLevel(level, 0);   // 0x0048e000(0)
     for (SpecialTile& special : m_specialTiles)
-        special.faces = ((const uint16_t*)special.tile)[1] >> 6;
+        special.faces = TileWord(special.tile, 1) >> 6;
     if (g_game->m_lighting)
         g_game->m_lighting->MarkDirty();   // 0x0046f080
 }

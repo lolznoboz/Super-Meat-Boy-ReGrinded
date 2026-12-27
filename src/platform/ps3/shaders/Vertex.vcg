@@ -1,0 +1,12 @@
+// The one vertex shader. As the original's: the rows of the matrix are what
+// each component of the position is made with, and the texture coordinate
+// goes through a 2x4 matrix (the identity if the game asks for none). The
+// colour is A, R, G, B in memory.
+void main(float4 position : POSITION, float4 color : COLOR0, float2 texCoord : TEXCOORD0,
+          uniform float4 rows[4], uniform float4 texRows[2],
+          out float4 outPosition : POSITION, out float4 outColor : COLOR0, out float2 outTexCoord : TEXCOORD0)
+{
+    outPosition = float4(dot(position, rows[0]), dot(position, rows[1]), dot(position, rows[2]), dot(position, rows[3]));
+    outColor = color.yzwx;
+    outTexCoord = float2(dot(float3(texCoord, 1.0), texRows[0].xyz), dot(float3(texCoord, 1.0), texRows[1].xyz));
+}

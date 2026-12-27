@@ -267,12 +267,12 @@ public:
                 before[1] = before[1] - prev * prev * 550.0f;
                 const float a[2] = { before[0], now[1] };
                 const float b[2] = { now[0], before[1] };
-                const uint8_t* down = (const uint8_t*)SolidAt(a);   // 0x0050c3e0
-                const uint8_t* side = (const uint8_t*)SolidAt(b);
-                if (*side != 0 || *down != 0) {
+                const int down = TileWord(SolidAt(a), 0) & 0xff;   // 0x0050c3e0
+                const int side = TileWord(SolidAt(b), 0) & 0xff;
+                if (side != 0 || down != 0) {
                     spark.position[0] = before[0];
                     spark.position[1] = before[1];
-                    if (*down != 0) {
+                    if (down != 0) {
                         spark.velocity[1] = spark.velocity[1] * -0.7f;
                     } else {
                         spark.velocity[0] = spark.velocity[0] * -0.7f;

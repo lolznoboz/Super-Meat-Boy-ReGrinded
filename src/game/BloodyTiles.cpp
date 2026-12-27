@@ -101,7 +101,7 @@ void BloodyTiles::Mark(const LevelTile* tile, int side, const float* centre, int
         return;
     if (number == 0)
         return;
-    uint16_t word = ((const uint16_t*)tile)[1];
+    uint16_t word = TileWord(tile, 1);
     if ((word & 0xc) == 0xc)   // a small slope
         return;
     if (number == conveyorTile)   // no blood on the belts

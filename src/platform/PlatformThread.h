@@ -11,6 +11,8 @@
 #if defined(_WIN32)
 #include <condition_variable>
 #include <thread>
+#elif defined(SMB_PLATFORM_PS3)
+#include "platform/ps3/Ps3Pthread.h"
 #else
 #include <pthread.h>
 #endif

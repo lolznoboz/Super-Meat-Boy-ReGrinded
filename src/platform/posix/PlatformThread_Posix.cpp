@@ -1,4 +1,5 @@
-// pthreads backend of PlatformThread.h: Linux, PS4 and PS3.
+// pthreads backend of PlatformThread.h: Linux, PS4 and (see
+// ps3/Ps3Pthread.h) PS3.
 #include "platform/PlatformThread.h"
 
 #include <sched.h>
@@ -58,12 +59,28 @@ void* Main(void* param)
     return nullptr;
 }
 
-ThreadHandle* StartFunction(std::function<void()> run)
+#if defined(SMB_PLATFORM_PS3)
+void Ps3Main(void* param)
+{
+    Main(param);
+    sysThreadExit(0);
+}
+#endif
+
+ThreadHandle* StartFunction(std::function<void()> run, ThreadPriority priority = THREAD_NORMAL)
 {
     ThreadHandle* thread = new ThreadHandle;
     thread->run = std::move(run);
     pthread_mutex_init(&thread->lock, nullptr);
     pthread_cond_init(&thread->ended, nullptr);
+#if defined(SMB_PLATFORM_PS3)
+    // A thread runs until it waits, unless one that is more urgent (a
+    // smaller number) is ready. The main one is 1001 (PlatformWindow_PS3.cpp).
+    sys_ppu_thread_t id;
+    char name[] = "SMB";
+    int error = sysThreadCreate(&id, Ps3Main, thread, priority == THREAD_LOWEST ? 2000 : 1000, 256 * 1024, 0, name);
+#else
+    (void)priority;
     pthread_attr_t attributes;
     pthread_attr_init(&attributes);
     pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
@@ -72,6 +89,7 @@ ThreadHandle* StartFunction(std::function<void()> run)
     pthread_t id;
     int error = pthread_create(&id, &attributes, Main, thread);
     pthread_attr_destroy(&attributes);
+#endif
     if (error != 0) {
         thread->references = 1;
         Drop(thread);
@@ -83,10 +101,10 @@ ThreadHandle* StartFunction(std::function<void()> run)
 } // namespace
 
 // The priority is a hint: an unprivileged thread cannot change its own on
-// Linux, and the consoles have cores to spare for loading.
-ThreadHandle* Thread_Start(void (*func)(void*), void* arg, ThreadPriority)
+// Linux, and the PS4 has cores to spare for loading.
+ThreadHandle* Thread_Start(void (*func)(void*), void* arg, ThreadPriority priority)
 {
-    return StartFunction([func, arg] { func(arg); });
+    return StartFunction([func, arg] { func(arg); }, priority);
 }
 
 void Thread_Wait(ThreadHandle* thread)
@@ -109,7 +127,11 @@ void Thread_Release(ThreadHandle* thread) { Drop(thread); }
 
 void Thread_Sleep(uint32_t milliseconds) { usleep(milliseconds * 1000); }
 
+#if defined(SMB_PLATFORM_PS3)
+void Thread_Yield() { sysThreadYield(); }
+#else
 void Thread_Yield() { sched_yield(); }
+#endif
 
 Thread::Thread(std::function<void()> run)
 {
