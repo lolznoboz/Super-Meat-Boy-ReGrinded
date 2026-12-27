@@ -175,6 +175,26 @@ int Native(FileStream* stream)
 
 // ---- Streams: a stream is the descriptor plus one ----
 
+#if defined(SMB_PLATFORM_PS3)
+// A console that is switched off loses what the system has not put on the
+// disk yet, such as the end of the log.
+static CriticalSection  g_writtenLock;
+static std::vector<int> g_written;   // descriptors
+
+void Files_Settle()
+{
+    std::vector<int> written;
+    {
+        ScopedLock lock(g_writtenLock);
+        written.swap(g_written);
+    }
+    // Not under the lock: the game may write meanwhile. (One that was closed
+    // since is on the disk already.)
+    for (int fd : written)
+        fsync(fd);
+}
+#endif
+
 FileStream* Stream_Open(const char* path, FileOpenMode mode, int* error, bool* busy)
 {
     int fd;
@@ -197,8 +217,17 @@ FileStream* Stream_Open(const char* path, FileOpenMode mode, int* error, bool* b
 
 void Stream_Close(FileStream* stream)
 {
-    if (stream)
-        close(Native(stream));
+    if (!stream)
+        return;
+#if defined(SMB_PLATFORM_PS3)
+    ScopedLock lock(g_writtenLock);
+    const auto at = std::find(g_written.begin(), g_written.end(), Native(stream));
+    if (at != g_written.end()) {
+        g_written.erase(at);
+        fsync(Native(stream));
+    }
+#endif
+    close(Native(stream));
 }
 
 uint32_t Stream_Size(FileStream* stream)
@@ -220,6 +249,11 @@ uint32_t Stream_Write(FileStream* stream, const void* src, uint32_t size)
             break;
         done += (uint32_t)n;
     }
+#if defined(SMB_PLATFORM_PS3)
+    ScopedLock lock(g_writtenLock);
+    if (std::find(g_written.begin(), g_written.end(), Native(stream)) == g_written.end())
+        g_written.push_back(Native(stream));
+#endif
     return done;
 }
 

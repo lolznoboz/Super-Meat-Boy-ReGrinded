@@ -18,4 +18,10 @@ const Ps3Video& Ps3Video_Mode();
 // go on reading memory that is gone, and take the whole console down.
 void Ps3Graphics_End();
 
+// For the thread that looks for a hang (PlatformWindow_PS3.cpp).
+uint32_t Ps3Graphics_Pictures();   // shown so far
+bool     Ps3Graphics_Behind();     // the RSX still has something to do
+uint32_t Ps3Graphics_Error();      // what the RSX reported last, or 0
+void     Ps3Graphics_Report();     // writes how far it is into the log
+
 } // namespace Platform

@@ -139,7 +139,10 @@ bool        g_statesDirty = true;
 bool             g_open = false;
 gcmContextData*  g_context = nullptr;
 void*            g_host = nullptr;
-pthread_t        g_drawing;           // the thread that drew last
+pthread_t        g_drawing;           // the thread that draws, or 0 for one that is yet to start
+pthread_t        g_mainThread;
+const char* volatile g_waitingFor = "nothing";   // for Ps3Graphics_Report
+volatile uint32_t    g_error = 0;
 
 // The two pictures the television is shown.
 struct Shown
@@ -268,8 +271,10 @@ void SendTimeStamp(uint32_t index)
 void WaitForFrame(uint32_t frame)
 {
     const int64_t start = Time_Ticks();
+    g_waitingFor = "the RSX";
     while ((int32_t)(FinishedFrame() - frame) < 0)
         Pause();
+    g_waitingFor = "nothing";
     g_statistics.waited += Time_Ticks() - start;
 }
 
@@ -803,6 +808,7 @@ void SendAll()
 }
 
 void OnFlip(const u32) { g_flipsDone = g_flipsDone + 1; }
+void OnError(const u32 error) { g_error = error ? error : 0xffffffff; }
 
 // What the frames took, as only the console itself can tell: a line now and
 // then and for each new level, and one for each slow frame. They are only
@@ -875,7 +881,7 @@ void CountFrame()
 
 bool Gfx_Open(void*, uint32_t width, uint32_t height, GfxInfo* info, char* error, size_t errorSize)
 {
-    g_drawing = pthread_self();
+    g_drawing = g_mainThread = pthread_self();
     info->name = "RSX";
     info->maxTextureWidth = info->maxTextureHeight = 4096;
     info->maxSimultaneousTextures = 16;
@@ -909,6 +915,7 @@ bool Gfx_Open(void*, uint32_t width, uint32_t height, GfxInfo* info, char* error
     *(volatile u32*)gcmGetLabelAddress(LABEL) = 0;
     gcmSetFlipMode(GCM_FLIP_VSYNC);
     gcmSetFlipHandler(OnFlip);
+    gcmSetGraphicsHandler(OnError);
     g_shownPitch = mode.width * 4;
     bool enough = true;
     for (int i = 0; i < NUM_SHOWN; ++i) {
@@ -974,7 +981,24 @@ void Ps3Graphics_End()
     if (Time_Ticks() >= limit)
         Log_Printf(g_engineLog, "PS3: the RSX did not finish");
     gcmSetFlipHandler(nullptr);
+    gcmSetGraphicsHandler(nullptr);
     g_context = nullptr;
+}
+
+uint32_t Ps3Graphics_Pictures() { return g_flipsAsked; }
+bool Ps3Graphics_Behind() { return g_context && (int32_t)(FinishedFrame() - (g_frame - 1)) < 0; }
+uint32_t Ps3Graphics_Error() { return g_error; }
+
+void Ps3Graphics_Report()
+{
+    if (!g_context)
+        return;
+    const gcmControlRegister* control = gcmGetControlRegister();
+    Log_Printf(g_engineLog, "PS3:   frame %u, the RSX finished %u; commands up to %x, read up to %x; %u pictures asked for, %u shown",
+               (unsigned)g_frame, (unsigned)FinishedFrame(), (unsigned)control->put, (unsigned)control->get,
+               (unsigned)g_flipsAsked, (unsigned)g_flipsDone);
+    Log_Printf(g_engineLog, "PS3:   waiting for %s; %s draws; error %x", g_waitingFor,
+               g_drawing == 0 ? "no one" : pthread_equal(g_drawing, g_mainThread) ? "the game" : "the loading picture", (unsigned)g_error);
 }
 
 bool Gfx_CanReset() { return true; }
@@ -1066,8 +1090,11 @@ void Gfx_NameFrames(const char* name)
     snprintf(g_nextName, sizeof(g_nextName), "%s", name);
 }
 
-// Any thread may write commands, if it is the only one.
-void Gfx_ReleaseThread() {}
+// Any thread may write commands, if it is the only one. The game calls this
+// before the loading picture's thread starts, and that one when it ends.
+// In between the game must not write any (see Allocate), not even before
+// the other thread's first ones.
+void Gfx_ReleaseThread() { g_drawing = pthread_equal(pthread_self(), g_mainThread) ? 0 : g_mainThread; }
 
 // ---- Drawing ----
 

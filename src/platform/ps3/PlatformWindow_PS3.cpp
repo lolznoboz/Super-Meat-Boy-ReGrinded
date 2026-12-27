@@ -29,6 +29,8 @@ SYS_PROCESS_PARAM(1001, 0x100000)
 
 namespace Platform {
 
+void Files_Settle();   // PlatformFile_Posix.cpp
+
 static bool        g_quit = false;
 static int         g_argc = 0;
 static char**      g_argv = nullptr;
@@ -91,8 +93,11 @@ void Window_Destroy(void*) { sysUtilUnregisterCallback(0); }
 void Window_SetGame(void*) {}
 void Window_SetMode(void*, uint16_t, uint16_t, bool) {}
 
+static volatile uint32_t g_turns = 0;   // of the game's loop
+
 WindowEvent Window_NextMessage()
 {
+    g_turns = g_turns + 1;
     sysUtilCheckCallback();
     return g_quit ? WINDOW_QUIT : WINDOW_NOTHING;
 }
@@ -133,6 +138,73 @@ bool App_HasOption(const char* option)
     return false;
 }
 
+// ---- Hangs ----
+
+// A console that hangs can only be switched off, and tells nothing. This
+// thread, more urgent than the others, sees to it that the log is on the
+// disk, writes down what is known of a hang and then ends the program.
+static volatile bool g_watching = false;
+static ThreadHandle* g_watch = nullptr;
+
+static void Watch(void*)
+{
+    sysThreadSetPriority(pthread_self(), 400);
+    uint32_t turns = 0, pictures = 0, error = 0;
+    int64_t turned = Time_Ticks(), shown = turned;
+    bool toldTurns = false, toldPictures = false;
+    while (g_watching) {
+        Thread_Sleep(100);
+        const int64_t now = Time_Ticks(), second = Time_TicksPerSecond();
+        if (Ps3Graphics_Error() != error) {
+            error = Ps3Graphics_Error();
+            Log_Printf(g_engineLog, "PS3: the RSX reports error %x", (unsigned)error);
+            Ps3Graphics_Report();
+        }
+        if (g_turns != turns) {
+            turns = g_turns;
+            turned = now;
+            toldTurns = false;
+        }
+        if (Ps3Graphics_Pictures() != pictures) {
+            pictures = Ps3Graphics_Pictures();
+            shown = now;
+            toldPictures = false;
+        }
+        const int64_t noTurn = (now - turned) / second, noPicture = (now - shown) / second;
+        // Before the first turn it is still starting.
+        if (turns && ((noPicture >= 5 && !toldPictures) || (noTurn >= 20 && !toldTurns))) {
+            toldPictures = toldPictures || noPicture >= 5;
+            toldTurns = toldTurns || noTurn >= 20;
+            Log_Printf(g_engineLog, "PS3: no picture for %d s, no turn of the game for %d s", (int)noPicture, (int)noTurn);
+            Ps3Graphics_Report();
+        }
+        if (turns && noPicture >= (Ps3Graphics_Behind() ? 15 : 60)) {
+            Log_Printf(g_engineLog, "PS3: it hangs, ending the program");
+            Files_Settle();
+            Ps3Graphics_End();
+            Files_Settle();
+            sysProcessExit(1);
+        }
+        Files_Settle();
+    }
+}
+
+static void Watch_Start()
+{
+    g_watching = true;
+    g_watch = Thread_Start(Watch, nullptr, THREAD_NORMAL);
+}
+
+static void Watch_End()
+{
+    g_watching = false;
+    if (!g_watch)
+        return;
+    Thread_Wait(g_watch);
+    Thread_Release(g_watch);
+    g_watch = nullptr;
+}
+
 // Ends what goes on by itself: the sound's thread and the RSX. The system
 // takes the program's memory away without waiting for either.
 static void End()
@@ -141,12 +213,14 @@ static void End()
     if (s_ended)
         return;
     s_ended = true;
+    Watch_End();
     Log_Printf(g_engineLog, "PS3: ending the sound");
     AudioOutput_Close();
     Log_Printf(g_engineLog, "PS3: ending the graphics");
     Ps3Graphics_End();
     sysUtilUnregisterCallback(0);
     Log_Printf(g_engineLog, "PS3: ended");
+    Files_Settle();
 }
 
 void App_Restart(void*, const char* arguments)
@@ -205,7 +279,12 @@ int main(int argc, char** argv)
             commandLine += ' ';
         commandLine += argv[i];
     }
+    // The log of the last time, should that have ended badly.
+    const std::string log = g_folder + "UserData/TommunismEngine";
+    remove((log + "_before.log").c_str());
+    rename((log + ".log").c_str(), (log + "_before.log").c_str());
     atexit(End);   // for errors that end the program elsewhere
+    Watch_Start();
     const int result = Game_Main(nullptr, commandLine.c_str());
     End();
     fflush(nullptr);
