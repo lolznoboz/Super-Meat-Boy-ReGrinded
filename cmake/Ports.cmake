@@ -13,6 +13,10 @@ set(SMB_PLATFORM_SOURCES
 add_compile_definitions(SMB_PLATFORM_${SMB_PLATFORM})
 # A level's tiles in a few draws instead of one for each.
 add_compile_definitions(SMB_TILE_BATCHES)
+if(NOT SMB_PLATFORM STREQUAL "LINUX")
+    # Shows what the Xbox 360 version does where the PC version differs.
+    add_compile_definitions(SMB_CONSOLE)
+endif()
 # The game is written against Microsoft's C library.
 add_compile_options(-include ${CMAKE_SOURCE_DIR}/src/platform/compat/Msvc.h)
 include_directories(src)

@@ -23,7 +23,7 @@ packages made with them, online.
 | | Builds | Tried | Not tried, or missing |
 |---|---|---|---|
 | Linux | yes | menus and level 1-1, sound, saving | a real gamepad, a computer other than the one it was made on, the rest of the levels |
-| PS3 | yes, with a `.pkg` | a real PS3: Forest levels, but with missing text, no sound, long loading, 20 to 40 frames a second and broken graphics after the XMB. RPCS3, after the changes made for these: Forest levels and the boss at 60 frames a second, sound | those changes on a real PS3; other chapters; long play |
+| PS3 | yes, with a `.pkg` | a real PS3: Forest levels and the boss at mostly 60 frames a second, sound, quick loading. RPCS3: the same, and all of the text | the text on a real PS3 (`locdb.txt` was missing there); other chapters; long play |
 | PS4 | yes, with a `.pkg` | shadPS4: starts, reads its files, runs the menus and loads levels, but with drawing left out | **anything on screen**; a real PS4; sound and gamepad |
 
 ## Linux
@@ -52,7 +52,9 @@ NVIDIA's Cg toolkit, which PSL1GHT's `cgcomp` calls to compile the shaders.
     ninja -C build-ps3 package    # SuperMeatBoy.pkg
 
 `-DSMB_GAME_DIR=<folder>` puts the game's files into the package. Without it,
-copy them to `/dev_hdd0/game/SMBP00002/USRDIR/` afterwards. To try it in RPCS3,
+copy them to `/dev_hdd0/game/SMBP00002/USRDIR/` afterwards: `gamedata.dat`,
+`gameaudio.dat`, `locdb.txt` (nearly all of the text), `buttonmap.cfg`,
+`resources/`, `new_gamedata.dat` and `ps3textures.dat`. To try it in RPCS3,
 rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
 `UserData/` is kept there too.
 
@@ -89,6 +91,10 @@ rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
 - **Tiles.** The original draws each tile by itself, which is too much for the
   PS3's processor. The ports draw up to 80 at a time (`SMB_TILE_BATCHES`,
   `SMBPalette::AddTile`); Windows does as the original.
+- **The save notice.** The consoles (`SMB_CONSOLE`) show
+  `Intro/save_console.am` of `new_gamedata.dat`, the Xbox 360's, with
+  `autosavemsg` of `locdb.txt`; without that file, `save.am` with the same
+  text. Windows and Linux show `save.am` with one of `gamepadtext1` to `5`.
 - **Byte order.** The PS3 is big-endian. Read files with `File::ReadValue` or
   `ReadU32LE`, and the two halves of a tile with `TileWord`.
 - `gamedata.dat` and `gameaudio.dat` stay on the disk instead of in memory

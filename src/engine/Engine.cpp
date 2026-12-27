@@ -338,6 +338,14 @@ Engine::Engine(const EngineParams& params)
     g_startTime = Platform::Time_Ms();
 
     LocalizedText_Load("locdb.txt");
+    if (LocalizedText_Count() == 0) {
+        Log_Printf(g_engineLog, "ERROR: locdb.txt is missing or empty: most of the text can't be shown");
+#if !defined(_WIN32)   // the original says nothing
+        Platform::Display_Warning("Super Meat Boy",
+            "WARNING: locdb.txt is missing. Please put locdb.txt next to gamedata.dat, or most of the text "
+            "will be invisible.");
+#endif
+    }
 
     if (m_noGame == 0) {
         m_game = params.game;

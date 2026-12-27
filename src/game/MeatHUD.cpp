@@ -22,6 +22,7 @@
 #include "engine/PopupMessage.h"
 #include "engine/Keyboard.h"
 #include "engine/Window.h"
+#include "engine/Win32/File.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -247,8 +248,14 @@ static void RenderPopup(void*, int state)
 // The intro's part of 0x0045f8c0.
 static void PlayIntro()
 {
-    // The save notice and the two intro movies.
+    // The save notice and the two intro movies. Consoles show the Xbox 360's
+    // notice, if new_gamedata.dat has it (not in the original).
+#if defined(SMB_CONSOLE)
+    const bool consoleNotice = File::Exists(PlatformPath("/Intro/save_console.am").c_str(), 0);
+    g_saveLibrary = LoadLibrary(consoleNotice ? "/Intro/save_console.am" : "/Intro/save.am");
+#else
     g_saveLibrary = LoadLibrary("/Intro/save.am");
+#endif
     g_saveClip = g_saveLibrary->CreateInstance(0);
     g_intro1Library = LoadLibrary("/Intro/intro1.am");
     g_intro1Clip = g_intro1Library->CreateInstance(0);
@@ -260,6 +267,9 @@ static void PlayIntro()
     static const int kSaveInfoRows[5] = { 0xf1, 0xf2, 0xf3, 0xf4, 0xf5 };
     int pick = rand() % 5;
     PutText(g_saveLibrary, "saveinfo", kSaveInfoRows[pick]);
+#if defined(SMB_CONSOLE)
+    PutText(g_saveLibrary, "saveinfo", 0xcb);   // "autosavemsg"
+#endif
     // The intro's captions: fields "a" to "m".
     static const char* const kCaptions[13] = { "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m" };
     for (int i = 0; i < 13; ++i)
