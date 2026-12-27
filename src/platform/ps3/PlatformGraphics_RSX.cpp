@@ -45,6 +45,7 @@ namespace Platform {
 
 struct GfxTexture
 {
+    int      tile = -1;       // of what is drawn into
     void*    memory = nullptr;
     uint32_t offset = 0;
     uint32_t width = 0, height = 0;            // what the game thinks it is
@@ -62,6 +63,11 @@ struct GfxBuffer
     uint32_t offset = 0;      // of the copy in the ring
     uint32_t copied = 0;      // bytes of it
     uint32_t frame = 0;       // when that was made; 0 never
+    // Vertices that stay the same get a copy of their own.
+    void*    kept = nullptr;
+    uint32_t keptOffset = 0, keptSize = 0;
+    uint32_t seen = 0, still = 0;   // the last frame, and how many without a change
+    volatile bool changed = true, locked = false;
 };
 
 struct GfxLayout
@@ -85,6 +91,8 @@ struct GfxShader
     bool textured = false;
 };
 
+extern int64_t g_lastYield;   // posix/PlatformThread_Posix.cpp
+
 namespace {
 
 enum { NUM_VERTEX_CONSTANTS = 44, NUM_PIXEL_CONSTANTS = 6, NUM_STREAMS = 8 };
@@ -94,6 +102,9 @@ enum { LABEL = 255 };
 enum { INLINE_BYTES = 8 * 1024 };
 // Pictures up to this many pixels are always kept as they are, larger ones
 // while they don't take more bytes than this together.
+// Buffers with at least this many bytes to draw are kept once they were the
+// same for so many frames, while they take no more than this together.
+enum { KEEP_FROM = 4 * 1024, KEEP_AFTER = 8, KEEP_SHARE = 8 * 1024 * 1024 };
 enum { SMALL_PICTURE = 256 * 256, PLAIN_SHARE = 96 * 1024 * 1024 };
 
 struct Stream
@@ -116,6 +127,8 @@ GfxShader*  g_vertexShader = nullptr;
 GfxShader*  g_pixelShader = nullptr;
 Stream      g_streams[NUM_STREAMS];
 Rect        g_viewport;
+bool        g_scissorOn = false;
+Rect        g_scissor;
 uint32_t    g_samplerStates[GFX_SAMP_COUNT];
 uint32_t    g_renderStates[GFX_RS_COUNT];
 float       g_vertexConstants[NUM_VERTEX_CONSTANTS][4];
@@ -158,7 +171,7 @@ struct Sent
     };
     bool      constants, viewport, shader;    // whether these are known
     float     rows[16], texRows[8];
-    Rect      rect;
+    Rect      rect, scissor;
     Texture   texture;
     Attribute attributes[16];
     const rsxFragmentProgram* program;
@@ -167,8 +180,18 @@ struct Sent
 Sent g_sent;
 
 // For the log.
+struct SlowFrame
+{
+    float seconds, took, worked, waited, rsx;   // the others in milliseconds
+    uint32_t draws;
+};
 struct Statistics
 {
+    enum { MAX_SLOW = 16 };
+    SlowFrame slow[MAX_SLOW];
+    uint32_t numSlow = 0;
+    int64_t  sumWorked = 0, first = 0;
+    uint32_t drawsBefore = 0;
     int64_t  start = 0;           // of this frame
     int64_t  waited = 0;          // ticks in this frame
     int64_t  sumFrame = 0, sumWaited = 0, longest = 0;
@@ -177,7 +200,9 @@ struct Statistics
 } g_statistics;
 
 void*       g_depth = nullptr;
-uint32_t    g_depthOffset = 0, g_depthWidth = 0, g_depthHeight = 0;
+uint32_t    g_depthOffset = 0, g_depthWidth = 0, g_depthHeight = 0, g_depthPitch = 0;
+int         g_depthTile = -1;
+char        g_framesName[64] = "start", g_nextName[64] = "";   // the second under g_lock
 
 uint8_t*    g_ring = nullptr;
 uint32_t    g_ringOffset = 0, g_ringUsed = 0;
@@ -194,10 +219,12 @@ GfxShader*              g_presentShader = nullptr;
 CriticalSection g_lock;
 bool            g_newTextures = false;
 uint32_t        g_plain = 0;          // bytes of PLAIN_SHARE in use
+uint32_t        g_kept = 0;           // bytes of KEEP_SHARE in use
 struct Old
 {
     void*    memory;
     uint32_t frame;      // the last that may use it
+    int      tile;       // or -1
 };
 std::vector<Old> g_old;
 
@@ -262,12 +289,57 @@ void FinishAll()
 
 // ---- Video memory ----
 
+// What is drawn into is laid out in tiles that suit the RSX's memory. Only
+// the memory itself knows about it: everything else, the textures too, goes
+// on as if the rows followed each other.
+uint32_t g_tiles = 0;   // a bit for each in use; there are 15
+
+uint32_t TilePitch(uint32_t width)
+{
+    const uint32_t pitch = gcmGetTiledPitchSize(width * 4);
+    return pitch ? pitch : (width * 4 + 63) & ~63u;
+}
+
+uint32_t TileSize(uint32_t pitch, uint32_t height)
+{
+    const uint32_t rows = (height + GCM_TILE_LOCAL_ALIGN_HEIGHT - 1) & ~(uint32_t)(GCM_TILE_LOCAL_ALIGN_HEIGHT - 1);
+    return (pitch * rows + GCM_TILE_ALIGN_SIZE - 1) & ~(uint32_t)(GCM_TILE_ALIGN_SIZE - 1);
+}
+
+// -1 if the memory has to stay as it is, which only makes it slower.
+int MakeTile(uint32_t offset, uint32_t size, uint32_t pitch, uint8_t bank)
+{
+    if (gcmGetTiledPitchSize(pitch) != pitch || offset % GCM_TILE_ALIGN_OFFSET)
+        return -1;
+    for (int i = 0; i < 15; ++i) {
+        if (g_tiles & 1u << i)
+            continue;
+        if (gcmSetTileInfo((u8)i, GCM_LOCATION_RSX, offset, size, pitch, GCM_COMPMODE_DISABLED, 0, bank) != 0 ||
+            gcmBindTile((u8)i) != 0) {
+            Log_Printf(g_engineLog, "PS3: no tiles for a picture");
+            return -1;
+        }
+        g_tiles |= 1u << i;
+        return i;
+    }
+    return -1;
+}
+
+void FreeTile(int tile)
+{
+    if (tile < 0)
+        return;
+    gcmUnbindTile((u8)tile);
+    g_tiles &= ~(1u << tile);
+}
+
 void FreeOld()
 {
     ScopedLock lock(g_lock);
     const uint32_t finished = FinishedFrame();
     for (size_t i = 0; i < g_old.size();) {
         if ((int32_t)(finished - g_old[i].frame) >= 0) {
+            FreeTile(g_old[i].tile);
             rsxFree(g_old[i].memory);
             g_old[i] = g_old.back();
             g_old.pop_back();
@@ -277,13 +349,13 @@ void FreeOld()
     }
 }
 
-void* Allocate(uint32_t size, uint32_t* offset)
+void* Allocate(uint32_t size, uint32_t* offset, uint32_t align = 128)
 {
     for (int tries = 0;; ++tries) {
         bool waiting;
         {
             ScopedLock lock(g_lock);
-            void* memory = rsxMemalign(128, (size + 127) & ~127u);
+            void* memory = rsxMemalign(align, (size + 127) & ~127u);
             if (memory) {
                 rsxAddressToOffset(memory, offset);
                 return memory;
@@ -449,7 +521,9 @@ void SendStates()
         return;
     g_statesDirty = false;
     const uint32_t* s = g_renderStates;
-    rsxSetDepthTestEnable(g_context, s[GFX_RS_ZENABLE] ? GCM_TRUE : GCM_FALSE);
+    // Without a look at the depth where it makes no difference (8: always).
+    const bool depth = s[GFX_RS_ZENABLE] && (s[GFX_RS_ZWRITEENABLE] || s[GFX_RS_ZFUNC] != 8);
+    rsxSetDepthTestEnable(g_context, depth ? GCM_TRUE : GCM_FALSE);
     rsxSetDepthFunc(g_context, GCM_NEVER + (std::min(8u, std::max(1u, s[GFX_RS_ZFUNC])) - 1));   // the same order
     // Direct3D writes no depth without the test.
     rsxSetDepthWriteEnable(g_context, s[GFX_RS_ZENABLE] && s[GFX_RS_ZWRITEENABLE] ? GCM_TRUE : GCM_FALSE);
@@ -525,17 +599,28 @@ void SendTexture(const GfxTexture* t, uint32_t filterMin, uint32_t filterMag, ui
     rsxTextureWrapMode(g_context, 0, Wrap(wrapU), Wrap(wrapV), GCM_TEXTURE_CLAMP_TO_EDGE, 0, GCM_TEXTURE_ZFUNC_LESS, 0);
 }
 
+void SendScissor(const Rect& v)
+{
+    if (memcmp(&g_sent.scissor, &v, sizeof(v)) == 0)
+        return;
+    g_sent.scissor = v;
+    rsxSetScissor(g_context, (u16)v.x, (u16)v.y, (u16)v.width, (u16)v.height);
+}
+
 void SendViewport(const Rect& v)
 {
-    if (g_sent.viewport && memcmp(&g_sent.rect, &v, sizeof(v)) == 0)
+    if (g_sent.viewport && memcmp(&g_sent.rect, &v, sizeof(v)) == 0) {
+        SendScissor(v);
         return;
+    }
     g_sent.viewport = true;
     g_sent.rect = v;
     const float scale[4] = { (float)v.width * 0.5f, (float)v.height * -0.5f, 1.0f, 0.0f };
     const float offset[4] = { (float)v.x + (float)v.width * 0.5f + 0.5f, (float)v.y + (float)v.height * 0.5f + 0.5f,
                               0.0f, 0.0f };
     rsxSetViewport(g_context, (u16)v.x, (u16)v.y, (u16)v.width, (u16)v.height, 0.0f, 1.0f, scale, offset);
-    rsxSetScissor(g_context, (u16)v.x, (u16)v.y, (u16)v.width, (u16)v.height);
+    memset(&g_sent.scissor, 0, sizeof(g_sent.scissor));
+    SendScissor(v);
 }
 
 // ---- Targets ----
@@ -548,9 +633,16 @@ void SendSurface(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t heigh
     if (width > g_depthWidth || height > g_depthHeight) {
         FinishAll();
         const uint32_t w = std::max(width, g_depthWidth), h = std::max(height, g_depthHeight);
-        if (g_depth)
+        if (g_depth) {
+            ScopedLock lock(g_lock);
+            FreeTile(g_depthTile);
             rsxFree(g_depth);
-        g_depth = Allocate(((w * 4 + 63) & ~63u) * h, &g_depthOffset);
+        }
+        g_depthPitch = TilePitch(w);
+        const uint32_t size = TileSize(g_depthPitch, h);
+        g_depth = Allocate(size, &g_depthOffset, GCM_TILE_ALIGN_OFFSET);
+        ScopedLock lock(g_lock);
+        g_depthTile = g_depth ? MakeTile(g_depthOffset, size, g_depthPitch, 2) : -1;
         g_depthWidth = w;
         g_depthHeight = h;
     }
@@ -570,7 +662,7 @@ void SendSurface(uint32_t offset, uint32_t pitch, uint32_t width, uint32_t heigh
     surface.depthFormat = GCM_SURFACE_ZETA_Z24S8;
     surface.depthLocation = GCM_LOCATION_RSX;
     surface.depthOffset = g_depthOffset;
-    surface.depthPitch = (g_depthWidth * 4 + 63) & ~63u;
+    surface.depthPitch = g_depthPitch;
     surface.width = (u16)width;
     surface.height = (u16)height;
     rsxSetSurface(g_context, &surface);
@@ -603,14 +695,17 @@ GfxTexture* NewTarget(uint32_t width, uint32_t height)
     GfxTexture* t = new GfxTexture;
     t->width = t->realWidth = width;
     t->height = t->realHeight = height;
-    t->pitch = (width * 4 + 63) & ~63u;
+    t->pitch = TilePitch(width);
     t->format = GCM_TEXTURE_FORMAT_A8R8G8B8;
     t->target = true;
-    t->memory = Allocate(t->pitch * height, &t->offset);
+    const uint32_t size = TileSize(t->pitch, height);
+    t->memory = Allocate(size, &t->offset, GCM_TILE_ALIGN_OFFSET);
     if (!t->memory) {
         delete t;
         return nullptr;
     }
+    ScopedLock lock(g_lock);
+    t->tile = MakeTile(t->offset, size, t->pitch, 0);
     return t;
 }
 
@@ -709,38 +804,69 @@ void SendAll()
 
 void OnFlip(const u32) { g_flipsDone = g_flipsDone + 1; }
 
-// Now and then what the frames took, as only the console itself can tell.
+// What the frames took, as only the console itself can tell: a line now and
+// then and for each new level, and one for each slow frame. They are only
+// written together, as writing takes time too.
 void CountFrame()
 {
     enum { EVERY = 600 };
     Statistics& s = g_statistics;
     const int64_t now = Time_Ticks(), took = now - s.start;
     const double ms = 1000.0 / (double)Time_TicksPerSecond();
+    // The engine first waits until it is time for the frame.
+    const int64_t idle = g_lastYield > s.start && g_lastYield < now ? g_lastYield - s.start : 0;
+    const int64_t worked = took - idle - s.waited;
+    char name[sizeof(g_nextName)] = "";
+    {
+        ScopedLock lock(g_lock);
+        memcpy(name, g_nextName, sizeof(name));
+        g_nextName[0] = 0;
+    }
     s.start = now;
+    if (!s.first)
+        s.first = now;
     if (took * ms < 1000.0) {   // else it was loading
         s.sumFrame += took;
         s.sumWaited += s.waited;
+        s.sumWorked += worked;
         s.longest = std::max(s.longest, took);
         ++s.frames;
         // The frame before this one is finished (see Gfx_Present).
         const u32 index = ((g_frame - 1) & 1) * 2;
         const u64 from = gcmGetTimeStamp(index), to = gcmGetTimeStamp(index + 1);
+        uint64_t rsx = 0;
         if (to > from && to - from < 1000000000ull) {
-            s.sumRsx += to - from;
+            rsx = to - from;
+            s.sumRsx += rsx;
             ++s.rsxFrames;
+        }
+        if (took * ms > 20.0) {
+            if (s.numSlow < Statistics::MAX_SLOW)
+                s.slow[s.numSlow] = SlowFrame{ (float)((now - s.first) * ms / 1000.0), (float)(took * ms), (float)(worked * ms),
+                                               (float)(s.waited * ms), (float)((double)rsx / 1e6), s.draws - s.drawsBefore };
+            ++s.numSlow;
         }
     }
     s.waited = 0;
-    if (s.frames < EVERY)
+    s.drawsBefore = s.draws;
+    if (s.frames < EVERY && !(name[0] && s.frames))
         return;
-    char text[200];
-    snprintf(text, sizeof(text), "PS3: %u frames, %.1f ms each (longest %.1f), %.1f ms of it waiting, RSX %.1f ms, %u draws",
-             (unsigned)s.frames, (double)s.sumFrame * ms / s.frames, (double)s.longest * ms,
-             (double)s.sumWaited * ms / s.frames, s.rsxFrames ? (double)s.sumRsx / 1e6 / s.rsxFrames : 0.0,
-             (unsigned)(s.draws / s.frames));
+    char text[256];
+    snprintf(text, sizeof(text), "PS3: %s: %u frames, %.1f ms each (longest %.1f), %.1f ms of it work, %.1f ms waiting for the RSX, RSX %.1f ms, %u draws, %u slow",
+             g_framesName, (unsigned)s.frames, (double)s.sumFrame * ms / s.frames, (double)s.longest * ms,
+             (double)s.sumWorked * ms / s.frames, (double)s.sumWaited * ms / s.frames,
+             s.rsxFrames ? (double)s.sumRsx / 1e6 / s.rsxFrames : 0.0, (unsigned)(s.draws / s.frames), (unsigned)s.numSlow);
     Log_Printf(g_engineLog, "%s", text);
+    for (uint32_t i = 0; i < std::min(s.numSlow, (uint32_t)Statistics::MAX_SLOW); ++i) {
+        const SlowFrame& f = s.slow[i];
+        snprintf(text, sizeof(text), "PS3:   after %.1f s: %.1f ms, %.1f work, %.1f waiting, RSX %.1f for the one before, %u draws",
+                 f.seconds, f.took, f.worked, f.waited, f.rsx, (unsigned)f.draws);
+        Log_Printf(g_engineLog, "%s", text);
+    }
+    if (name[0])
+        memcpy(g_framesName, name, sizeof(name));
     s = Statistics();
-    s.start = now;
+    s.start = Time_Ticks();   // the writing doesn't count
 }
 
 } // namespace
@@ -915,6 +1041,12 @@ bool Gfx_Present()
     return false;
 }
 
+void Gfx_NameFrames(const char* name)
+{
+    ScopedLock lock(g_lock);
+    snprintf(g_nextName, sizeof(g_nextName), "%s", name);
+}
+
 // Any thread may write commands, if it is the only one.
 void Gfx_ReleaseThread() {}
 
@@ -958,6 +1090,13 @@ void Gfx_SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
     g_viewport = Rect{ x, y, width, height };
 }
 
+void Gfx_SetScissor(const GfxArea* area)
+{
+    g_scissorOn = area != nullptr;
+    if (area)
+        g_scissor = Rect{ area->x, area->y, area->width, area->height };
+}
+
 void Gfx_SetTexture(GfxTexture* texture) { g_texture = texture; }
 
 void Gfx_SetSamplerState(GfxSamplerState state, uint32_t value) { g_samplerStates[state] = value; }
@@ -985,6 +1124,52 @@ void Gfx_SetPixelConstants(uint32_t reg, const float* values, uint32_t count)
 }
 
 namespace {
+
+void DropCopy(GfxBuffer* b)
+{
+    if (!b->kept)
+        return;
+    ScopedLock lock(g_lock);
+    g_old.push_back(Old{ b->kept, g_frame, -1 });
+    g_kept -= b->keptSize;
+    b->kept = nullptr;
+    b->keptSize = 0;
+}
+
+// A copy that stays, if the buffer seems to; else it goes into the ring for
+// each frame, which takes the processor's time.
+bool KeepCopy(GfxBuffer* b, uint32_t need)
+{
+    if (b->changed || b->locked) {
+        b->changed = false;
+        b->still = 0;
+        DropCopy(b);
+    } else if (b->seen != g_frame) {
+        ++b->still;
+    }
+    b->seen = g_frame;
+    if (need < KEEP_FROM || b->still < KEEP_AFTER)
+        return false;
+    if (b->keptSize < need) {
+        DropCopy(b);
+        ScopedLock lock(g_lock);
+        if (g_kept + need > KEEP_SHARE)
+            return false;
+        void* memory = rsxMemalign(128, (need + 127) & ~127u);
+        if (!memory)
+            return false;
+        rsxAddressToOffset(memory, &b->keptOffset);
+        memcpy(memory, b->data.data(), need);
+        b->kept = memory;
+        b->keptSize = need;
+        g_kept += need;
+        rsxInvalidateVertexCache(g_context);
+    }
+    b->offset = b->keptOffset;
+    b->copied = b->keptSize;
+    b->frame = g_frame;
+    return true;
+}
 
 // The attribute of the vertex shader an element is, or -1.
 int Attribute(const GfxElement& e)
@@ -1047,6 +1232,8 @@ void Gfx_Draw(GfxPrimitive primitive, uint32_t primitiveCount)
             const uint32_t need = std::min((uint32_t)b->data.size(), count * s.stride);
             if (b->frame == g_frame && b->copied >= need)
                 continue;
+            if (KeepCopy(b, need))
+                continue;
             if (need > RING_HALF / 2)
                 return;
             memcpy(Room(need, 16, &b->offset), b->data.data(), need);
@@ -1059,6 +1246,8 @@ void Gfx_Draw(GfxPrimitive primitive, uint32_t primitiveCount)
     if (!BindTarget())
         return;
     SendViewport(g_viewport);
+    if (g_scissorOn)
+        SendScissor(g_scissor);
     SendStates();
     if (g_newTextures) {
         g_newTextures = false;
@@ -1205,7 +1394,7 @@ void Gfx_DestroyTexture(GfxTexture* texture)
     {
         ScopedLock lock(g_lock);
         if (texture->memory)
-            g_old.push_back(Old{ texture->memory, g_frame });
+            g_old.push_back(Old{ texture->memory, g_frame, texture->tile });
         g_plain -= texture->plain;
     }
     if (g_texture == texture)
@@ -1231,11 +1420,22 @@ void Gfx_DestroyBuffer(GfxBuffer* buffer)
     for (Stream& stream : g_streams)
         if (stream.buffer == buffer)
             stream.buffer = nullptr;
+    DropCopy(buffer);
     delete buffer;
 }
 
-void* Gfx_LockBuffer(GfxBuffer* buffer, uint32_t, bool) { return buffer->data.data(); }
-void Gfx_UnlockBuffer(GfxBuffer* buffer) { buffer->frame = 0; }
+void* Gfx_LockBuffer(GfxBuffer* buffer, uint32_t, bool)
+{
+    buffer->locked = true;
+    return buffer->data.data();
+}
+
+void Gfx_UnlockBuffer(GfxBuffer* buffer)
+{
+    buffer->changed = true;
+    buffer->locked = false;
+    buffer->frame = 0;
+}
 
 GfxLayout* Gfx_CreateLayout(const GfxElement* elements, uint32_t count)
 {

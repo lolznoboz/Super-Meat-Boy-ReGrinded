@@ -221,6 +221,17 @@ void Gfx_SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
     g_device->SetViewport(&vp);
 }
 
+void Gfx_SetScissor(const GfxArea* area)
+{
+    if (area) {
+        const RECT rect = { (LONG)area->x, (LONG)area->y, (LONG)(area->x + area->width), (LONG)(area->y + area->height) };
+        g_device->SetScissorRect(&rect);
+    }
+    g_device->SetRenderState(D3DRS_SCISSORTESTENABLE, area != nullptr);
+}
+
+void Gfx_NameFrames(const char*) {}
+
 void Gfx_SetTexture(GfxTexture* texture)
 {
     g_device->SetTexture(0, texture ? texture->texture : nullptr);

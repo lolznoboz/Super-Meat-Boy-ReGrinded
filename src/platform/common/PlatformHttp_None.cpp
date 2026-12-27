@@ -1,4 +1,4 @@
-// No HTTP: the consoles, so far. Super Meat World says it can't connect.
+// No HTTP: the PS4, so far. Super Meat World says it can't connect.
 #include "platform/PlatformHttp.h"
 
 namespace Platform {

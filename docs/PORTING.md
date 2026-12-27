@@ -23,7 +23,7 @@ packages made with them, online.
 | | Builds | Tried | Not tried, or missing |
 |---|---|---|---|
 | Linux | yes | menus and level 1-1, sound, saving | a real gamepad, a computer other than the one it was made on, the rest of the levels |
-| PS3 | yes, with a `.pkg` | a real PS3: Forest levels and the boss at mostly 60 frames a second, sound, quick loading. RPCS3: the same, and all of the text | the text on a real PS3 (`locdb.txt` was missing there); other chapters; long play |
+| PS3 | yes, with a `.pkg` | a real PS3: Forest levels and the boss at mostly 60 frames a second, sound, text, quick loading. RPCS3: the same, 1-4 and 5-2, and a level of Super Meat World | on a real PS3: the faster lights and video memory, Super Meat World; coming back from the XMB (broke the picture once); long play |
 | PS4 | yes, with a `.pkg` | shadPS4: starts, reads its files, runs the menus and loads levels, but with drawing left out | **anything on screen**; a real PS4; sound and gamepad |
 
 ## Linux
@@ -81,9 +81,11 @@ rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
       cmake --build build --config Release --target ps3textures
 
 - **The log.** `UserData/TommunismEngine.log` says whether the archives are
-  complete, which reads failed and, every 600 frames (`PS3:`), how long the
-  frames took, how much of that was waiting for the RSX, and how long the RSX
-  itself worked. RPCS3's times say nothing about a console's.
+  complete, which reads failed and, every 600 frames and for each level
+  (`PS3: 1-4: ...`), how long the frames took, how much of that was work of the
+  processor and how much waiting for the RSX, and how long the RSX itself
+  worked. Below that, each frame of more than 20 ms (the first 16). RPCS3's
+  times say nothing about a console's.
 - **What RPCS3 doesn't show.** It has no vertex cache to go stale and its disk
   is quick. So small draws send their vertices with the commands, all of the
   RSX's settings are sent anew for each frame, and `File` reads the archives
@@ -91,6 +93,18 @@ rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
 - **Tiles.** The original draws each tile by itself, which is too much for the
   PS3's processor. The ports draw up to 80 at a time (`SMB_TILE_BATCHES`,
   `SMBPalette::AddTile`); Windows does as the original.
+- **Lights.** The original sets the depth of the whole screen for each of a
+  level's lights, 18 screens a frame in 1-4. The ports keep to the part of the
+  screen a light can reach (`SMB_LIGHT_AREAS`, `Gfx_SetScissor`), with the same
+  picture; Windows does as the original.
+- **Video memory.** The back buffer, the light target and the depth are in
+  memory the RSX lays out in tiles (`MakeTile`), which it reads and writes much
+  faster; there are 15 such places. The depth is only looked at where it can
+  make a difference. Vertices that stay the same for 8 frames are kept in video
+  memory instead of being copied for each frame. RPCS3 shows no difference in
+  speed for any of this.
+- **The internet.** Super Meat World works (`posix/PlatformHttp_Posix.cpp`, as
+  on Linux). Without a connection its lists stay empty, and the log says why.
 - **The save notice.** The consoles (`SMB_CONSOLE`) show
   `Intro/save_console.am` of `new_gamedata.dat`, the Xbox 360's, with
   `autosavemsg` of `locdb.txt`; without that file, `save.am` with the same
@@ -133,5 +147,5 @@ as well.
 
 ## What the consoles leave out
 
-Super Meat World's web site (no HTTP), the mouse and keyboard, and changing
+Super Meat World's web site (no HTTP; only the PS4), the mouse and keyboard, and changing
 the resolution. The level editor needs a mouse.

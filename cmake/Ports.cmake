@@ -13,6 +13,8 @@ set(SMB_PLATFORM_SOURCES
 add_compile_definitions(SMB_PLATFORM_${SMB_PLATFORM})
 # A level's tiles in a few draws instead of one for each.
 add_compile_definitions(SMB_TILE_BATCHES)
+# Each of a level's lights only draws where it can be seen.
+add_compile_definitions(SMB_LIGHT_AREAS)
 if(NOT SMB_PLATFORM STREQUAL "LINUX")
     # Shows what the Xbox 360 version does where the PC version differs.
     add_compile_definitions(SMB_CONSOLE)
@@ -61,7 +63,7 @@ elseif(SMB_PLATFORM STREQUAL "PS3")
         COMMENT "Compiling the shaders")
     list(APPEND SMB_PLATFORM_SOURCES
         src/platform/common/Lz.cpp
-        src/platform/common/PlatformHttp_None.cpp
+        src/platform/posix/PlatformHttp_Posix.cpp
         src/platform/common/PlatformInput_NoKeyboard.cpp
         src/platform/ps3/AudioOutput_PS3.cpp
         src/platform/ps3/Dxt.cpp
@@ -105,7 +107,7 @@ function(smb_port_finish target)
         target_link_libraries(${target} GLESv2 Threads::Threads)
         set_target_properties(${target} PROPERTIES OUTPUT_NAME "SuperMeatBoy")
     elseif(SMB_PLATFORM STREQUAL "PS3")
-        target_link_libraries(${target} -lrsx -lgcm_sys -lio -laudio -lsysutil -lsysmodule -lrt -llv2 -lm)
+        target_link_libraries(${target} -lrsx -lgcm_sys -lio -laudio -lsysutil -lnet -lsysmodule -lrt -llv2 -lm)
         set_target_properties(${target} PROPERTIES OUTPUT_NAME "SuperMeatBoy.elf")
         set(stripped ${CMAKE_BINARY_DIR}/SuperMeatBoy.stripped.elf)
         add_custom_command(TARGET ${target} POST_BUILD

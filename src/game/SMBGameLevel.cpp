@@ -4,6 +4,7 @@
 #include "RaceMode.h"
 #include "SuperMeatBoy.h"
 #include "CutSceneManager.h"
+#include "platform/PlatformGraphics.h"
 #include "engine/Joystick.h"
 #include "MeatBoyCharactor.h"
 #include "MeatHUD.h"
@@ -972,6 +973,7 @@ bool GSuperMeatBoy::LoadNextLevel()
 void GSuperMeatBoy::LoadSMBLevel(const char* name)
 {
     Log_Printf(g_engineLog, "Loading SMB Level: %s", name);
+    Platform::Gfx_NameFrames(name);
     Log::Indent(g_engineLog);
     std::string path = std::string("Levels/") + name + ".smbl";
     // Teh Internets' levels: played, or in a saved replay. (Some have an
@@ -1027,6 +1029,7 @@ void GSuperMeatBoy::LoadSMBLevel(const char* name)
 void GSuperMeatBoy::LoadPortalLevel(const std::string& data, const char* name)
 {
     Log_Printf(g_engineLog, "Loading SMB Level: %s", name);
+    Platform::Gfx_NameFrames(name);
     Log::Indent(g_engineLog);
     FileDesc desc;
     desc.path = "portal level";

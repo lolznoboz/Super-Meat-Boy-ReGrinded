@@ -22,6 +22,9 @@
 #include "engine/VertexBuffer.h"
 #include "engine/Window.h"
 
+#include "platform/PlatformGraphics.h"
+
+#include <algorithm>
 #include <math.h>
 #include <string.h>
 
@@ -253,6 +256,46 @@ void Lighting2D::SetLevel(TileLevel* level)
             VertexBuffer_Resize(light.shadows->streams[0], m_bufferSize);   // 0x00515ea0
 }
 
+#if defined(SMB_LIGHT_AREAS)
+// The part of the target, of width x height, the light can reach; false if
+// none. The original sets the depth of the whole target for every light,
+// but only what is under the light's own shape is ever looked at.
+static bool LightArea(const Light2D& light, uint32_t width, uint32_t height, Platform::GfxArea* area)
+{
+    // The circle's rim is up to 1.2 out, the cone's corners sqrt(5).
+    const bool cone = light.type == LIGHT_CONE || light.type == LIGHT_CONE_MOVING;
+    const float reach = fabsf(light.radius) * (cone ? 2.25f : 1.25f);
+    Matrix44 m;
+    Matrix44::Multiply(m, GameCamera().m_view, GameCamera().m_projection);
+    float low[2] = { 1.0f, 1.0f }, high[2] = { -1.0f, -1.0f };
+    for (int corner = 0; corner < 4; ++corner) {
+        const float x = light.position[0] + (corner & 1 ? reach : -reach);
+        const float y = light.position[1] + (corner & 2 ? reach : -reach);
+        const float w = m.m[12] * x + m.m[13] * y + m.m[15];
+        if (!(w > 0.0f)) {   // it goes behind the camera
+            *area = Platform::GfxArea{ 0, 0, width, height };
+            return true;
+        }
+        for (int i = 0; i < 2; ++i) {
+            const float at = (m.m[i * 4] * x + m.m[i * 4 + 1] * y + m.m[i * 4 + 3]) / w;
+            low[i] = std::min(low[i], at);
+            high[i] = std::max(high[i], at);
+        }
+    }
+    // In pixels, y down, with some room for rounding.
+    const float left = (low[0] + 1.0f) * 0.5f * (float)width - 2.0f, right = (high[0] + 1.0f) * 0.5f * (float)width + 2.0f;
+    const float top = (1.0f - high[1]) * 0.5f * (float)height - 2.0f, bottom = (1.0f - low[1]) * 0.5f * (float)height + 2.0f;
+    const uint32_t x0 = left > 0.0f ? (uint32_t)std::min(left, (float)width) : 0;
+    const uint32_t x1 = right > 0.0f ? (uint32_t)std::min(right + 1.0f, (float)width) : 0;
+    const uint32_t y0 = top > 0.0f ? (uint32_t)std::min(top, (float)height) : 0;
+    const uint32_t y1 = bottom > 0.0f ? (uint32_t)std::min(bottom + 1.0f, (float)height) : 0;
+    if (x0 >= x1 || y0 >= y1)
+        return false;
+    *area = Platform::GfxArea{ x0, y0, x1 - x0, y1 - y0 };
+    return true;
+}
+#endif
+
 // 0x0046cdf0
 void Lighting2D::Render()
 {
@@ -285,6 +328,18 @@ void Lighting2D::Render()
     for (Light2D& light : m_lights) {
         if (light.type == LIGHT_OFF)
             continue;
+#if defined(SMB_LIGHT_AREAS)
+        Platform::GfxArea area;
+        const bool seen = LightArea(light, width, height, &area);
+        if (!seen && light.dirty == 0) {   // else its shadows get made below
+            if (g_engine->Ticked())
+                light.rotation += 0.001f;
+            continue;
+        }
+        if (!seen)
+            area = Platform::GfxArea{ 0, 0, 1, 1 };
+        Platform::Gfx_SetScissor(&area);
+#endif
         // Depth only: far away everywhere, then near where the shadows are.
         g->SetRenderState(RS_COLORWRITEENABLE, 0);
         g->SetRenderState(RS_ZWRITEENABLE, 1);
@@ -333,6 +388,9 @@ void Lighting2D::Render()
         bool cone = light.type == LIGHT_CONE || light.type == LIGHT_CONE_MOVING;
         g->Draw(cone ? m_cone : m_circle, nullptr);
     }
+#if defined(SMB_LIGHT_AREAS)
+    Platform::Gfx_SetScissor(nullptr);
+#endif
     g->RestoreBackBuffer();   // 0x004f29d0
     g->SetViewportMode(0);
     g_d3dGraphics->ResetViewport(0);

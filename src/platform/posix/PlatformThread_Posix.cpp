@@ -1,6 +1,7 @@
 // pthreads backend of PlatformThread.h: Linux, PS4 and (see
 // ps3/Ps3Pthread.h) PS3.
 #include "platform/PlatformThread.h"
+#include "platform/PlatformTime.h"
 
 #include <sched.h>
 #if defined(SMB_PLATFORM_PS3)
@@ -140,7 +141,15 @@ void Thread_Sleep(uint32_t milliseconds) { usleep(milliseconds * 1000); }
 #if defined(SMB_PLATFORM_PS3)
 // Giving way only helps threads as urgent as this one, and those that load
 // are less so. The game's loops look again and again, so a moment is enough.
-void Thread_Yield() { sysUsleep(50); }
+// When the engine last had time to spare, for the log (see
+// ps3/PlatformGraphics_RSX.cpp).
+int64_t g_lastYield = 0;
+
+void Thread_Yield()
+{
+    sysUsleep(50);
+    g_lastYield = Time_Ticks();
+}
 #else
 void Thread_Yield() { sched_yield(); }
 #endif

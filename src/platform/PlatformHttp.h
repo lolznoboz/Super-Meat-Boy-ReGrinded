@@ -1,6 +1,6 @@
 // Platform HTTP: one request at a time to a web server, for Super Meat
 // World's site (the original links libcurl): win32/PlatformHttp_WinHttp.cpp
-// and posix/PlatformHttp_Posix.cpp. The consoles have none
+// and posix/PlatformHttp_Posix.cpp. The PS4 has none
 // (common/PlatformHttp_None.cpp).
 #pragma once
 

@@ -44,6 +44,9 @@ void Gfx_BeginScene();
 void Gfx_EndScene();
 // Shows the back buffer. True if the device was found to be lost.
 bool Gfx_Present();
+// What the log calls the frames from now on, where it says how long they
+// take (the PS3).
+void Gfx_NameFrames(const char* name);
 // This thread stops drawing for now, and another one starts.
 void Gfx_ReleaseThread();
 
@@ -54,6 +57,13 @@ void Gfx_Clear(bool target, bool depth, uint32_t argb);
 // Draws into `texture`, a render target, or the back buffer (null).
 void Gfx_SetTarget(GfxTexture* texture);
 void Gfx_SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
+// Draws (but clears nothing) only inside this part of the target, until it
+// is null again. The ports use it to draw less; Windows never does.
+struct GfxArea
+{
+    uint32_t x = 0, y = 0, width = 0, height = 0;
+};
+void Gfx_SetScissor(const GfxArea* area);
 // The texture of sampler 0.
 void Gfx_SetTexture(GfxTexture* texture);
 

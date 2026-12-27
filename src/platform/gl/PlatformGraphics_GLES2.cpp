@@ -103,6 +103,8 @@ GfxLayout*  g_layout = nullptr;
 GfxShader*  g_vertexShader = nullptr;
 GfxShader*  g_pixelShader = nullptr;
 Stream      g_streams[NUM_STREAMS];
+bool        g_scissorOn = false;
+GfxArea     g_scissor;
 Rect        g_viewport;
 uint32_t    g_samplerStates[GFX_SAMP_COUNT];
 uint32_t    g_renderStates[GFX_RS_COUNT];
@@ -778,6 +780,15 @@ void Gfx_Clear(bool target, bool depth, uint32_t argb)
     g_statesDirty = true;
 }
 
+void Gfx_SetScissor(const GfxArea* area)
+{
+    g_scissorOn = area != nullptr;
+    if (area)
+        g_scissor = *area;
+}
+
+void Gfx_NameFrames(const char*) {}
+
 void Gfx_SetTarget(GfxTexture* texture)
 {
     g_target = texture;
@@ -862,7 +873,13 @@ void Gfx_Draw(GfxPrimitive primitive, uint32_t primitiveCount)
     static const GLenum kModes[] = { GL_TRIANGLES, GL_TRIANGLE_FAN, GL_TRIANGLE_STRIP, GL_TRIANGLES, GL_POINTS, GL_LINES };
     const uint32_t n = primitiveCount;
     const uint32_t counts[] = { n * 3, n + 2, n + 2, n * 3, n, n * 2 };
+    if (g_scissorOn) {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor((GLint)g_scissor.x, (GLint)g_scissor.y, (GLsizei)g_scissor.width, (GLsizei)g_scissor.height);
+    }
     glDrawArrays(kModes[primitive], 0, (GLsizei)counts[primitive]);
+    if (g_scissorOn)
+        glDisable(GL_SCISSOR_TEST);
 }
 
 // ---- Textures ----

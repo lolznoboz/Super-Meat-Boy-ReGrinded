@@ -1,7 +1,9 @@
-// HTTP over sockets: Linux. Plain http only, which is all Super Meat
+// HTTP over sockets: Linux and the PS3. Plain http only, which is all Super Meat
 // World's site speaks (see PlatformHttp.h).
 #include "platform/PlatformHttp.h"
+#include "engine/Log.h"
 
+#include <errno.h>
 #include <netdb.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +11,17 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include <algorithm>
+#include <vector>
+#if defined(SMB_PLATFORM_PS3)
+#include "platform/PlatformThread.h"
+#include <net/net.h>
+#include <netinet/in.h>
+#endif
+
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
 
 namespace Platform {
 
@@ -20,27 +33,84 @@ struct Socket
     ~Socket() { if (fd >= 0) close(fd); }
 };
 
+// For the log: why there is no answer.
+bool Failed(const char* host, const char* what)
+{
+    Log_Printf(g_engineLog, "No answer from %s: %s (error %i)", host, what, errno);
+    return false;
+}
+
+bool ConnectTo(int family, int type, int protocol, const sockaddr* address, socklen_t size, Socket* out)
+{
+    const int fd = socket(family, type, protocol);
+    if (fd < 0)
+        return false;
+    const timeval send = { 15, 0 }, receive = { 30, 0 };
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &send, sizeof(send));   // connect's too, on Linux
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &receive, sizeof(receive));
+    if (connect(fd, address, size) != 0) {
+        const int error = errno;
+        close(fd);
+        errno = error;
+        return false;
+    }
+    out->fd = fd;
+    return true;
+}
+
+#if defined(SMB_PLATFORM_PS3)
+CriticalSection g_netLock;   // the library has one place for a host's addresses
+
+bool Connect(const char* host, Socket* out)
+{
+    std::vector<sockaddr_in> addresses;
+    {
+        ScopedLock lock(g_netLock);
+        static bool ready = false;   // from then on until the game ends
+        if (!ready) {
+            errno = 0;
+            const int result = netInitialize();
+            if (result != 0) {
+                Log_Printf(g_engineLog, "The network can't be used (error %08x)", (unsigned)result);
+                return false;
+            }
+            ready = true;
+        }
+        const hostent* found = gethostbyname(host);
+        if (!found) {
+            errno = h_errno;
+            return Failed(host, "its address can't be found; is the console online?");
+        }
+        for (int i = 0; found->h_addrtype == AF_INET && found->h_addr_list[i]; ++i) {
+            sockaddr_in a;
+            memset(&a, 0, sizeof(a));
+            a.sin_len = sizeof(a);
+            a.sin_family = AF_INET;
+            a.sin_port = htons(80);
+            memcpy(&a.sin_addr, found->h_addr_list[i], sizeof(a.sin_addr));
+            addresses.push_back(a);
+        }
+    }
+    for (const sockaddr_in& a : addresses)
+        if (ConnectTo(AF_INET, SOCK_STREAM, IPPROTO_TCP, (const sockaddr*)&a, sizeof(a), out))
+            return true;
+    return Failed(host, "can't connect");
+}
+#else
 bool Connect(const char* host, Socket* out)
 {
     addrinfo hints = {}, *found = nullptr;
     hints.ai_socktype = SOCK_STREAM;
     if (getaddrinfo(host, "80", &hints, &found) != 0)
-        return false;
-    for (addrinfo* a = found; a && out->fd < 0; a = a->ai_next) {
-        const int fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-        if (fd < 0)
-            continue;
-        const timeval send = { 15, 0 }, receive = { 30, 0 };
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &send, sizeof(send));   // connect's too
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &receive, sizeof(receive));
-        if (connect(fd, a->ai_addr, a->ai_addrlen) == 0)
-            out->fd = fd;
-        else
-            close(fd);
-    }
+        return Failed(host, "its address can't be found");
+    for (addrinfo* a = found; a && out->fd < 0; a = a->ai_next)
+        ConnectTo(a->ai_family, a->ai_socktype, a->ai_protocol, a->ai_addr, a->ai_addrlen, out);
+    const int error = errno;
     freeaddrinfo(found);
-    return out->fd >= 0;
+    errno = error;
+    return out->fd >= 0 || Failed(host, "can't connect");
 }
+#endif
 
 // The value of a header, or "".
 std::string Header(const std::string& headers, const char* name)
@@ -93,7 +163,7 @@ bool Http_PostForm(const char* host, const char* path, const char* userAgent, co
     for (size_t sent = 0; sent < request.size();) {
         const ssize_t n = send(socket.fd, request.data() + sent, request.size() - sent, MSG_NOSIGNAL);
         if (n <= 0)
-            return false;
+            return Failed(host, "the request can't be sent");
         sent += (size_t)n;
     }
     std::string answer;
@@ -102,7 +172,7 @@ bool Http_PostForm(const char* host, const char* path, const char* userAgent, co
     for (;;) {
         const ssize_t n = recv(socket.fd, block, sizeof(block), 0);
         if (n < 0)
-            return false;
+            return Failed(host, "the answer broke off");
         if (n == 0)
             break;
         answer.append(block, (size_t)n);
@@ -117,8 +187,10 @@ bool Http_PostForm(const char* host, const char* path, const char* userAgent, co
                 break;
         }
     }
-    if (headersEnd == std::string::npos || answer.compare(0, 7, "HTTP/1.") != 0 || answer.compare(8, 4, " 200") != 0)
+    if (headersEnd == std::string::npos || answer.compare(0, 7, "HTTP/1.") != 0 || answer.compare(8, 4, " 200") != 0) {
+        Log_Printf(g_engineLog, "%s answered: %s", host, answer.substr(0, std::min(answer.find('\r'), (size_t)60)).c_str());
         return false;
+    }
     const std::string headers = answer.substr(0, headersEnd + 2), content = answer.substr(headersEnd + 4);
     const std::string length = Header(headers, "Content-Length");
     if (strcasecmp(Header(headers, "Transfer-Encoding").c_str(), "chunked") == 0) {
