@@ -8,8 +8,7 @@
 
 #include "GPUState.h"
 #include "Texture.h"
-#include <windows.h>
-
+#include "platform/PlatformThread.h"
 namespace SMB_1 {
 
 class RenderLayer;
@@ -56,7 +55,7 @@ public:
     GPUState           m_state;            // +0x10 reset by 0x004f1e70
     RenderLayer*       m_nextLayer = nullptr; // +0x34c
     RenderLayer*       m_prevLayer = nullptr; // +0x350
-    CRITICAL_SECTION   m_lock;             // +0x354
+    Platform::CriticalSection m_lock;      // +0x354
     float              m_color[4];         // +0x36c white (DAT_006f8d8c)
     float              m_shaderParam = 0;  // +0x37c x of the pixel shader's vShaderParams
     int                m_enabled = 1;      // +0x380 (name guessed)

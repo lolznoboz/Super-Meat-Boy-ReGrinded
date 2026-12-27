@@ -104,9 +104,8 @@ void Graphics::EndFrame()
 void Graphics::Clear(const Color& c, int flags)
 {
     auto to8 = [](float v) { return (unsigned)(int)(v * 255.0f) & 0xff; };   // _ftol, as the original
-    D3DCOLOR color = D3DCOLOR_ARGB(to8(c.a), to8(c.r), to8(c.g), to8(c.b));
-    DWORD d3dFlags = (flags & 2) | ((flags & 5) != 0 ? D3DCLEAR_TARGET : 0);
-    g_d3dGraphics->Device()->Clear(0, nullptr, d3dFlags, color, 1.0f, 0);
+    uint32_t color = to8(c.a) << 24 | to8(c.r) << 16 | to8(c.g) << 8 | to8(c.b);
+    Platform::Gfx_Clear((flags & 5) != 0, (flags & 2) != 0, color);
 }
 
 // 0x004f22a0
@@ -234,7 +233,7 @@ void Graphics::PopMatrix()
 void Graphics::SetTexGenMatrix(int slot, const Matrix44& m)
 {
     static const int kRegisters[16] = { 4, 7, 10, 13, 16, 19, 22, 25, 28, 30, 32, 34, 36, 38, 40, 42 };
-    g_d3dGraphics->Device()->SetVertexShaderConstantF(kRegisters[slot], m.m, 3);
+    Platform::Gfx_SetVertexConstants(kRegisters[slot], m.m, 3);
 }
 
 // 0x004f2dc0
@@ -301,10 +300,9 @@ void Graphics::SetFogEnabled(int enabled)
 // 0x004f2b80 -> 0x006289f0
 void Graphics::SetDepthFog(const float* p)
 {
-    IDirect3DDevice9* dev = g_d3dGraphics->Device();
-    dev->SetPixelShaderConstantF(4, p, 1);
+    Platform::Gfx_SetPixelConstants(4, p, 1);
     float c[4] = { p[4], p[5], 0.0f, 0.0f };
-    dev->SetPixelShaderConstantF(5, c, 1);
+    Platform::Gfx_SetPixelConstants(5, c, 1);
 }
 
 // 0x004f2690
@@ -324,7 +322,7 @@ void Graphics::SetMatrixMode(int mode)
 // 0x004f2d00
 void Graphics::SetPixelConstant(int reg, const float* value)
 {
-    g_d3dGraphics->Device()->SetPixelShaderConstantF(reg, value, 1);
+    Platform::Gfx_SetPixelConstants(reg, value, 1);
 }
 
 // 0x004f2390. The original holds a lock (DAT_0070b5b0) for the whole call.

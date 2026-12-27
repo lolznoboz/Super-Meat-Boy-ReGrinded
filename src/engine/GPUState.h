@@ -11,7 +11,7 @@ namespace SMB_1 { class Texture; }
 struct VertexBuffer;
 struct VertexDeclaration;
 struct VertexStream;
-struct IUnknown;
+namespace Platform { struct GfxShader; }
 
 // Dirty bits (+0xb8)
 enum GPUStateDirty : uint32_t
@@ -90,8 +90,8 @@ struct GPUState
 
     VertexBuffer*      streams[MAX_STREAMS];   // +0x000
     void*              indices;                // +0x040 TODO: IndexBuffer
-    IUnknown*          vertexShader;           // +0x044
-    IUnknown*          pixelShader;            // +0x048
+    Platform::GfxShader* vertexShader;          // +0x044
+    Platform::GfxShader* pixelShader;           // +0x048
     SMB_1::Texture*    texture;                // +0x04c (sampler 0 only on PC)
     uint8_t            unk50[0x1c];            // +0x050
     VertexDeclaration* declaration;            // +0x06c

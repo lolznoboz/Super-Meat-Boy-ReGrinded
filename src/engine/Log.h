@@ -3,10 +3,10 @@
 // Two logs are open while the game runs: the engine log
 // (UserData/TommunismEngine.log, g_engineLog) and the game log
 // (UserData/SMBLog.log, g_gameLog). Each line is written as
-// <indent tabs><message>\n and also sent to OutputDebugString.
+// <indent tabs><message>\n and also sent to the debugger.
 #pragma once
 
-#include <windows.h>
+#include "platform/PlatformThread.h"
 
 class File;
 
@@ -33,7 +33,7 @@ private:
     File*            m_file;     // +0x00
     int              m_enabled;  // +0x04
     int              m_indent;   // +0x08
-    CRITICAL_SECTION m_lock;     // +0x0c   (sizeof(Log) == 0x24)
+    Platform::CriticalSection m_lock;   // +0x0c   (sizeof(Log) == 0x24)
 };
 
 extern Log* g_engineLog;   // DAT_00711788

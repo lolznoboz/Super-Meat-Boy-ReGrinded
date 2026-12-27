@@ -12,11 +12,12 @@
 #include "engine/Log.h"
 #include "engine/PopupMessage.h"
 #include "engine/Win32/File.h"
+#include "platform/PlatformFile.h"
 
-#include <windows.h>
-
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+#include <algorithm>
 
 namespace SMB_1 {
 
@@ -159,16 +160,13 @@ void SMBReplayManager::ReadList()
     delete[] m_entries;
     m_entries = nullptr;
     // The profile is always signed in and ready on the PC.
-    m_files = new std::vector<std::string>();
-    WIN32_FIND_DATAA found;
-    HANDLE find = FindFirstFileA("UserData/*.rpl", &found);
-    if (find != INVALID_HANDLE_VALUE) {
-        do {
-            if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-                m_files->push_back(found.cFileName);
-        } while (FindNextFileA(find, &found));
-        FindClose(find);
-    }
+    m_files = new std::vector<std::string>(Platform::File_List("UserData", ".rpl"));
+    // In the order Windows finds them.
+    std::sort(m_files->begin(), m_files->end(), [](const std::string& a, const std::string& b) {
+        return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(), [](char x, char y) {
+            return toupper((unsigned char)x) < toupper((unsigned char)y);
+        });
+    });
     m_entries = new ReplayListEntry[m_files->size() + 1];
     for (size_t i = 0; i < m_files->size(); ++i) {
         ReplayListEntry& entry = m_entries[i];
@@ -177,26 +175,23 @@ void SMBReplayManager::ReadList()
         // replay is unusable, the icon byte, 2 bytes and 4 bytes.
         uint8_t header[0x18] = {};
         bool read = false;
-        FILE* file = fopen(path.c_str(), "rb");
-        if (file) {
-            read = fread(header, 1, sizeof(header), file) == sizeof(header);
-            fclose(file);
+        if (Platform::ReadFile* file = Platform::File_OpenRead(path.c_str())) {
+            read = Platform::File_ReadAt(file, 0, header, sizeof(header)) == sizeof(header);
+            Platform::File_Close(file);
         }
         memcpy(entry.name, header, 16);
         entry.name[15] = 0;
         entry.icon = header[0x11];
         entry.broken = (!read || header[0x10] == 0) ? 1 : 0;
         // 0x004545c0: the file's time.
-        WIN32_FILE_ATTRIBUTE_DATA data;
-        if (GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &data)) {
-            SYSTEMTIME time;
-            FileTimeToSystemTime(&data.ftLastWriteTime, &time);
-            entry.month = time.wMonth;
-            entry.day = time.wDay;
-            entry.year = time.wYear;
-            entry.unk1a[0] = time.wHour;
-            entry.unk1a[1] = time.wMinute;
-            entry.unk1a[2] = time.wSecond;
+        Platform::FileTime time;
+        if (Platform::File_Time(path.c_str(), &time)) {
+            entry.month = (uint16_t)time.month;
+            entry.day = (uint16_t)time.day;
+            entry.year = (uint16_t)time.year;
+            entry.unk1a[0] = (uint16_t)time.hour;
+            entry.unk1a[1] = (uint16_t)time.minute;
+            entry.unk1a[2] = (uint16_t)time.second;
         }
     }
 }
@@ -343,14 +338,14 @@ static void OnDeleteKey(KeyState* key, void* arg)
     PopupMessage_Show(desc);
 }
 
-// 0x004d1920 (WinUserProfile slot 14, 0x004567b0: DeleteFileA on
+// 0x004d1920 (WinUserProfile slot 14, 0x004567b0: DeleteFile on
 // UserData/<name>).
 void SMBReplayManager::DeleteSelected()
 {
     if (!m_files || m_files->empty())
         return;
     std::string path = "UserData/" + (*m_files)[m_top];
-    DeleteFileA(path.c_str());
+    Platform::File_Delete(path.c_str());
     m_top = 0;
     m_selection = 0;
     PopupMessage_Finish(1);   // 0x00454ca0

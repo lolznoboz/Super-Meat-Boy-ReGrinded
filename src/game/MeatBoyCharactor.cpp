@@ -9,9 +9,8 @@
 #include "../engine/Engine.h"
 #include "../engine/Log.h"
 #include "../engine/Win32/File.h"
+#include "platform/PlatformTime.h"
 
-#include <windows.h>
-#include <mmsystem.h>
 
 #include <assert.h>
 #include <stdlib.h>
@@ -262,21 +261,23 @@ void MeatBoyCharactor::LoadProps(const std::string& libraryPath)
     memset(p.vec2, 0, sizeof(p.vec2));
     memset(p.vec4, 0, sizeof(p.vec4));
     int version = 0;
-    file.Read(&version, 4);
+    file.ReadValue(version);
     for (int i = 0; i < 11; ++i)
-        file.Read(&p.values[i], 4);
+        file.ReadValue(p.values[i]);
 
     auto readVectors = [&](int numVec2, int numVec4) {
         for (int i = 0; i < numVec2; ++i)
-            file.Read(p.vec2[i], 8);
+            for (int k = 0; k < 2; ++k)
+                file.ReadF32LE(p.vec2[i][k]);
         for (int i = 0; i < numVec4; ++i)
-            file.Read(p.vec4[i], 12);
+            for (int k = 0; k < 3; ++k)
+                file.ReadF32LE(p.vec4[i][k]);
     };
     auto readExtra = [&](int count) {
         // The file order is +0x9d0, +0x9c8, +0x9cc, +0x9d4, +0x9d8.
         float* order[5] = { &p.extra[2], &p.extra[0], &p.extra[1], &p.extra[3], &p.extra[4] };
         for (int i = 0; i < count; ++i)
-            file.Read(order[i], 4);
+            file.ReadF32LE(*order[i]);
     };
 
     if (version < 5) {
@@ -374,7 +375,7 @@ MeatBoyCharactor* CloneCharacter(const MeatBoyCharactor& source, int cloneIndex)
 // 0x004ea1b0
 MeatBoyCharactor* CreateCharacter(int type, int secondPlayer, int notListed)
 {
-    DWORD start = timeGetTime();
+    uint32_t start = Platform::Time_Ms();
     // The subclass constructors: each passes its library (and its type,
     // except DefaultMeatBoy, which stores 0).
     bool isDefault = strcmp(LibraryName(type), LibraryName(CHAR_MEATBOY)) == 0 && type != CHAR_SPRINTMEATBOY;
@@ -383,7 +384,7 @@ MeatBoyCharactor* CreateCharacter(int type, int secondPlayer, int notListed)
     c->Initialize();
     if (!notListed)
         CharacterList().push_back(c);
-    DWORD end = timeGetTime();
+    uint32_t end = Platform::Time_Ms();
     // The original unindents here with no matching indent, so the log's
     // indent level drops by one for every character loaded.
     Log::Unindent(g_engineLog);

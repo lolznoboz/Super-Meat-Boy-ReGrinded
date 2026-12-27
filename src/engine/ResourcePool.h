@@ -7,9 +7,10 @@
 // grows by 50, and guards the table with a lock.
 #pragma once
 
+#include "platform/PlatformThread.h"
+
 #include <stdint.h>
 #include <string.h>
-#include <mutex>
 #include <vector>
 
 class ResourcePool
@@ -32,7 +33,7 @@ public:
     void  Untrack(void* resource);                     // 0x00509060
 
 private:
-    mutable std::recursive_mutex m_lock;   // +0x00
+    mutable Platform::RecursiveMutex m_lock;   // +0x00
     std::vector<Slot> m_slots;   // +0x30 count, +0x40 data
 };
 

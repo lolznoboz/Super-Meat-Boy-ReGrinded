@@ -8,8 +8,6 @@
 // on, at a point that differs from run to run.
 #pragma once
 
-#include <windows.h>
-
 struct LoaderJobDesc
 {
     void (*func)(void* arg);   // +0x00

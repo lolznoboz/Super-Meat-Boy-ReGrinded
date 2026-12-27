@@ -35,11 +35,10 @@
 #include "engine/Window.h"
 #include "engine/Win32/File.h"
 #include "engine/Win32/UserProfile.h"
+#include "platform/PlatformWindow.h"
 
 #include <stdlib.h>
 #include <string.h>
-#include <windows.h>
-
 namespace SMB_1 {
 
 static void OnMuteKey(KeyState* key, void*);   // 0x00468110
@@ -64,7 +63,7 @@ int g_oldSaveFound = 0;
 static void ShowError(const char* msg)
 {
     Log_Printf(g_engineLog, "ERROR: %s", msg);
-    MessageBoxA(g_window ? g_window->Handle() : nullptr, msg, "Error", MB_ICONERROR);
+    Platform::Window_ShowError(g_window ? g_window->Handle() : nullptr, "Error", msg);
 }
 
 // 0x00466900

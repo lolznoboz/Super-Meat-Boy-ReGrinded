@@ -845,7 +845,7 @@ static void SetVisible(FlashTextField* field, int visible)
 static void SetText(FlashTextField* field, const wchar_t* text)
 {
     if (field)
-        field->SetText(L"%s", text);
+        field->SetText(L"%ls", text);
 }
 
 static void SetEntry(FlashElement* element, int entry)

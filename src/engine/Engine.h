@@ -1,8 +1,10 @@
 // Tommunism engine core (Src\Engine.cpp).
 #pragma once
 
-#include <windows.h>
+#include "platform/PlatformThread.h"
+
 #include <stdint.h>
+#include <atomic>
 #include <string>
 
 class GameInterface;
@@ -15,8 +17,8 @@ struct EngineParams
     int            show;           // [2]
     int            noGame;         // [3] 1 = run without a game object
     GameInterface* game;           // [4]
-    HINSTANCE      instance;       // [5]
-    HWND           externalHwnd;   // [6] only read when createWindow != 1
+    void*          instance;       // [5] the system's handle of the program
+    void*          externalHwnd;   // [6] only read when createWindow != 1
 };
 
 // Detail level forced on the command line or picked by the startup render
@@ -82,7 +84,7 @@ private:
 
     void WaitForFrame();            // 0x004f8fe0
     void StepTiming();              // the fixed-step part of 0x004f96e0
-    static DWORD WINAPI LoadingThreadMain(void* param);   // 0x004f9340
+    static void LoadingThreadMain(void* param);   // 0x004f9340
     void Update();                  // 0x004f96e0
     void Render();                  // 0x004f90c0
 
@@ -110,11 +112,11 @@ public:
     GameInterface* Game() const { return m_game; }
 private:
     float          m_minFrameTime = 0.0f;      // +0x84
-    HWND           m_hwnd = nullptr;           // +0x8c
+    void*          m_hwnd = nullptr;           // +0x8c
 
     // The loading thread (globals in the original).
-    volatile long  m_loadingThreadRunning = 0; // DAT_0070befc
-    HANDLE         m_loadingThread = nullptr;  // DAT_0070bf34
+    std::atomic<int> m_loadingThreadRunning{ 0 };   // DAT_0070befc
+    Platform::ThreadHandle* m_loadingThread = nullptr;   // DAT_0070bf34
     void         (*m_loadingDraw)() = nullptr;
 
     // Command-line switches.

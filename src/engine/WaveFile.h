@@ -5,10 +5,9 @@
 // through three 100 KB buffers.
 #pragma once
 
+#include "platform/PlatformThread.h"
+
 #include <stdint.h>
-#include <condition_variable>
-#include <mutex>
-#include <thread>
 
 class File;
 
@@ -100,11 +99,11 @@ private:
     // and refill thread (Win32 events), here standard C++ ones.
     struct Stream
     {
-        std::mutex              lock;
-        std::mutex              eventLock;
-        std::condition_variable event;
+        Platform::Mutex              lock;
+        Platform::Mutex              eventLock;
+        Platform::ConditionVariable event;
         bool                    signaled = false;   // an auto-reset event
-        std::thread             thread;
+        Platform::Thread             thread;
         void Signal();
         void Wait();
     };

@@ -12,24 +12,13 @@ namespace {
 RenderLayer* g_firstLayer = nullptr;   // DAT_0070b660
 RenderLayer* g_lastLayer = nullptr;    // DAT_0070b664
 
-struct LayerListLock   // DAT_0070b684
+Platform::CriticalSection& ListLock()   // DAT_0070b684
 {
-    LayerListLock()  { InitializeCriticalSection(&cs); }
-    CRITICAL_SECTION cs;
-};
-
-CRITICAL_SECTION& ListLock()
-{
-    static LayerListLock lock;
-    return lock.cs;
+    static Platform::CriticalSection lock;
+    return lock;
 }
 
-struct ScopedLock
-{
-    explicit ScopedLock(CRITICAL_SECTION& c) : cs(c) { EnterCriticalSection(&cs); }
-    ~ScopedLock() { LeaveCriticalSection(&cs); }
-    CRITICAL_SECTION& cs;
-};
+using Platform::ScopedLock;
 
 void Unlink(RenderLayer* layer)
 {
@@ -81,7 +70,6 @@ void Swap(RenderLayer* a, RenderLayer* b)
 RenderLayer::RenderLayer()
 {
     m_state.Reset();
-    InitializeCriticalSection(&m_lock);
     for (float& c : m_color)
         c = 1.0f;
 }
@@ -89,7 +77,6 @@ RenderLayer::RenderLayer()
 RenderLayer::~RenderLayer()
 {
     RenderLayer_Remove(this);
-    DeleteCriticalSection(&m_lock);
 }
 
 // 0x004f4010

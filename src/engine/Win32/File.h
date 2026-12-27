@@ -1,7 +1,7 @@
 // Engine file stream (Src\Win32\File.cpp).
 //
 // A File is one of:
-//   - a Win32 handle, read with ReadFile             (no source flag)
+//   - an open file of the system's                   (no source flag)
 //   - a caller-supplied memory block                 (FILE_MEMORY)
 //   - the whole file read into memory at open        (FILE_PRELOADED): read
 //     mode files under 5 MB, or any file opened with FILE_PRELOAD
@@ -13,9 +13,11 @@
 //     FILE_IN_OVERRIDE
 #pragma once
 
-#include <windows.h>
+#include "platform/PlatformFile.h"
+
 #include <stdint.h>
 #include <string.h>
+#include <type_traits>
 
 class FilePackage;
 struct OverrideFile;
@@ -46,6 +48,15 @@ struct FileDesc
     const char* tempExt = "TMP";        // +0x28
 };
 
+// Copies a number from the machine's byte order to little-endian, or back.
+inline void SwapToLittleEndian(const void* src, void* dst, size_t size)
+{
+    const uint16_t one = 1;
+    const bool little = *(const uint8_t*)&one == 1;
+    for (size_t i = 0; i < size; ++i)
+        ((uint8_t*)dst)[i] = ((const uint8_t*)src)[little ? i : size - 1 - i];
+}
+
 class File
 {
 public:
@@ -60,7 +71,16 @@ public:
     uint32_t Read(void* dst, uint32_t size);
     // 0x00454460: writes to a handle file.
     void     Write(const void* src, uint32_t size);
-    template <class T> bool ReadValue(T& v) { return Read(&v, sizeof(T)) == sizeof(T); }
+    // A number or enum, little-endian as in all of the game's files.
+    template <class T> bool ReadValue(T& v)
+    {
+        static_assert(std::is_arithmetic<T>::value || std::is_enum<T>::value, "one value at a time");
+        uint8_t b[sizeof(T)];
+        const bool whole = Read(b, sizeof(T)) == sizeof(T);
+        if (whole)
+            SwapToLittleEndian(b, &v, sizeof(T));
+        return whole;
+    }
     // Little-endian values put together byte by byte, so the reading does
     // not depend on the machine's byte order.
     bool ReadU16LE(uint16_t& v)
@@ -109,12 +129,11 @@ public:
 
     uint32_t Size() const     { return m_size; }
     uint32_t Position() const { return m_pos; }
-    // 0x00454140 / 0x00454120 / 0x00454100: seek, tell, rewind. Handle
-    // files move the Win32 file pointer.
+    // 0x00454140 / 0x00454120 / 0x00454100: seek, tell, rewind. Files
+    // of the system's move its file pointer.
     void     Seek(uint32_t pos);
     uint32_t Tell() const;
     void     Rewind() { Seek(0); }
-    HANDLE   Handle() const   { return m_handle; }
     uint32_t Flags() const    { return m_flags; }
     const uint8_t* Data() const { return m_data; }
 
@@ -125,16 +144,13 @@ public:
     static bool IsAudioPath(const char* path);
 
 private:
-    HANDLE       m_handle;          // +0x00
+    Platform::FileStream* m_handle; // +0x00
     uint32_t     m_size;            // +0x04
     uint32_t     m_flags;           // +0x08
     uint8_t*     m_data;            // +0x0c  FILE_MEMORY / FILE_PRELOADED
     uint32_t     m_pos;             // +0x10
     uint32_t     m_packageOffset;   // +0x14  FILE_IN_PACKAGE
-    FILETIME     m_writeTime;       // +0x18
+    // +0x18: when it was last written; nothing reads that
     FilePackage* m_package;         // +0x20  (sizeof(File) == 0x24 in the original)
     const OverrideFile* m_override = nullptr;   // FILE_IN_OVERRIDE
 };
-
-// Serialises CreateFileA calls (DAT_00711e34).
-extern CRITICAL_SECTION g_fileOpenLock;

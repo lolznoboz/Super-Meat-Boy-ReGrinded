@@ -29,7 +29,7 @@ VoiceSlot* FreeVoiceSlot()
 // 0x0052fb60: destroys `voice` and frees its slot.
 void DestroyVoice(Platform::AudioVoice* voice)
 {
-    std::lock_guard<std::recursive_mutex> lock(XAudio_VoiceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
     for (VoiceSlot& slot : g_voices) {
         if (slot.voice == voice) {
             Platform::Audio_DestroyVoice(voice);
@@ -40,9 +40,9 @@ void DestroyVoice(Platform::AudioVoice* voice)
 
 } // namespace
 
-std::recursive_mutex& XAudio_VoiceLock()
+Platform::RecursiveMutex& XAudio_VoiceLock()
 {
-    static std::recursive_mutex lock;
+    static Platform::RecursiveMutex lock;
     return lock;
 }
 
@@ -94,7 +94,7 @@ XAudioCue::XAudioCue(const AudioCueDesc& desc)
 XAudioCue::~XAudioCue()
 {
     {
-        std::lock_guard<std::recursive_mutex> lock(XAudio_VoiceLock());
+        std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
         for (VoiceSlot& slot : g_voices) {
             if (slot.sound != this || !slot.voice)
                 continue;
@@ -129,7 +129,7 @@ void XAudioCue::FillBuffer(Platform::AudioBuffer* buffer, VoiceSlot* slot, const
 // 0x00530ad0
 void XAudioCue::Play(int volume, SoundInstance* instance)
 {
-    std::lock_guard<std::recursive_mutex> lock(XAudio_VoiceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
     if (!Platform::Audio_IsOpen())
         return;
     if (m_flags & AUDIOCUE_MUSIC)
@@ -189,7 +189,7 @@ void XAudioCue::OnBufferEnd(void* context)
 // 0x005308e0
 void XAudio_ReleaseInstance(SoundInstance* instance)
 {
-    std::lock_guard<std::recursive_mutex> lock(XAudio_VoiceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
     VoiceSlot* slot = instance->voice;
     instance->position = nullptr;
     if (slot && slot->instance == instance && slot->voice) {
@@ -203,7 +203,7 @@ void XAudio_ReleaseInstance(SoundInstance* instance)
 // 0x00530d10
 void XAudio_StopInstance(SoundInstance* instance)
 {
-    std::lock_guard<std::recursive_mutex> lock(XAudio_VoiceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
     VoiceSlot* slot = instance ? instance->voice : nullptr;
     if (!slot)
         return;
@@ -220,7 +220,7 @@ void XAudio_StopInstance(SoundInstance* instance)
 // 0x00530c70
 void XAudio_SetInstanceVolume(SoundInstance* instance, int volume)
 {
-    std::lock_guard<std::recursive_mutex> lock(XAudio_VoiceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
     if (instance && instance->voice && instance->voice->voice)
         Platform::Audio_SetVoiceVolume(instance->voice->voice, (float)volume / 100.0f);
 }
@@ -246,7 +246,7 @@ void XAudio_ReapFinished()
 // 0x00530a40
 void XAudio_MuteAll()
 {
-    std::lock_guard<std::recursive_mutex> lock(XAudio_VoiceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
     for (VoiceSlot& slot : g_voices) {
         if (!slot.voice)
             continue;
@@ -258,7 +258,7 @@ void XAudio_MuteAll()
 // 0x00530db0
 void XAudio_UnmuteAll()
 {
-    std::lock_guard<std::recursive_mutex> lock(XAudio_VoiceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
     for (VoiceSlot& slot : g_voices) {
         if (slot.voice)
             Platform::Audio_SetVoiceVolume(slot.voice, slot.savedVolume);
@@ -268,7 +268,7 @@ void XAudio_UnmuteAll()
 // 0x005307c0
 void XAudio_DestroyAllVoices()
 {
-    std::lock_guard<std::recursive_mutex> lock(XAudio_VoiceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
     for (VoiceSlot& slot : g_voices) {
         if (!slot.voice)
             continue;

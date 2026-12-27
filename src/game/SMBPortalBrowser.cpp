@@ -12,12 +12,11 @@
 #include "engine/UITextField.h"
 #include "engine/VertexBuffer.h"
 #include "engine/Window.h"
+#include "platform/PlatformThread.h"
 
 #include <algorithm>
-#include <chrono>
 #include <math.h>
 #include <stdio.h>
-#include <thread>
 
 namespace SMB_1 {
 
@@ -730,7 +729,7 @@ void SMBLevelPortalInterface::Render()
     }
     if (m_loading && m_loadingClip) {
         m_loadingClip->Render();
-        std::this_thread::sleep_for(std::chrono::milliseconds(3));   // Sleep(3)
+        Platform::Thread_Sleep(3);   // Sleep(3)
     }
     if (m_padUsed) {
         // These hardly light up, so the arrow points at them.

@@ -14,7 +14,7 @@ namespace SMB_1 {
 static void PutText(FlashTextField* field, const wchar_t* text)
 {
     if (field)
-        field->SetText(L"%s", text);   // 0x00503c90
+        field->SetText(L"%ls", text);   // 0x00503c90
 }
 
 // 0x004bcd10

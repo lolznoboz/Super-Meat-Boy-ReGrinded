@@ -19,8 +19,6 @@
 #include "engine/Win32/UserProfile.h"
 #include "platform/PlatformDisplay.h"
 
-#include <windows.h>
-
 #include <utility>
 #include <vector>
 

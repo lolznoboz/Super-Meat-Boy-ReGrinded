@@ -3,6 +3,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 
 static wchar_t*  g_locText = nullptr;    // DAT_00711794: all kept strings, back to back
 static wchar_t** g_locRows = nullptr;    // DAT_00711798: one pointer per row
@@ -31,8 +32,12 @@ void LocalizedText_Load(const char* path)
     desc.path = path;
     File file(desc);
     uint32_t bytes = file.Size();
-    wchar_t* text = (wchar_t*)malloc(bytes);
-    file.Read(text, bytes);
+    // UTF-16, little-endian; a wchar_t can be larger than that.
+    wchar_t* text = (wchar_t*)malloc((bytes / 2) * sizeof(wchar_t));
+    std::vector<uint8_t> raw(bytes);
+    file.Read(raw.data(), bytes);
+    for (uint32_t i = 0; i < bytes / 2; ++i)
+        text[i] = (wchar_t)(raw[i * 2] | raw[i * 2 + 1] << 8);
 
     // The original asks Steam for the game language here
     // (ISteamApps::GetCurrentGameLanguage). No Steam yet: English.

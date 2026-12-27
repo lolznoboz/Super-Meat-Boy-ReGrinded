@@ -2,13 +2,11 @@
 #include "engine/Engine.h"
 #include "engine/Win32/File.h"
 #include "platform/PlatformHttp.h"
+#include "platform/PlatformThread.h"
 
-#include <chrono>
-#include <mutex>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <thread>
 
 namespace SMB_1 {
 
@@ -240,7 +238,7 @@ const char kPath[] = "/getLevel.php";
 const char kUserAgent[] = "Tommunism";
 const size_t kMaxReply = 16 * 1024 * 1024;
 
-std::mutex& g_tokenLock = *new std::mutex;    // never destroyed: a question
+Platform::Mutex& g_tokenLock = *new Platform::Mutex;    // never destroyed: a question
 std::string& g_token = *new std::string;      // may outlive main. DAT_007098a0
 
 std::string Escape(const std::string& text)
@@ -270,7 +268,7 @@ std::string Number(int value)
 // 0x0045e010: the token, asked for once.
 std::string Token(bool renew)
 {
-    std::lock_guard<std::mutex> lock(g_tokenLock);
+    std::lock_guard<Platform::Mutex> lock(g_tokenLock);
     if (g_token.empty() || renew) {
         g_token.clear();
         std::string reply;
@@ -287,7 +285,7 @@ std::string Token(bool renew)
 PortalRequest::Ref PortalRequest::Send(const Form& form)
 {
     Ref request = std::make_shared<PortalRequest>();
-    std::thread([request, form] { request->Run(form); }).detach();
+    Platform::Thread([request, form] { request->Run(form); }).detach();
     return request;
 }
 
@@ -319,7 +317,7 @@ void PortalRequest::Run(Form form)
 void PortalRequest::Wait() const
 {
     while (!Finished())
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        Platform::Thread_Sleep(5);
 }
 
 PortalRequest::Ref Portal_AskChapter(int chapterId)

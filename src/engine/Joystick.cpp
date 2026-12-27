@@ -7,8 +7,7 @@
 #include "Log.h"
 #include "platform/PlatformInput.h"
 
-#include <windows.h>
-#include <mmsystem.h>
+#include "platform/PlatformTime.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -205,9 +204,9 @@ static PadSource g_padSources[Platform::PAD_MAX];
 static int   g_padPolls = 0;        // DAT_0070ca58
 static int   g_padInUse = -1;       // the source read into g_pads[0]
 static bool  g_padChosen = false;   // it was used, not just plugged in
-static DWORD g_padLastPress = 0;    // when a button of it last went down
+static uint32_t g_padLastPress = 0;    // when a button of it last went down
 static int   g_padNext = -1;        // a source about to take over
-static DWORD g_padNextSince = 0;
+static uint32_t g_padNextSince = 0;
 static bool  g_promptPad = false;   // the menus show the pad, not the keyboard
 static int   g_padReading = -1;     // the source a pad is being read from
 
@@ -221,7 +220,7 @@ static Platform::PadState g_padStates[Platform::PAD_MAX];
 // Programs that turn a Sony pad into an Xbox pad leave both in sight, and
 // both report each press. A second pad takes over only when the one in use
 // is not pressed within this many milliseconds.
-static const DWORD kTwinPadMs = 80;
+static const uint32_t kTwinPadMs = 80;
 
 // 0x0052dc90: a stick's reading, nothing inside XInput's dead zone of
 // 7849 (the original compares the square, 6.16068e7).
@@ -326,9 +325,9 @@ static void ApplyReading(int source, Joystick& pad, int player)
     ReadStick(in.rightX, in.rightY, pad.m_rightStick);
     // DAT_0070cb10: one clock for all the pads, as in the original.
     // (One for each player.)
-    static DWORD lastPolls[2] = { timeGetTime(), timeGetTime() };
-    DWORD& lastPoll = lastPolls[player];
-    DWORD now = timeGetTime();
+    static uint32_t lastPolls[2] = { Platform::Time_Ms(), Platform::Time_Ms() };
+    uint32_t& lastPoll = lastPolls[player];
+    uint32_t now = Platform::Time_Ms();
     int elapsed = (int)(now - lastPoll);
     // TODO: DAT_0070b3fc (a fixed step) replaces `elapsed` when set.
 
@@ -395,7 +394,7 @@ static const char* PadKindName(Platform::PadKind kind)
     }
 }
 
-static void UsePad(int source, DWORD now)
+static void UsePad(int source, uint32_t now)
 {
     g_padInUse = source;
     g_padChosen = true;
@@ -405,7 +404,7 @@ static void UsePad(int source, DWORD now)
 }
 
 // Which pad is in use, after a reading of all of them.
-static void ChoosePad(DWORD now)
+static void ChoosePad(uint32_t now)
 {
     if (g_padInUse >= 0 && !g_padSources[g_padInUse].connected) {
         g_padInUse = -1;
@@ -442,9 +441,9 @@ static void ChoosePad(DWORD now)
 // The same with two players: a pad nobody has goes to the one without, when
 // a button of it is pressed. One that only repeats the presses of a pad
 // already taken is left alone (see kTwinPadMs).
-static void ChoosePads(DWORD now)
+static void ChoosePads(uint32_t now)
 {
-    static DWORD lastPress[2] = {};
+    static uint32_t lastPress[2] = {};
     static uint32_t lastMask[2] = {};
     for (int p = 0; p < 2; ++p) {
         int& pad = g_splitPad[p];
@@ -515,11 +514,11 @@ void Input_PollPads()
     }
     // Without a pad the buttons still held are let go.
     if (g_split) {
-        ChoosePads(timeGetTime());
+        ChoosePads(Platform::Time_Ms());
         ApplyReading(g_splitPad[0], g_pads[0], 0);
         return;
     }
-    ChoosePad(timeGetTime());
+    ChoosePad(Platform::Time_Ms());
     ApplyReading(g_padInUse, g_pads[0], 0);
 }
 

@@ -1,5 +1,4 @@
 // Src\Input.cpp / Src\DIDevices.cpp / Src\Keyboard.cpp (keyboard part)
-#define DIRECTINPUT_VERSION 0x0800
 #include <stdlib.h>
 #include "Input.h"
 #include "Joystick.h"
@@ -10,16 +9,12 @@
 #include "Log.h"
 #include "Window.h"
 
-#include <windows.h>
-#include <dinput.h>
-#include <mmsystem.h>
+#include "platform/PlatformKeyboard.h"
+#include "platform/PlatformTime.h"
+
 #include <string.h>
 
 Keyboard* g_keyboard = nullptr;   // DAT_0070b6c0
-
-static IDirectInput8A*       g_directInput = nullptr;   // DAT_0070ca50
-static IDirectInputDevice8A* g_diKeyboard = nullptr;    // DAT_0070cb08
-static HWND                  g_helperWindow = nullptr;  // DAT_0070ca54
 
 // DAT_00695438: the DirectInput scan code (DIK_*) of each engine key code.
 static const uint8_t kKeyScanCodes[KEY_COUNT] = {
@@ -112,26 +107,8 @@ void Input_StepKey(KeyState& key, bool down, int elapsedMs)
 // callback, which creates the keyboard and mouse once).
 void Input_Init()
 {
-    HMODULE instance = GetModuleHandleA(nullptr);
-    WNDCLASSEXA wc = {};
-    wc.cbSize = sizeof(wc);
-    wc.lpfnWndProc = DefWindowProcA;
-    wc.lpszClassName = "TOMMUNISMENGINE_HELPERWIN";
-    wc.hInstance = instance;
-    RegisterClassExA(&wc);
-    g_helperWindow = CreateWindowExA(0, "TOMMUNISMENGINE_HELPERWIN", "HELPERWIN", WS_OVERLAPPEDWINDOW,
-                                     CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
-                                     HWND_MESSAGE, nullptr, instance, nullptr);
-    if (FAILED(DirectInput8Create(instance, DIRECTINPUT_VERSION, IID_IDirectInput8A,
-                                  (void**)&g_directInput, nullptr)))
+    if (!Platform::Keyboard_Open())
         FatalError("Couldn't create the DirectInput interface");
-    if (SUCCEEDED(g_directInput->CreateDevice(GUID_SysKeyboard, &g_diKeyboard, nullptr))) {
-        g_diKeyboard->SetDataFormat(&c_dfDIKeyboard);
-        // The original asks for exclusive access (1) on the helper window
-        // and polls only while the game window is in front; background
-        // non-exclusive access gives the same result and always succeeds.
-        g_diKeyboard->SetCooperativeLevel(g_helperWindow, DISCL_NONEXCLUSIVE | DISCL_BACKGROUND);
-    }
     new Mouse();   // 0x0051d370
     new Keyboard();
 }
@@ -140,29 +117,16 @@ void Input_Init()
 void Input_Shutdown()
 {
     delete g_mouse;
-    if (g_diKeyboard) {
-        g_diKeyboard->Unacquire();
-        g_diKeyboard->Release();
-        g_diKeyboard = nullptr;
-    }
-    if (g_directInput) {
-        g_directInput->Release();
-        g_directInput = nullptr;
-    }
-    if (g_helperWindow) {
-        DestroyWindow(g_helperWindow);
-        UnregisterClassA("TOMMUNISMENGINE_HELPERWIN", GetModuleHandleA(nullptr));
-        g_helperWindow = nullptr;
-    }
+    Platform::Keyboard_Close();
 }
 
 // The keys as they were last read, for the second player.
-static BYTE  g_keysRead[256];
-static bool  g_keysFresh = false;
+static uint8_t g_keysRead[256];
+static bool    g_keysFresh = false;
 
 // The rest of 0x0052ecc0: one reading into `kb`, calling its callbacks.
 // True when a key went down.
-static bool ApplyKeys(Keyboard* kb, const BYTE* keys, int elapsed)
+static bool ApplyKeys(Keyboard* kb, const uint8_t* keys, int elapsed)
 {
     // The original loops over 0x100 codes, reading the table past its 0x90
     // entries; those extra slots only repeat real keys.
@@ -182,9 +146,7 @@ static bool ApplyKeys(Keyboard* kb, const BYTE* keys, int elapsed)
     }
     if (anyPressed) {
         kb->m_anyState = kb->m_anyState != 0 ? KEYSTATE_HELD : KEYSTATE_PRESSED;
-        // 0x0052dd50 turns the scan code into a character (MapVirtualKey).
-        UINT vk = MapVirtualKeyA(pressedScan, MAPVK_VSC_TO_VK);
-        kb->m_lastChar = (uint8_t)MapVirtualKeyA(vk, MAPVK_VK_TO_CHAR);
+        kb->m_lastChar = Platform::Keyboard_Char(pressedScan);   // 0x0052dd50
         kb->m_lastKey = pressedKey;
         kb->m_anyDown = 1;
         if (kb->m_anyKeyCallback)
@@ -201,22 +163,18 @@ static bool ApplyKeys(Keyboard* kb, const BYTE* keys, int elapsed)
     return anyPressed;
 }
 
-static const BYTE kNoKeys[256] = {};
+static const uint8_t kNoKeys[256] = {};
 
 // 0x0052ecc0
 static void PollKeyboard()
 {
     Keyboard* kb = g_keyboard;
     g_keysFresh = false;
-    if (!kb || !g_diKeyboard || !g_window || GetForegroundWindow() != g_window->Handle())
-        return;
-    if (FAILED(g_diKeyboard->Poll()) && FAILED(g_diKeyboard->Acquire()))
-        return;
-    if (FAILED(g_diKeyboard->GetDeviceState(sizeof(g_keysRead), g_keysRead)))
+    if (!kb || !g_window || !Platform::Keyboard_Read(g_window->Handle(), g_keysRead))
         return;
     g_keysFresh = true;
-    static DWORD lastPoll = timeGetTime();   // DAT_0070cb28
-    DWORD now = timeGetTime();
+    static uint32_t lastPoll = Platform::Time_Ms();   // DAT_0070cb28
+    uint32_t now = Platform::Time_Ms();
     const bool mine = Input_KeyboardPlayer() == 0;
     if (ApplyKeys(kb, mine ? g_keysRead : kNoKeys, (int)(now - lastPoll)))
         Input_KeyboardUsed(0);   // not in the original
@@ -228,8 +186,8 @@ void Input_ReadSecondPlayer(Joystick& pad, Keyboard& keyboard)
     Input_ReadSecondPad(pad);
     if (!g_keysFresh)
         return;
-    static DWORD lastPoll = timeGetTime();
-    DWORD now = timeGetTime();
+    static uint32_t lastPoll = Platform::Time_Ms();
+    uint32_t now = Platform::Time_Ms();
     const bool theirs = Input_KeyboardPlayer() == 1;
     if (ApplyKeys(&keyboard, theirs ? g_keysRead : kNoKeys, (int)(now - lastPoll)))
         Input_KeyboardUsed(1);

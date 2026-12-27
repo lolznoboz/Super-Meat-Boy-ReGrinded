@@ -3,14 +3,13 @@
 #include "engine/GameLocalizedText.h"
 #include "engine/Log.h"
 #include "platform/PlatformInput.h"
+#include "platform/PlatformWindow.h"
 #include "PalettePreload.h"
 #include "SuperMeatBoy.h"
 
 #include <string.h>
-#include <windows.h>
-
-// 0x004f1c00
-int WINAPI WinMain(HINSTANCE instance, HINSTANCE /*prev*/, LPSTR commandLine, int /*show*/)
+// 0x004f1c00 (WinMain; the system's own entry is in the platform layer)
+int Game_Main(void* instance, const char* commandLine)
 {
     // "-buildloc" (exactly) builds the localisation data and quits.
     if (commandLine && strcmp(commandLine, "-buildloc") == 0) {

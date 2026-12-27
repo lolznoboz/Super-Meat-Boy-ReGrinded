@@ -17,6 +17,45 @@ SMB_1::TextEmitterFont* g_font = nullptr;   // DAT_0070c108
 
 namespace SMB_1 {
 
+// The font file is used where it was read. On a big-endian machine its
+// numbers are put into the machine's order first.
+static uint32_t Swap(uint8_t* data, size_t size)
+{
+    uint8_t number[4] = {};
+    SwapToLittleEndian(data, number, size);
+    memcpy(data, number, size);
+    uint32_t v = 0;
+    if (size == 4)
+        memcpy(&v, number, 4);
+    return v;
+}
+
+static void SwapFont(uint8_t* data, uint32_t size)
+{
+    // Block types: 1 info, 2 common, 3 pages, 4 chars, 5 kerning.
+    for (uint32_t offset = 4; offset + 5 <= size;) {
+        const int type = data[offset];
+        uint8_t* block = data + offset + 5;
+        const uint32_t length = Swap(data + offset + 1, 4);
+        if (length > size - offset - 5)
+            break;
+        if (type == 2) {
+            for (int i = 0; i < 5; ++i)
+                Swap(block + i * 2, 2);
+        } else if (type == 4) {
+            for (uint32_t at = 0; at + sizeof(FontGlyph) <= length; at += sizeof(FontGlyph)) {
+                Swap(block + at, 4);
+                for (int i = 0; i < 7; ++i)
+                    Swap(block + at + 4 + i * 2, 2);
+            }
+        } else if (type == 5) {
+            for (uint32_t at = 0; at + 2 <= length; at += 2)
+                Swap(block + at, 2);
+        }
+        offset += 5 + length;
+    }
+}
+
 // 0x004f4bf0
 TextEmitterFont::TextEmitterFont(const char* path)
 {
@@ -26,6 +65,7 @@ TextEmitterFont::TextEmitterFont(const char* path)
     uint32_t size = file.Size();
     m_data = (uint8_t*)malloc(size);
     file.Read(m_data, size);
+    SwapFont(m_data, size);
 
     // Walk the blocks: header(4), then { type(1), size(4), data(size) }.
     uint32_t offset = 5;
@@ -87,7 +127,7 @@ int16_t TextEmitterFont::Kerning(uint16_t first, uint16_t second) const
     if (m_hasKerning != 1)
         return 0;
     const uint16_t* pairs = (const uint16_t*)m_kerning;
-    uint16_t count = pairs[0] / 6;
+    uint16_t count = (uint16_t)*(const uint32_t*)m_kerning / 6;
     for (uint16_t i = 0; i < count; ++i)
         if (pairs[i * 3 + 2] == first && pairs[i * 3 + 3] == second)
             return (int16_t)pairs[i * 3 + 4];

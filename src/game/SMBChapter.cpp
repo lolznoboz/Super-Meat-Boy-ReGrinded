@@ -22,12 +22,9 @@
 #include "engine/Log.h"
 #include "engine/PropertiesFile.h"
 
-#include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <chrono>
-#include <thread>
 
 namespace SMB_1 {
 
@@ -766,7 +763,7 @@ void SMBChapter::ReloadMusic()
     m_bossMusicPlaying.Stop();
     m_menuRetro.Stop();
     m_menuNormal.Stop();
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));   // Sleep(10)
+    Platform::Thread_Sleep(10);   // Sleep(10)
     FreeMusicCues();
     PropertiesFile file;
     if (ReadChapterFile(m_chapter, &file)) {
@@ -842,7 +839,7 @@ void SMBChapter::PreloadBossIntro()
     if (m_chapter >= 7)
         return;
     DropBossIntro();
-    m_bossIntroThread = std::thread([this] { LoadBossIntro(); });
+    m_bossIntroThread = Platform::Thread([this] { LoadBossIntro(); });
 }
 
 void SMBChapter::WaitBossIntro()

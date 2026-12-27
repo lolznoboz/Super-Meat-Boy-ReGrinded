@@ -2,7 +2,8 @@
 // Src\D3DVertexBuffer.cpp, Src\D3DVertexDeclaration.cpp).
 #pragma once
 
-#include <d3d9.h>
+#include "platform/PlatformGraphics.h"
+
 #include <stdint.h>
 
 // Creation block for VertexBuffer_Create (0x1c bytes).
@@ -24,33 +25,27 @@ struct VertexBuffer
     uint16_t                stride;        // +0x0c
     uint32_t                frequencyType; // +0x10
     uint32_t                frequency;     // +0x14
-    IDirect3DVertexBuffer9* d3d;           // +0x18
+    Platform::GfxBuffer*    d3d;           // +0x18
     int                     lockCount = 0; // +0x1c
     bool                    dynamic = false;
     void*                   lockedData = nullptr;
-    ~VertexBuffer() { if (d3d) d3d->Release(); }
+    ~VertexBuffer() { Platform::Gfx_DestroyBuffer(d3d); }
 };
 
 // 0x00515d70 (D3D side 0x00628c20)
 VertexBuffer* VertexBuffer_Create(const VertexBufferDesc& desc);
 
-// One vertex element (0x10 bytes). A list ends with stream 0xff.
-struct VertexElement
-{
-    uint8_t  stream;      // +0x00
-    uint16_t offset;      // +0x02
-    uint32_t usage;       // +0x04 VE_POSITION ...
-    uint32_t format;      // +0x08 VF_FLOAT1 ...
-    uint32_t usageIndex;  // +0x0c
-};
+// One vertex element (0x10 bytes): stream, offset, usage (VE_POSITION ...),
+// format (VF_FLOAT1 ...) and usage index. A list ends with stream 0xff.
+typedef Platform::GfxElement VertexElement;
 
-enum VertexUsage  { VE_POSITION = 0, VE_TEXCOORD = 1, VE_NORMAL = 2, VE_COLOR = 3 };
-enum VertexFormat { VF_FLOAT1 = 0, VF_FLOAT2 = 1, VF_FLOAT3 = 2, VF_FLOAT4 = 3, VF_COLOR = 4 };
+enum VertexUsage  { VE_POSITION = 0, VE_TEXCOORD = 1, VE_NORMAL = 2, VE_COLOR = 3 };   // GfxUsage
+enum VertexFormat { VF_FLOAT1 = 0, VF_FLOAT2 = 1, VF_FLOAT3 = 2, VF_FLOAT4 = 3, VF_COLOR = 4 };   // GfxElementFormat
 
 // SMB_1::VertexDeclaration (0x14 bytes).
 struct VertexDeclaration
 {
-    IDirect3DVertexDeclaration9* d3d = nullptr;   // +0x08
+    Platform::GfxLayout* d3d = nullptr;           // +0x08
     VertexElement* elements = nullptr;            // +0x0c (copy, end marker included)
     uint16_t numElements = 0;                     // +0x10
     ~VertexDeclaration();

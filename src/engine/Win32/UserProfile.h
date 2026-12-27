@@ -5,9 +5,8 @@
 // rebuilt.
 #pragma once
 
-#include <windows.h>
-
-class File;
+#include "engine/Win32/File.h"
+#include "platform/PlatformThread.h"
 
 namespace SMB_1 {
 
@@ -28,6 +27,20 @@ public:
     void  Read(File* file, void* dst, unsigned size);
     // slot 9 (0x004564f0)
     void  Write(File* file, const void* src, unsigned size);
+    // One number of the file, little-endian, through the two above.
+    template <class T> void ReadValue(File* file, T& v)
+    {
+        uint8_t b[sizeof(T)];
+        SwapToLittleEndian(&v, b, sizeof(T));   // stays as it is at the file's end
+        Read(file, b, sizeof(T));
+        SwapToLittleEndian(b, &v, sizeof(T));
+    }
+    template <class T> void WriteValue(File* file, const T& v)
+    {
+        uint8_t b[sizeof(T)];
+        SwapToLittleEndian(&v, b, sizeof(T));
+        Write(file, b, sizeof(T));
+    }
     // slot 10 (0x00456540): closes `file` and releases the lock.
     void  Close(File* file);
     // slot 17 (0x004565d0): whether UserData/<name> exists.
@@ -46,7 +59,7 @@ public:
     int              m_signedIn = 0;   // +0x04 set by slot 1 (sign in)
     int              m_ready = 1;      // +0x08
     int              m_index = -1;     // +0x10 user index
-    CRITICAL_SECTION m_lock;           // +0x1c
+    Platform::CriticalSection m_lock;           // +0x1c
 };
 
 // 0x00505030 with the current user (DAT_0070c0f8): the profile of the

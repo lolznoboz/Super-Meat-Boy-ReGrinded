@@ -9,10 +9,10 @@
 
 #include "engine/Audio.h"
 #include "engine/PropertiesFile.h"
+#include "platform/PlatformThread.h"
 
 #include <stdint.h>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace SMB_1 {
@@ -203,7 +203,7 @@ public:
     FlashLibraryInstance* m_introClip = nullptr;      // +0x2b8
     void LoadBossIntro();   // 0x00475660 with `preload` 1
     void WaitBossIntro();
-    std::thread m_bossIntroThread;        // DAT_0070a2f4
+    Platform::Thread m_bossIntroThread;        // DAT_0070a2f4
     std::string m_bossIntro;              // +0x2bc
     FlashLibrary*         m_bossIntroLibrary = nullptr;   // +0x2d4
     FlashLibraryInstance* m_bossIntroClip = nullptr;      // +0x2d8

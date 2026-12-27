@@ -1,7 +1,11 @@
-// Platform files: read-only access to files that stay open, and folder
-// listings. Used by the custom archives (engine/OverridePackages); the
-// original's own file code is still in engine/Win32/File.cpp. Only a
-// Windows backend exists (win32/PlatformFile_Win32.cpp).
+// Platform files: streams with a position (the engine's File, in
+// engine/Win32/File.cpp), read-only files that several threads read at once
+// (the custom archives, engine/OverridePackages) and folders.
+//
+// Paths are the game's: relative to its folder, with '/' or '\\', in any
+// case. A backend for a system whose files are case-sensitive finds them
+// whatever their case, and one whose game folder is read-only keeps
+// UserData/ elsewhere.
 #pragma once
 
 #include <stdint.h>
@@ -27,6 +31,44 @@ uint32_t  File_ReadAt(ReadFile* file, uint64_t offset, void* dst, uint32_t size)
 // `extension` (".dat", in any case), in alphabetical order, ignoring case.
 // Empty if there is no such folder.
 std::vector<std::string> File_List(const char* folder, const char* extension);
+
+// ---- Streams ----
+
+struct FileStream;   // an open file with a position
+
+enum FileOpenMode
+{
+    FILE_OPEN_READ = 0,     // the file must exist
+    FILE_OPEN_CREATE,       // read and write; made anew, emptied if it exists
+    FILE_OPEN_READWRITE,    // read and write; the file must exist
+};
+
+// Null if that fails, with the system's error code in *error and in *busy
+// whether trying again may help (someone else has the file open).
+FileStream* Stream_Open(const char* path, FileOpenMode mode, int* error, bool* busy);
+void        Stream_Close(FileStream* stream);
+uint32_t    Stream_Size(FileStream* stream);
+// Both return the number of bytes read or written.
+uint32_t    Stream_Read(FileStream* stream, void* dst, uint32_t size);
+uint32_t    Stream_Write(FileStream* stream, const void* src, uint32_t size);
+void        Stream_Seek(FileStream* stream, uint32_t position);
+uint32_t    Stream_Tell(FileStream* stream);
+
+// ---- Files and folders ----
+
+// True if the file at `path` can be opened for reading.
+bool File_CanRead(const char* path);
+bool File_Delete(const char* path);
+// Puts `from` in the place of `to`, whether or not there is one.
+bool File_Replace(const char* from, const char* to);
+
+// When a file was last written (UTC).
+struct FileTime
+{
+    int year = 0, month = 0, day = 0;
+    int hour = 0, minute = 0, second = 0;
+};
+bool File_Time(const char* path, FileTime* time);
 
 // Makes `folder` if there is none.
 void File_MakeFolder(const char* folder);

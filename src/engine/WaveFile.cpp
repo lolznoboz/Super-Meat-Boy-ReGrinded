@@ -101,7 +101,7 @@ WaveFile::WaveFile(const AudioCueDesc& desc)
             FillBuffers();
             m_streaming = 1;
             m_stream = new Stream;
-            m_stream->thread = std::thread(&WaveFile::StreamThread, this);   // 0x0044c1e0
+            m_stream->thread = Platform::Thread([this] { StreamThread(); });   // 0x0044c1e0
             return;   // streaming keeps the file open
         }
         Log_Printf(g_engineLog, "Creating Non Streaming File");
@@ -122,7 +122,7 @@ WaveFile::~WaveFile()
 {
     if (m_stream) {
         {
-            std::lock_guard<std::mutex> lock(m_stream->lock);
+            std::lock_guard<Platform::Mutex> lock(m_stream->lock);
             m_streaming = 0;
         }
         m_stream->Signal();
@@ -156,7 +156,7 @@ void WaveFile::NextStreamBuffer(const void** data, uint32_t* size)
         return;
     }
     {
-        std::lock_guard<std::mutex> lock(m_stream->lock);
+        std::lock_guard<Platform::Mutex> lock(m_stream->lock);
         *data = m_buffers[m_nextBuffer].data;
         *size = m_buffers[m_nextBuffer].size;
         if (++m_nextBuffer >= NUM_STREAM_BUFFERS)
@@ -188,7 +188,7 @@ void WaveFile::Rewind()
 {
     if (!m_streaming || !m_stream)
         return;
-    std::lock_guard<std::mutex> lock(m_stream->lock);
+    std::lock_guard<Platform::Mutex> lock(m_stream->lock);
     m_streamed = 0;
     m_nextBuffer = 0;
     m_file->Seek(m_streamStart);
@@ -198,7 +198,7 @@ void WaveFile::Rewind()
 void WaveFile::Stream::Signal()
 {
     {
-        std::lock_guard<std::mutex> l(eventLock);
+        std::lock_guard<Platform::Mutex> l(eventLock);
         signaled = true;
     }
     event.notify_one();
@@ -206,7 +206,7 @@ void WaveFile::Stream::Signal()
 
 void WaveFile::Stream::Wait()
 {
-    std::unique_lock<std::mutex> l(eventLock);
+    std::unique_lock<Platform::Mutex> l(eventLock);
     event.wait(l, [this] { return signaled; });
     signaled = false;
 }
@@ -217,7 +217,7 @@ void WaveFile::StreamThread()
     WaveFile* wave = this;
     while (wave->m_streaming == 1) {
         wave->m_stream->Wait();
-        std::lock_guard<std::mutex> lock(wave->m_stream->lock);
+        std::lock_guard<Platform::Mutex> lock(wave->m_stream->lock);
         if (wave->m_streaming == 0)
             break;
         wave->m_file->Seek(wave->m_streamStart + wave->m_streamed);

@@ -12,9 +12,17 @@ static void RegistryPath(char* buf, int index)
     sprintf(buf, "UserData//Reg%i.dat", index);
 }
 
-static uint32_t ValueSize(int32_t type)
+static bool Is64Bit(int32_t type)
 {
-    return (type == Registry::TYPE_INT64 || type == Registry::TYPE_OTHER64) ? 8 : 4;
+    return type == Registry::TYPE_INT64 || type == Registry::TYPE_OTHER64;
+}
+
+static void ReadEntryValue(File& file, Registry::Entry& e)
+{
+    if (Is64Bit(e.type))
+        file.ReadValue(e.value.i64);
+    else
+        file.ReadValue(e.value.i);   // a float's bits too
 }
 
 // 0x00455700
@@ -43,7 +51,7 @@ Registry::Registry(int index)
         e.value.i64 = 0;
         file.ReadValue(e.type);
         if (e.type >= TYPE_INT && e.type <= TYPE_OTHER64)
-            file.Read(&e.value, ValueSize(e.type));
+            ReadEntryValue(file, e);
     }
 }
 
@@ -98,17 +106,17 @@ void Registry::Save()
     desc.path = path;
     desc.mode = "wb+";
     File file(desc);
-    HANDLE h = file.Handle();
-    if (h == INVALID_HANDLE_VALUE)
-        return;
-    DWORD written = 0;
-    WriteFile(h, &m_count, 4, &written, nullptr);
-    WriteFile(h, &m_namesSize, 4, &written, nullptr);
-    WriteFile(h, m_names, m_namesSize, &written, nullptr);
+    file.WriteU32LE(m_count);
+    file.WriteU32LE(m_namesSize);
+    file.Write(m_names, m_namesSize);
     for (uint32_t i = 0; i < m_count; ++i) {
         const Entry& e = m_entries[i];
-        WriteFile(h, &e.type, 4, &written, nullptr);
-        if (e.type >= TYPE_INT && e.type <= TYPE_OTHER64)
-            WriteFile(h, &e.value, ValueSize(e.type), &written, nullptr);   // TODO: type 4 goes through 0x00454460
+        file.WriteU32LE((uint32_t)e.type);
+        if (Is64Bit(e.type)) {   // TODO: type 4 goes through 0x00454460
+            file.WriteU32LE((uint32_t)e.value.i64);
+            file.WriteU32LE((uint32_t)((uint64_t)e.value.i64 >> 32));
+        } else if (e.type >= TYPE_INT && e.type <= TYPE_OTHER64) {
+            file.WriteU32LE((uint32_t)e.value.i);
+        }
     }
 }

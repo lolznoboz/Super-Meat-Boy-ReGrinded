@@ -10,12 +10,15 @@
 //   char dirNames[];  char fileNames[];   (NUL separated, full paths)
 //   file data at absolute offsets
 // The whole archive is preloaded (FILE_PRELOAD), so files inside it are
-// served straight from memory.
+// served straight from memory. The two archives are 490 MB: on a console,
+// where that is too much, they stay on the disk (SMB_ARCHIVES_ON_DISK) and
+// files are read from there.
 #pragma once
 
 #include <stdint.h>
 
 class File;
+namespace Platform { struct ReadFile; }
 
 class FilePackage
 {
@@ -26,9 +29,10 @@ public:
 
     // 0x00459ee0: finds `path` (case-insensitive, '/' or '\'). On success
     // returns true with the file's size and offset in the archive.
-    bool Find(const char* path, uint32_t* size, uint32_t* offset, const uint8_t** data = nullptr) const;
+    bool Find(const char* path, uint32_t* size, uint32_t* offset) const;
 
-    File* Archive() const { return m_file; }
+    // Reads `size` bytes at `offset` in the archive.
+    void ReadAt(uint32_t offset, void* dst, uint32_t size) const;
 
 private:
     struct DirEntry  { uint32_t dirIndex, firstFile; };
@@ -43,6 +47,9 @@ private:
     char**     m_fileNamePtrs;// +0x18
     char*      m_dirNames;    // +0x1c
     char**     m_dirNamePtrs; // +0x20  (sizeof == 0x24)
+#if defined(SMB_ARCHIVES_ON_DISK)
+    Platform::ReadFile* m_disk = nullptr;
+#endif
 };
 
 extern FilePackage* g_gameData;    // DAT_00711e08  gamedata.dat

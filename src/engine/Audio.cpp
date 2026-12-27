@@ -3,11 +3,11 @@
 #include "XAudioWin.h"
 #include "Log.h"
 #include "platform/PlatformAudio.h"
+#include "platform/PlatformThread.h"
 
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
-#include <mutex>
 #include <vector>
 
 namespace SMB_1 {
@@ -20,9 +20,9 @@ namespace {
 int g_audioHeld = 0;   // DAT_0070bf98
 
 // DAT_0070c020: guards the device's lists.
-std::recursive_mutex& DeviceLock()
+Platform::RecursiveMutex& DeviceLock()
 {
-    static std::recursive_mutex lock;
+    static Platform::RecursiveMutex lock;
     return lock;
 }
 
@@ -37,7 +37,7 @@ struct LoadedSound
 
 struct SoundTable
 {
-    std::mutex               lock;
+    Platform::Mutex               lock;
     std::vector<LoadedSound> sounds;
 };
 
@@ -70,7 +70,7 @@ void ForgetMusicInstance(SoundInstance* instance)
 XAudioCue* FindSound(const char* path)
 {
     SoundTable& t = Sounds();
-    std::lock_guard<std::mutex> lock(t.lock);
+    std::lock_guard<Platform::Mutex> lock(t.lock);
     for (LoadedSound& s : t.sounds) {
         if (strcmp(s.path, path) == 0) {
             ++s.refCount;
@@ -84,7 +84,7 @@ XAudioCue* FindSound(const char* path)
 void AddSound(XAudioCue* sound, const char* path)
 {
     SoundTable& t = Sounds();
-    std::lock_guard<std::mutex> lock(t.lock);
+    std::lock_guard<Platform::Mutex> lock(t.lock);
     LoadedSound s = {};
     s.sound = sound;
     s.refCount = 1;
@@ -101,7 +101,7 @@ void ReleaseSound(XAudioCue* sound)
     SoundTable& t = Sounds();
     XAudioCue* dead = nullptr;
     {
-        std::lock_guard<std::mutex> lock(t.lock);
+        std::lock_guard<Platform::Mutex> lock(t.lock);
         for (size_t i = 0; i < t.sounds.size(); ++i) {
             LoadedSound& s = t.sounds[i];
             if (s.sound != sound)
@@ -159,21 +159,21 @@ Audio::~Audio()
 // 0x004fbba0
 void Audio::AddInstance(SoundInstance* instance, uint32_t flags)
 {
-    std::lock_guard<std::recursive_mutex> lock(DeviceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(DeviceLock());
     m_instances.push_back(Entry{ flags, instance, m_player });
 }
 
 // 0x004fbad0
 void Audio::AddEffect(AudioEffect* effect)
 {
-    std::lock_guard<std::recursive_mutex> lock(DeviceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(DeviceLock());
     m_effects.push_back(effect);
 }
 
 // 0x004fb730
 void Audio::DropEffectsOn(const SoundInstance* instance)
 {
-    std::lock_guard<std::recursive_mutex> lock(DeviceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(DeviceLock());
     if (!instance)
         return;
     for (size_t i = 0; i < m_effects.size();) {
@@ -212,7 +212,7 @@ void Audio::FreeInstance(SoundInstance* instance)
 // off the list as in the other Stop* functions.)
 void Audio::StopSounds(int positionedOnly)
 {
-    std::lock_guard<std::recursive_mutex> lock(DeviceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(DeviceLock());
     for (size_t i = 0; i < m_instances.size();) {
         Entry e = m_instances[i];
         bool stop;
@@ -233,7 +233,7 @@ void Audio::StopSounds(int positionedOnly)
 // 0x004fc420
 void Audio::StopOwner(const void* owner)
 {
-    std::lock_guard<std::recursive_mutex> lock(DeviceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(DeviceLock());
     for (size_t i = 0; i < m_instances.size();) {
         Entry e = m_instances[i];
         if (!e.instance || e.instance->owner != owner) {
@@ -249,7 +249,7 @@ void Audio::StopOwner(const void* owner)
 // 0x004fc590
 void Audio::StopAtPosition(const float* position)
 {
-    std::lock_guard<std::recursive_mutex> lock(DeviceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(DeviceLock());
     for (size_t i = 0; i < m_instances.size();) {
         Entry e = m_instances[i];
         if (!e.instance || e.instance->position != position) {
@@ -272,7 +272,7 @@ void Audio::SetListener(const float* position)
 // 0x004fca80
 void Audio::Update()
 {
-    std::lock_guard<std::recursive_mutex> lock(DeviceLock());
+    std::lock_guard<Platform::RecursiveMutex> lock(DeviceLock());
     XAudio_ReapFinished();   // 0x00530e40
 
     // The effects; finished ones the device owns are dropped.

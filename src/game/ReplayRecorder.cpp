@@ -7,6 +7,7 @@
 #include <vector>
 #include "engine/Engine.h"
 #include "engine/Win32/File.h"
+#include "platform/PlatformFile.h"
 
 namespace SMB_1 {
 
@@ -208,7 +209,7 @@ bool ReplayRecorder::Save(const char* levelName, int character) const
             PutF32(out, frame.position[1]);
         }
     }
-    CreateDirectoryA("UserData", nullptr);
+    Platform::File_MakeFolder("UserData");
     FileDesc desc;
     desc.path = path.c_str();
     desc.mode = "wb";

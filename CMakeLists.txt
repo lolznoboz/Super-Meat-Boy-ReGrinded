@@ -112,6 +112,11 @@ add_executable(SuperMeatBoy WIN32
     src/platform/win32/PlatformDisplay_Win32.cpp
     src/platform/win32/PlatformFile_Win32.cpp
     src/platform/win32/PlatformHttp_WinHttp.cpp
+    src/platform/win32/PlatformGraphics_D3D9.cpp
+    src/platform/win32/PlatformKeyboard_DirectInput.cpp
+    src/platform/win32/PlatformThread_Win32.cpp
+    src/platform/win32/PlatformTime_Win32.cpp
+    src/platform/win32/PlatformWindow_Win32.cpp
     src/engine/Camera.cpp
     src/engine/D3DGraphics.cpp
     src/engine/Engine.cpp

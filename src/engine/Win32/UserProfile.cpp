@@ -17,20 +17,18 @@ UserProfile* CurrentProfile()
 // 0x00456b10
 UserProfile::UserProfile(int slot)
 {
-    InitializeCriticalSection(&m_lock);
     m_ready = 1;
     g_profiles[slot] = this;
 }
 
 UserProfile::~UserProfile()
 {
-    DeleteCriticalSection(&m_lock);
 }
 
 // 0x00456340
 File* UserProfile::OpenFile(const char* name, int write)
 {
-    EnterCriticalSection(&m_lock);
+    m_lock.Enter();
     std::string path = std::string("UserData/") + name;
     FileDesc desc;
     desc.path = path.c_str();
@@ -59,7 +57,7 @@ void UserProfile::Write(File* file, const void* src, unsigned size)
 void UserProfile::Close(File* file)
 {
     delete file;
-    LeaveCriticalSection(&m_lock);
+    m_lock.Leave();
 }
 
 // 0x004565d0

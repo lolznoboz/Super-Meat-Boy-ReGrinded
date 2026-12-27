@@ -1,6 +1,7 @@
 // .dat archives. See FilePackage.h for the format.
 #include "FilePackage.h"
 #include "Win32/File.h"
+#include "platform/PlatformFile.h"
 
 #include <ctype.h>
 #include <stdlib.h>
@@ -16,7 +17,12 @@ FilePackage::FilePackage(const char* path)
     FileDesc desc;
     desc.path = path;
     desc.mode = "rb";
+#if defined(SMB_ARCHIVES_ON_DISK)
+    desc.flags = 2;
+    m_disk = Platform::File_OpenRead(path);
+#else
     desc.flags = 0x42;   // 2 | FILE_PRELOAD: the whole archive is read into memory
+#endif
     desc.noPackage = 0;
     m_file = new File(desc);
 
@@ -66,6 +72,18 @@ FilePackage::~FilePackage()
     free(m_fileNames);
     free(m_fileNamePtrs);
     delete m_file;
+#if defined(SMB_ARCHIVES_ON_DISK)
+    Platform::File_Close(m_disk);
+#endif
+}
+
+void FilePackage::ReadAt(uint32_t offset, void* dst, uint32_t size) const
+{
+#if defined(SMB_ARCHIVES_ON_DISK)
+    Platform::File_ReadAt(m_disk, offset, dst, size);
+#else
+    memcpy(dst, m_file->Data() + offset, size);
+#endif
 }
 
 static std::string ToLower(std::string s)
@@ -78,7 +96,7 @@ static std::string ToLower(std::string s)
 // 0x00459ee0: splits the path at its last '/' or '\', finds the directory,
 // then scans that directory's files (from firstFile on) for the full path.
 // Both compares are case-insensitive.
-bool FilePackage::Find(const char* path, uint32_t* size, uint32_t* offset, const uint8_t** data) const
+bool FilePackage::Find(const char* path, uint32_t* size, uint32_t* offset) const
 {
     std::string full = ToLower(path);
     std::string dir;
@@ -97,14 +115,10 @@ bool FilePackage::Find(const char* path, uint32_t* size, uint32_t* offset, const
         if (ToLower(m_fileNamePtrs[i]) == full) {
             *size = m_files[i].size;
             *offset = m_files[i].offset;
-            if (data)
-                *data = m_file->Data() + m_files[i].offset;
             return true;
         }
     }
     *size = 0;
     *offset = 0;
-    if (data)
-        *data = nullptr;
     return false;
 }

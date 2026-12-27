@@ -1,5 +1,5 @@
-// The local achievements and leaderboards. Plain C++ (no system calls), so
-// it works on any platform. Two files, little-endian whatever the machine:
+// The local achievements and leaderboards. The files go through
+// PlatformFile.h, so it works on any platform. Two files, little-endian whatever the machine:
 //
 // UserData/achievements.dat
 //   "SMBA", u32 version 1, u32 count, then for each
@@ -8,10 +8,10 @@
 //   "SMBL", u32 version 1, u32 count, then for each
 //   s32 board, u8 descending, u8 length + player, s32 score,
 //   u8 count + s32 details, s64 when
+#include "platform/PlatformFile.h"
 #include "platform/PlatformServices.h"
 
 #include <algorithm>
-#include <filesystem>
 #include <map>
 #include <stdio.h>
 #include <string.h>
@@ -75,14 +75,12 @@ struct Reader
 // False when there is no such file.
 bool ReadFile(const char* path, Reader* out)
 {
-    FILE* file = fopen(path, "rb");
+    FileStream* file = Stream_Open(path, FILE_OPEN_READ, nullptr, nullptr);
     if (!file)
         return false;
-    uint8_t buffer[4096];
-    size_t n;
-    while ((n = fread(buffer, 1, sizeof(buffer), file)) > 0)
-        out->data.insert(out->data.end(), buffer, buffer + n);
-    fclose(file);
+    out->data.resize(Stream_Size(file));
+    out->data.resize(Stream_Read(file, out->data.data(), (uint32_t)out->data.size()));
+    Stream_Close(file);
     return true;
 }
 
@@ -90,23 +88,22 @@ bool ReadFile(const char* path, Reader* out)
 void WriteFile(const char* path, const Writer& writer)
 {
     std::string temp = std::string(path) + ".tmp";
-    FILE* file = fopen(temp.c_str(), "wb");
+    FileStream* file = Stream_Open(temp.c_str(), FILE_OPEN_CREATE, nullptr, nullptr);
     if (!file)
         return;
-    bool good = fwrite(writer.data.data(), 1, writer.data.size(), file) == writer.data.size();
-    good = fclose(file) == 0 && good;
-    std::error_code error;
+    const uint32_t size = (uint32_t)writer.data.size();
+    bool good = Stream_Write(file, writer.data.data(), size) == size;
+    Stream_Close(file);
     if (good)
-        std::filesystem::rename(temp, path, error);
+        File_Replace(temp.c_str(), path);
     else
-        std::filesystem::remove(temp, error);
+        File_Delete(temp.c_str());
 }
 
 // A file that cannot be read is put aside, not written over.
 void PutAside(const char* path)
 {
-    std::error_code error;
-    std::filesystem::rename(path, std::string(path) + ".bad", error);
+    File_Replace(path, (std::string(path) + ".bad").c_str());
 }
 
 uint32_t Magic(const char* s)

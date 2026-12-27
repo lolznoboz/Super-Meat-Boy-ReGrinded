@@ -11,14 +11,12 @@
 #include <assert.h>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <ctype.h>
 #include <deque>
 #include <limits.h>
 #include <map>
 #include <math.h>
 #include <memory>
-#include <mutex>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -26,16 +24,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
-#include <thread>
 #include <time.h>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 #include <wchar.h>
-
-#include <windows.h>
-#include <mmsystem.h>
-#include <d3d9.h>
 
 #include "engine/Audio.h"
 #include "engine/AudioEffects.h"
@@ -70,5 +63,9 @@
 #include "platform/PlatformHttp.h"
 #include "platform/PlatformInput.h"
 #include "platform/PlatformServices.h"
+#include "platform/PlatformGraphics.h"
+#include "platform/PlatformThread.h"
+#include "platform/PlatformTime.h"
+#include "platform/PlatformWindow.h"
 #include "second/RaceLink.h"
 #include "second/SecondGame.h"

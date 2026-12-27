@@ -14,8 +14,8 @@
 #include "engine/Log.h"
 #include "engine/Win32/File.h"
 #include "engine/Win32/UserProfile.h"
-
-#include <windows.h>
+#include "platform/PlatformFile.h"
+#include "platform/PlatformThread.h"
 
 #include <math.h>
 #include <string.h>
@@ -144,7 +144,7 @@ void SMBChapterData::DeleteSave()
 {
     if (!File::Exists("UserData/savegame.dat", 0))   // 0x004544e0
         return;
-    DeleteFileA("UserData/savegame.dat");
+    Platform::File_Delete("UserData/savegame.dat");
     ReadSave();   // 0x0047a080
 }
 
@@ -422,28 +422,28 @@ void SMBChapterData::ReadSave()
 
     File* file = profile->OpenFile(kSaveName, 0);
     uint32_t magic = 0;
-    profile->Read(file, &magic, 4);
+    profile->ReadValue(file, magic);
     bool oldFormat = magic != kSaveMagic;
     if (oldFormat)
         file->Rewind();   // the old format has no magic
-    profile->Read(file, &m_flags, 4);
-    profile->Read(file, &m_chapterUnlocks, 4);
-    profile->Read(file, &m_deaths, 4);
-    profile->Read(file, &m_unk38a0, 4);
+    profile->ReadValue(file, m_flags);
+    profile->ReadValue(file, m_chapterUnlocks);
+    profile->ReadValue(file, m_deaths);
+    profile->ReadValue(file, m_unk38a0);
     for (ChapterRecord& rec : m_chapters) {
-        profile->Read(file, &rec.lightBeaten, 1);
-        profile->Read(file, &rec.darkBeaten, 1);
-        profile->Read(file, &rec.bandages, 1);
-        profile->Read(file, &rec.warpLevels, 1);
-        profile->Read(file, &rec.flags, 2);
-        profile->Read(file, &rec.warps, 1);
-        profile->Read(file, &rec.unk07, 1);
-        profile->Read(file, &rec.unk08, 4);
+        profile->ReadValue(file, rec.lightBeaten);
+        profile->ReadValue(file, rec.darkBeaten);
+        profile->ReadValue(file, rec.bandages);
+        profile->ReadValue(file, rec.warpLevels);
+        profile->ReadValue(file, rec.flags);
+        profile->ReadValue(file, rec.warps);
+        profile->ReadValue(file, rec.unk07);
+        profile->ReadValue(file, rec.unk08);
     }
     for (LevelRecord& r : m_levels) {
-        profile->Read(file, &r.time, 4);
-        profile->Read(file, &r.flags, 4);
-        profile->Read(file, &r.unk08, 4);
+        profile->ReadValue(file, r.time);
+        profile->ReadValue(file, r.flags);
+        profile->ReadValue(file, r.unk08);
     }
     profile->Close(file);
 
@@ -736,34 +736,34 @@ struct SaveSnapshot
     LevelRecord   levels[kNumLevelRecords];   // +0x88
 };
 
-static HANDLE g_saveThread = nullptr;   // DAT_0070a37c
+static Platform::ThreadHandle* g_saveThread = nullptr;   // DAT_0070a37c
 
 // 0x0047af60: writes the copy and frees it.
-static DWORD WINAPI WriteSave(void* param)
+static void WriteSave(void* param)
 {
     SaveSnapshot* save = static_cast<SaveSnapshot*>(param);
     UserProfile* profile = CurrentProfile();
     if (profile->IsSignedIn() && profile->m_ready == 1) {
         File* file = profile->OpenFile(kSaveName, 1);
         if (file) {
-            profile->Write(file, &save->flags, 4);
-            profile->Write(file, &save->chapterUnlocks, 4);
-            profile->Write(file, &save->deaths, 4);
-            profile->Write(file, &save->numLevels, 4);
+            profile->WriteValue(file, save->flags);
+            profile->WriteValue(file, save->chapterUnlocks);
+            profile->WriteValue(file, save->deaths);
+            profile->WriteValue(file, save->numLevels);
             for (const ChapterRecord& rec : save->chapters) {
-                profile->Write(file, &rec.lightBeaten, 1);
-                profile->Write(file, &rec.darkBeaten, 1);
-                profile->Write(file, &rec.bandages, 1);
-                profile->Write(file, &rec.warpLevels, 1);
-                profile->Write(file, &rec.flags, 2);
-                profile->Write(file, &rec.warps, 1);
-                profile->Write(file, &rec.unk07, 1);
-                profile->Write(file, &rec.unk08, 4);
+                profile->WriteValue(file, rec.lightBeaten);
+                profile->WriteValue(file, rec.darkBeaten);
+                profile->WriteValue(file, rec.bandages);
+                profile->WriteValue(file, rec.warpLevels);
+                profile->WriteValue(file, rec.flags);
+                profile->WriteValue(file, rec.warps);
+                profile->WriteValue(file, rec.unk07);
+                profile->WriteValue(file, rec.unk08);
             }
             for (const LevelRecord& r : save->levels) {
-                profile->Write(file, &r.time, 4);
-                profile->Write(file, &r.flags, 4);
-                profile->Write(file, &r.unk08, 4);
+                profile->WriteValue(file, r.time);
+                profile->WriteValue(file, r.flags);
+                profile->WriteValue(file, r.unk08);
             }
             profile->Close(file);
         }
@@ -772,7 +772,6 @@ static DWORD WINAPI WriteSave(void* param)
     // The saving notice goes (0x00463c60).
     if (g_cutSceneManager)
         g_cutSceneManager->m_loadingTime = 0;
-    return 0;
 }
 
 // 0x0047b250
@@ -793,11 +792,10 @@ void SMBChapterData::Save(int async)
     }
     // One save at a time: wait for the last one.
     if (g_saveThread) {
-        WaitForSingleObject(g_saveThread, INFINITE);   // 0x0044c350
-        CloseHandle(g_saveThread);
+        Platform::Thread_Wait(g_saveThread);   // 0x0044c350
+        Platform::Thread_Release(g_saveThread);
     }
-    DWORD id = 0;
-    g_saveThread = CreateThread(nullptr, 0, WriteSave, save, 0, &id);   // 0x0044c1e0
+    g_saveThread = Platform::Thread_Start(WriteSave, save, Platform::THREAD_NORMAL);   // 0x0044c1e0
     if (!g_saveThread)
         WriteSave(save);
     // The saving notice (0x00464730).

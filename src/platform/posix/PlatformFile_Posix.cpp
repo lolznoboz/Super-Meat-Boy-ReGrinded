@@ -1,0 +1,356 @@
+// Linux, PS4 and PS3 backend of PlatformFile.h.
+//
+// Where the files are:
+//   GameFolder()   gamedata.dat, resources/ ...  (the working directory on
+//                  Linux, the package's folder on the consoles)
+//   WriteFolder()  UserData/ and anything else the game writes
+// Both are "" or end in '/' (see PlatformPaths.h). A file is looked for in
+// the write folder first.
+#include "platform/PlatformFile.h"
+#include "platform/posix/PlatformPaths.h"
+
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include <algorithm>
+#if defined(SMB_PLATFORM_PS3)
+#include "platform/PlatformThread.h"
+#endif
+
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
+
+namespace Platform {
+
+namespace {
+
+// '\\' to '/', and "a//b" and "./a" to "a/b" and "a".
+std::string Clean(const char* path)
+{
+    std::string out;
+    for (const char* p = path; *p; ++p) {
+        char c = *p == '\\' ? '/' : *p;
+        if (c == '/' && !out.empty() && out.back() == '/')
+            continue;
+        out += c;
+    }
+    while (out.compare(0, 2, "./") == 0)
+        out.erase(0, 2);
+    return out;
+}
+
+bool Exists(const std::string& path)
+{
+    struct stat info;
+    return stat(path.c_str(), &info) == 0;
+}
+
+// The name in `folder` that is `name` in some other case; "" if none.
+std::string FindName(const std::string& folder, const std::string& name)
+{
+    std::string found;
+    DIR* dir = opendir(folder.empty() ? "." : folder.c_str());
+    if (!dir)
+        return found;
+    while (struct dirent* entry = readdir(dir)) {
+        if (strcasecmp(entry->d_name, name.c_str()) == 0) {
+            found = entry->d_name;
+            break;
+        }
+    }
+    closedir(dir);
+    return found;
+}
+
+// `path` below `root` as it is spelled there. What does not exist keeps
+// the spelling asked for; *exists tells.
+std::string Resolve(const std::string& root, const std::string& path, bool* exists)
+{
+    std::string full = root + path;
+    *exists = Exists(full);
+    if (*exists)
+        return full;
+    std::string at = path[0] == '/' ? "/" : root;
+    size_t from = path[0] == '/' ? 1 : 0;
+    while (from < path.size()) {
+        size_t slash = path.find('/', from);
+        std::string part = path.substr(from, slash == std::string::npos ? std::string::npos : slash - from);
+        if (!Exists(at + part)) {
+            std::string other = FindName(at, part);
+            if (other.empty())
+                return at + path.substr(from);
+            part = other;
+        }
+        at += part;
+        if (slash == std::string::npos)
+            break;
+        at += '/';
+        from = slash + 1;
+    }
+    *exists = true;
+    return at;
+}
+
+std::string ReadPath(const char* path)
+{
+    std::string clean = Clean(path);
+    bool exists = false;
+    if (clean[0] == '/')
+        return Resolve("", clean, &exists);
+    std::string written = Resolve(WriteFolder(), clean, &exists);
+    if (exists || strcmp(WriteFolder(), GameFolder()) == 0)
+        return written;
+    return Resolve(GameFolder(), clean, &exists);
+}
+
+std::string WritePath(const char* path)
+{
+    std::string clean = Clean(path);
+    bool exists = false;
+    return Resolve(clean[0] == '/' ? "" : WriteFolder(), clean, &exists);
+}
+
+void MakeFolders(const std::string& file)
+{
+    for (size_t slash = file.find('/', 1); slash != std::string::npos; slash = file.find('/', slash + 1))
+        mkdir(file.substr(0, slash).c_str(), 0777);
+}
+
+uint32_t ReadAll(int fd, void* dst, uint32_t size)
+{
+    uint32_t done = 0;
+    while (done < size) {
+        ssize_t n = read(fd, (char*)dst + done, size - done);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            break;
+        done += (uint32_t)n;
+    }
+    return done;
+}
+
+int Native(FileStream* stream)
+{
+    return (int)(intptr_t)stream - 1;   // a descriptor can be 0
+}
+
+} // namespace
+
+// ---- Streams: a stream is the descriptor plus one ----
+
+FileStream* Stream_Open(const char* path, FileOpenMode mode, int* error, bool* busy)
+{
+    int fd;
+    if (mode == FILE_OPEN_READ) {
+        fd = open(ReadPath(path).c_str(), O_RDONLY | O_BINARY);
+    } else {
+        std::string full = WritePath(path);
+        if (mode == FILE_OPEN_CREATE && WriteFolder()[0])
+            MakeFolders(full);
+        fd = open(full.c_str(), O_RDWR | O_BINARY | (mode == FILE_OPEN_CREATE ? O_CREAT | O_TRUNC : 0), 0666);
+    }
+    if (fd >= 0)
+        return (FileStream*)(intptr_t)(fd + 1);
+    if (error)
+        *error = errno;
+    if (busy)
+        *busy = errno == EMFILE || errno == EINTR;
+    return nullptr;
+}
+
+void Stream_Close(FileStream* stream)
+{
+    if (stream)
+        close(Native(stream));
+}
+
+uint32_t Stream_Size(FileStream* stream)
+{
+    struct stat info;
+    return fstat(Native(stream), &info) == 0 ? (uint32_t)info.st_size : 0;
+}
+
+uint32_t Stream_Read(FileStream* stream, void* dst, uint32_t size) { return ReadAll(Native(stream), dst, size); }
+
+uint32_t Stream_Write(FileStream* stream, const void* src, uint32_t size)
+{
+    uint32_t done = 0;
+    while (done < size) {
+        ssize_t n = write(Native(stream), (const char*)src + done, size - done);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            break;
+        done += (uint32_t)n;
+    }
+    return done;
+}
+
+void Stream_Seek(FileStream* stream, uint32_t position) { lseek(Native(stream), (off_t)position, SEEK_SET); }
+uint32_t Stream_Tell(FileStream* stream) { return (uint32_t)lseek(Native(stream), 0, SEEK_CUR); }
+
+// ---- Read-only files ----
+
+struct ReadFile
+{
+    int      fd;
+    uint64_t size;
+#if defined(SMB_PLATFORM_PS3)
+    CriticalSection lock;   // there is no pread
+#endif
+};
+
+bool File_Exists(const char* path)
+{
+    struct stat info;
+    return stat(ReadPath(path).c_str(), &info) == 0 && !S_ISDIR(info.st_mode);
+}
+
+ReadFile* File_OpenRead(const char* path)
+{
+    int fd = open(ReadPath(path).c_str(), O_RDONLY | O_BINARY);
+    if (fd < 0)
+        return nullptr;
+    struct stat info;
+    if (fstat(fd, &info) != 0 || S_ISDIR(info.st_mode)) {
+        close(fd);
+        return nullptr;
+    }
+    ReadFile* file = new ReadFile;
+    file->fd = fd;
+    file->size = (uint64_t)info.st_size;
+    return file;
+}
+
+void File_Close(ReadFile* file)
+{
+    if (!file)
+        return;
+    close(file->fd);
+    delete file;
+}
+
+uint64_t File_Size(const ReadFile* file) { return file->size; }
+
+uint32_t File_ReadAt(ReadFile* file, uint64_t offset, void* dst, uint32_t size)
+{
+#if defined(SMB_PLATFORM_PS3)
+    ScopedLock lock(file->lock);
+    if (lseek(file->fd, (off_t)offset, SEEK_SET) < 0)
+        return 0;
+    return ReadAll(file->fd, dst, size);
+#else
+    uint32_t done = 0;
+    while (done < size) {
+        ssize_t n = pread(file->fd, (char*)dst + done, size - done, (off_t)(offset + done));
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            break;
+        done += (uint32_t)n;
+    }
+    return done;
+#endif
+}
+
+// ---- Files and folders ----
+
+static void ListFolder(const std::string& folder, const char* extension, std::vector<std::string>* names)
+{
+    DIR* dir = opendir(folder.empty() ? "." : folder.c_str());
+    if (!dir)
+        return;
+    size_t extLen = strlen(extension);
+    while (struct dirent* entry = readdir(dir)) {
+        size_t len = strlen(entry->d_name);
+        if (len <= extLen || strcasecmp(entry->d_name + len - extLen, extension) != 0)
+            continue;
+        struct stat info;
+        if (stat((folder + "/" + entry->d_name).c_str(), &info) != 0 || S_ISDIR(info.st_mode))
+            continue;
+        bool known = false;
+        for (const std::string& name : *names)
+            known = known || strcasecmp(name.c_str(), entry->d_name) == 0;
+        if (!known)
+            names->push_back(entry->d_name);
+    }
+    closedir(dir);
+}
+
+std::vector<std::string> File_List(const char* folder, const char* extension)
+{
+    std::vector<std::string> names;
+    std::string clean = Clean(folder);
+    bool exists = false;
+    std::string first = Resolve(clean[0] == '/' ? "" : WriteFolder(), clean, &exists);
+    ListFolder(first, extension, &names);
+    if (clean[0] != '/' && strcmp(WriteFolder(), GameFolder()) != 0)
+        ListFolder(Resolve(GameFolder(), clean, &exists), extension, &names);
+    std::sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) {
+        return strcasecmp(a.c_str(), b.c_str()) < 0;
+    });
+    return names;
+}
+
+bool File_CanRead(const char* path)
+{
+    ReadFile* file = File_OpenRead(path);
+    File_Close(file);
+    return file != nullptr;
+}
+
+bool File_Delete(const char* path) { return unlink(WritePath(path).c_str()) == 0; }
+
+bool File_Replace(const char* from, const char* to)
+{
+    std::string source = WritePath(from), target = WritePath(to);
+#if defined(SMB_PLATFORM_PS3)
+    unlink(target.c_str());   // rename does not replace there
+#endif
+    return rename(source.c_str(), target.c_str()) == 0;
+}
+
+bool File_Time(const char* path, FileTime* out)
+{
+    struct stat info;
+    if (stat(ReadPath(path).c_str(), &info) != 0)
+        return false;
+    struct tm utc;
+    time_t when = info.st_mtime;
+    if (!gmtime_r(&when, &utc))
+        return false;
+    out->year = utc.tm_year + 1900;
+    out->month = utc.tm_mon + 1;
+    out->day = utc.tm_mday;
+    out->hour = utc.tm_hour;
+    out->minute = utc.tm_min;
+    out->second = utc.tm_sec;
+    return true;
+}
+
+void File_MakeFolder(const char* folder)
+{
+    std::string full = WritePath(folder);
+    if (WriteFolder()[0])
+        MakeFolders(full);
+    mkdir(full.c_str(), 0777);
+}
+
+bool File_CanWrite(const char* path)
+{
+    int fd = open(WritePath(path).c_str(), O_RDWR | O_CREAT, 0666);
+    if (fd < 0)
+        return false;
+    close(fd);
+    return true;
+}
+
+} // namespace Platform

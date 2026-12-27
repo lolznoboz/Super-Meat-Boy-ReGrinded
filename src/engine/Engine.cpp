@@ -25,10 +25,10 @@
 #include "Window.h"
 #include "platform/PlatformDisplay.h"
 #include "platform/PlatformFile.h"
+#include "platform/PlatformTime.h"
+#include "platform/PlatformWindow.h"
 
-#include <mmsystem.h>
 #include <math.h>
-#include <shellapi.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,8 +36,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-#pragma comment(lib, "winmm.lib")
 
 Engine* g_engine = nullptr;            // DAT_0070bf28
 int g_detailLevel = DETAIL_HIGH;       // DAT_00711ed4
@@ -60,9 +58,9 @@ std::string g_restartArguments;        // DAT_006f9138 (std::string)
 static char* g_scratch1K = nullptr;    // DAT_00711380 (also holds the window title)
 static char* g_scratch2K = nullptr;    // DAT_00711384
 
-static LARGE_INTEGER g_perfFrequency;  // DAT_0070bf78
-static LARGE_INTEGER g_perfStart;      // DAT_0070bf80
-static DWORD g_startTime;              // DAT_0070bf00
+static int64_t g_perfFrequency;        // DAT_0070bf78
+static int64_t g_perfStart;            // DAT_0070bf80
+static uint32_t g_startTime;           // DAT_0070bf00
 
 // Packs a resolution the way the original keeps it in one dword.
 struct Resolution
@@ -177,8 +175,8 @@ static const char* const kNewGameData = "new_gamedata.dat";
 // 0x004f6cd0
 Engine::Engine(const EngineParams& params)
 {
-    QueryPerformanceFrequency(&g_perfFrequency);
-    QueryPerformanceCounter(&g_perfStart);
+    g_perfFrequency = Platform::Time_TicksPerSecond();
+    g_perfStart = Platform::Time_Ticks();
     srand((unsigned)time(nullptr));   // 0x005d39b2(0) -> 0x005d5e0c
 
     g_scratch1K = (char*)malloc(0x1000);
@@ -337,7 +335,7 @@ Engine::Engine(const EngineParams& params)
     Input_Init();   // 0x00506540 (the input module, 0x38 bytes)
     Log::Unindent(g_engineLog);
     // 0x00512b90 (4 bytes), 0x004f2af0, 0x004f2320, 0x00458ea0, 0x00505040: TODO
-    g_startTime = timeGetTime();
+    g_startTime = Platform::Time_Ms();
 
     LocalizedText_Load("locdb.txt");
 
@@ -374,33 +372,21 @@ Engine::Engine(const EngineParams& params)
 // 0x004f8300
 Engine::~Engine()
 {
-    if (g_restartRequested) {
-        char exe[0x100];
-        GetModuleFileNameA(GetModuleHandleA(nullptr), exe, sizeof(exe));
-        SHELLEXECUTEINFOA info = {};
-        info.cbSize = sizeof(info);
-        info.hwnd = g_window ? g_window->Handle() : nullptr;
-        info.lpVerb = "open";
-        info.lpFile = exe;
-        info.lpParameters = g_restartArguments.c_str();
-        info.nShow = SW_SHOWDEFAULT;
-        ShellExecuteExA(&info);
-    }
+    if (g_restartRequested)
+        Platform::App_Restart(g_window ? g_window->Handle() : nullptr, g_restartArguments.c_str());
 }
 
 // 0x004f91d0
 bool Engine::Run()
 {
-    MSG msg;
-    PeekMessageA(&msg, nullptr, 0, 0, PM_NOREMOVE);
     bool keepRunning = true;
-    if (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) {
-        if (msg.message == WM_QUIT)
+    const Platform::WindowEvent event = Platform::Window_NextMessage();
+    if (event != Platform::WINDOW_NOTHING) {
+        if (event == Platform::WINDOW_QUIT)
             keepRunning = false;
         else if (m_game && m_game->QuitRequested())
             keepRunning = false;
-        TranslateMessage(&msg);
-        DispatchMessageA(&msg);
+        Platform::Window_Dispatch();
     } else if (m_game && m_game->QuitRequested()) {
         // No message waiting: the original takes the same branch as for a
         // message (dispatching what the first peek left in its unfilled
@@ -413,7 +399,7 @@ bool Engine::Run()
         // posts WM_QUIT on a match; probably Alt+F4. TODO with Input.cpp.
     }
     if (g_restartRequested == 1) {
-        PostQuitMessage(0);
+        Platform::Window_PostQuit();
         return keepRunning;
     }
     Frame();
@@ -429,15 +415,15 @@ static int64_t g_sinceLastStep = 0;
 // frame, then records the wait.
 void Engine::WaitForFrame()
 {
-    LARGE_INTEGER now;
+    int64_t now;
     int64_t micros;
     for (;;) {
-        QueryPerformanceCounter(&now);
-        micros = (now.QuadPart - g_perfStart.QuadPart) * 1000000 / g_perfFrequency.QuadPart;
+        now = Platform::Time_Ticks();
+        micros = (now - g_perfStart) * 1000000 / g_perfFrequency;
         if (micros > 0xffffffffLL)
             break;
         if (micros < 0x4114)
-            Sleep(0);
+            Platform::Thread_Yield();
         if (micros >= 0x411a)
             break;
     }
@@ -481,8 +467,8 @@ void Engine::StartLoadingThread(void (*draw)())
         return;
     m_loadingDraw = draw;
     m_loadingThreadRunning = 1;
-    DWORD id;
-    m_loadingThread = CreateThread(nullptr, 0, &Engine::LoadingThreadMain, this, 0, &id);   // 0x0044c1e0
+    Platform::Gfx_ReleaseThread();
+    m_loadingThread = Platform::Thread_Start(&Engine::LoadingThreadMain, this, Platform::THREAD_NORMAL);   // 0x0044c1e0
 }
 
 // 0x004f8470
@@ -490,8 +476,8 @@ void Engine::StopLoadingThread()
 {
     m_loadingThreadRunning = 0;
     if (m_loadingThread) {
-        WaitForSingleObject(m_loadingThread, INFINITE);
-        CloseHandle(m_loadingThread);
+        Platform::Thread_Wait(m_loadingThread);
+        Platform::Thread_Release(m_loadingThread);
         m_loadingThread = nullptr;
     }
     m_ticked = 0;
@@ -501,17 +487,16 @@ void Engine::StopLoadingThread()
 // only on the frames that step. Its step timing starts from the moment the
 // thread starts (its own counters), so the cutscene starts from its first
 // frame instead of jumping ahead by the time spent loading before it.
-DWORD WINAPI Engine::LoadingThreadMain(void* param)
+void Engine::LoadingThreadMain(void* param)
 {
     Engine* engine = static_cast<Engine*>(param);
-    LARGE_INTEGER frequency, last, now;
-    QueryPerformanceFrequency(&frequency);
-    QueryPerformanceCounter(&last);
+    const int64_t frequency = Platform::Time_TicksPerSecond();
+    int64_t last = Platform::Time_Ticks();
     int64_t accumulator = 0;    // time towards the next step
     int64_t sinceStep = 0;      // time since the last step
     while (engine->m_loadingThreadRunning == 1) {
-        QueryPerformanceCounter(&now);
-        int64_t micros = (now.QuadPart - last.QuadPart) * 1000000 / frequency.QuadPart;
+        const int64_t now = Platform::Time_Ticks();
+        int64_t micros = (now - last) * 1000000 / frequency;
         last = now;
         engine->WaitForFrame();               // 0x004f8fe0 keeps the engine clock going
         accumulator += micros;
@@ -539,7 +524,7 @@ DWORD WINAPI Engine::LoadingThreadMain(void* param)
     }
     // TODO: the original also sets a field of the graphics object
     // (+0x9c4 -> +0xb8) to -1 and signals an event (0x0044c4d0).
-    return 0;
+    Platform::Gfx_ReleaseThread();
 }
 
 // 0x004f96e0. The timing, input, the message box and the game's update are
@@ -765,7 +750,7 @@ float Engine::RunRenderTest()
     float elapsed = 0.0f;
     Log::Indent(g_engineLog);
     for (int frame = 0; frame < 10; ++frame) {
-        DWORD start = timeGetTime();
+        uint32_t start = Platform::Time_Ms();
         g->BeginFrame();
         g->RestoreBackBuffer();
         g->ClearPixelStages();
@@ -827,7 +812,7 @@ float Engine::RunRenderTest()
         g->Draw(g_fullscreenQuad, nullptr);
         g->EndFrame();
 
-        int ms = (int)(timeGetTime() - start);
+        int ms = (int)(Platform::Time_Ms() - start);
         elapsed = ms / 10.0f + total;
         total = elapsed;
         Log_Printf(g_engineLog, "Initial Render Test: %i", ms);

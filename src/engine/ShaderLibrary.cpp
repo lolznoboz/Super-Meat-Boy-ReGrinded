@@ -1,16 +1,12 @@
 // Src\D3DGraphics.cpp (shader fragment library) and Src\Shader.cpp
 #include "ShaderLibrary.h"
-#include "D3DGraphics.h"
 #include "Log.h"
 #include "ShaderFragments.h"
 #include "Win32/File.h"
 
-#include <d3dcompiler.h>
 #include <stdio.h>
 #include <string.h>
 #include <vector>
-
-#pragma comment(lib, "d3dcompiler.lib")
 
 static std::string ReadText(File& file)
 {
@@ -62,8 +58,7 @@ ShaderLibrary::ShaderLibrary(const char* fileName, Type type)
 ShaderLibrary::~ShaderLibrary()
 {
     for (auto& entry : m_cache)
-        if (entry.second)
-            entry.second->Release();
+        Platform::Gfx_DestroyShader(entry.second);
 }
 
 // 0x00522460
@@ -143,52 +138,43 @@ std::string ShaderLibrary::GenerateMain()
 }
 
 // 0x00521fe0
-IUnknown* ShaderLibrary::GetShader()
+Platform::GfxShader* ShaderLibrary::GetShader()
 {
     std::string main = GenerateMain();
     auto found = m_cache.find(main);
     if (found != m_cache.end())
         return found->second;
-    IUnknown* shader = Compile(m_source + main);
+    Platform::GfxShader* shader = Compile(m_source + main);
     m_cache[main] = shader;
     return shader;
 }
 
-// 0x0052d8a0 (Shader::Create) -> 0x006296c0 (vertex) / 0x00629a10 (pixel).
-// D3DX replacement: the original calls D3DXCompileShader with the macro
-// COMPILEFORDX9=1, entry point "_fragMain", the device's best profile and
-// D3DXSHADER_ENABLE_BACKWARDS_COMPATIBILITY (0x1000). D3DCompile from the
-// Windows SDK takes the same arguments.
-IUnknown* ShaderLibrary::Compile(const std::string& text)
+// 0x0052d8a0 (Shader::Create)
+Platform::GfxShader* ShaderLibrary::Compile(const std::string& text)
 {
-    static const D3D_SHADER_MACRO macros[] = { { "COMPILEFORDX9", "1" }, { nullptr, nullptr } };
-    const char* profile = m_type == VERTEX ? g_vertexShaderProfile : g_pixelShaderProfile;
-    ID3DBlob* code = nullptr;
-    ID3DBlob* errors = nullptr;
-    HRESULT hr = D3DCompile(text.data(), text.size(), nullptr, macros, nullptr, "_fragMain", profile,
-                            D3DCOMPILE_ENABLE_BACKWARDS_COMPATIBILITY, 0, &code, &errors);
-    if (FAILED(hr)) {
+    std::vector<Platform::GfxFragment> fragments(m_numCalls);
+    for (int i = 0; i < m_numCalls; ++i) {
+        Platform::GfxFragment& f = fragments[i];
+        f.name = m_fragmentNames[m_calls[i].fragment];
+        f.numArgs = 0;
+        for (int p = 0; p < m_calls[i].numParams; ++p)
+            if (const char* arg = m_arguments[m_calls[i].params[p]])
+                f.args[f.numArgs++] = arg;
+    }
+    Platform::GfxShaderDesc desc;
+    desc.vertex = m_type == VERTEX;
+    desc.source = text.data();
+    desc.sourceSize = text.size();
+    desc.fragments = fragments.data();
+    desc.numFragments = m_numCalls;
+    char error[0x7e0] = "";
+    Platform::GfxShader* shader = Platform::Gfx_CreateShader(desc, error, sizeof(error));
+    if (!shader && error[0]) {
         char msg[0x800];
-        snprintf(msg, sizeof(msg), m_type == VERTEX ? "Vertex Shader Error: %s" : "Pixel Shader Error: %s",
-                 errors ? (const char*)errors->GetBufferPointer() : "(no message)");
-        if (errors) errors->Release();
+        snprintf(msg, sizeof(msg), m_type == VERTEX ? "Vertex Shader Error: %s" : "Pixel Shader Error: %s", error);
         // Not in the original: the generated main helps when a shader fails.
         Log_Printf(g_engineLog, "%s", text.c_str() + m_source.size());
         FatalError(msg);
     }
-    if (errors) errors->Release();
-
-    IDirect3DDevice9* device = g_d3dGraphics->Device();
-    IUnknown* shader = nullptr;
-    if (m_type == VERTEX) {
-        IDirect3DVertexShader9* vs = nullptr;
-        device->CreateVertexShader((const DWORD*)code->GetBufferPointer(), &vs);
-        shader = vs;
-    } else {
-        IDirect3DPixelShader9* ps = nullptr;
-        device->CreatePixelShader((const DWORD*)code->GetBufferPointer(), &ps);
-        shader = ps;
-    }
-    code->Release();
     return shader;
 }

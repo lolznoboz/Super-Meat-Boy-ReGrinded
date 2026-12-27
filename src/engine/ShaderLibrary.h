@@ -13,7 +13,8 @@
 //     "\n#define SHADER_DX 1\n\n" + ShaderMacros.h + "\n" + <type>shaders.frags + "\n"
 #pragma once
 
-#include <d3d9.h>
+#include "platform/PlatformGraphics.h"
+
 #include <string>
 #include <unordered_map>
 
@@ -44,16 +45,15 @@ public:
     void Begin();                          // 0x00522460
     void Add(const FragmentCall& call);    // 0x00521830 (0x005218c0 starts the call)
     // 0x00521fe0: returns the cached shader for the current recording, or
-    // generates and compiles it. Returns IDirect3DPixelShader9* or
-    // IDirect3DVertexShader9* depending on the library type.
-    IUnknown* GetShader();
+    // generates and compiles it.
+    Platform::GfxShader* GetShader();
 
     Type GetType() const { return m_type; }
     const std::string& Source() const { return m_source; }
 
 private:
     std::string GenerateMain();            // 0x005219f0
-    IUnknown*   Compile(const std::string& text);   // 0x0052d8a0 -> 0x006296c0 / 0x00629a10
+    Platform::GfxShader* Compile(const std::string& text);   // 0x0052d8a0
 
     Type          m_type;                  // +0x9d8: 0 pixel, 1 vertex
     FragmentCall  m_calls[MAX_CALLS];      // +0x000
@@ -63,5 +63,5 @@ private:
     const char* const* m_fragmentNames;    // +0x9e0
     const char* const* m_arguments;        // +0x9e4
     int           m_numParams;
-    std::unordered_map<std::string, IUnknown*> m_cache;   // +0x984 (keyed by a hash in the original)
+    std::unordered_map<std::string, Platform::GfxShader*> m_cache;   // +0x984 (keyed by a hash in the original)
 };

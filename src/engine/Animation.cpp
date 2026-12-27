@@ -16,8 +16,7 @@
 #include "Win32/File.h"
 #include "game/RaceMode.h"
 
-#include <windows.h>
-#include <mmsystem.h>
+#include "platform/PlatformTime.h"
 #include <assert.h>
 #include <stdio.h>
 #include <math.h>
@@ -631,7 +630,7 @@ FlashLibrary::FlashLibrary(const char* path)
 {
     Log_Printf(g_engineLog, "Creating Animation Library: %s", path);
     Log::Indent(g_engineLog);
-    DWORD start = timeGetTime();
+    uint32_t start = Platform::Time_Ms();
 
     // The texture atlas loads in the background while the timelines parse.
     m_loaderGroup = Loader_NewGroup();
@@ -858,7 +857,7 @@ FlashLibrary::FlashLibrary(const char* path)
     m_dot1Symbol = FindMarkerSymbol("dot1");
     Loader_WaitGroup(m_loaderGroup, 0);
 
-    DWORD ms = timeGetTime() - start;
+    uint32_t ms = Platform::Time_Ms() - start;
     Log::Unindent(g_engineLog);
     Log_Printf(g_engineLog, "Animation Library: %s Loaded Successfully in %i milliseconds", path, (int)ms);
 }

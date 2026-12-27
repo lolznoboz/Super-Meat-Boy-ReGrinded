@@ -1,7 +1,8 @@
 // Textures (Src\Texture.cpp, Src\D3DTexture.cpp).
 #pragma once
 
-#include <d3d9.h>
+#include "platform/PlatformGraphics.h"
+
 #include <stdint.h>
 #include <vector>
 #include "Matrix.h"
@@ -15,7 +16,7 @@ struct TextureDesc
     uint32_t     width = 0;            // [3]  clamped to the device maximum
     uint32_t     height = 0;           // [4]
     uint32_t     unk5 = 0;             // [5]
-    uint32_t     format = 1;           // [6]  index into kTextureFormats
+    uint32_t     format = 1;           // [6]  Platform::GfxFormat (DAT_006bc278)
     uint32_t     flags = 0;            // [7]  TextureFlags
     uint32_t     levels = 1;           // [8]
     uint32_t     tracked = 0;          // [9]  1 = allocate through the resource pool
@@ -34,9 +35,8 @@ enum TextureFlags : uint32_t
 // D3D side of a texture (0x10 bytes, 0x00628f30).
 struct D3DTexture
 {
-    uint32_t           width, height;
-    IDirect3DTexture9* texture;
-    IDirect3DSurface9* surface;   // level 0, for render targets
+    uint32_t              width, height;
+    Platform::GfxTexture* texture;   // with its surface, for render targets
 };
 
 namespace SMB_1 {

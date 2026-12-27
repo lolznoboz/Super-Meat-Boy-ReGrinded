@@ -2,9 +2,9 @@
 #include "PalettePreload.h"
 #include "SMBPalette.h"
 #include "SuperMeatBoy.h"
+#include "platform/PlatformThread.h"
 
 #include <string>
-#include <thread>
 
 namespace SMB_1 {
 
@@ -12,7 +12,7 @@ namespace {
 
 std::string g_name;                 // +0x0c
 SMBPalette* g_preloaded = nullptr;  // +0x08 written by the thread, read after it is joined
-std::thread& g_thread = *new std::thread;   // +0x24 (and the event at +0x00); never destroyed
+Platform::Thread& g_thread = *new Platform::Thread;   // +0x24 (and the event at +0x00); never destroyed
 
 void Wait()
 {
@@ -34,7 +34,7 @@ void PalettePreload_Start(const char* name, int async)
     PalettePreload_Drop();
     g_name = name;
     if (async == 1)
-        g_thread = std::thread([] { g_preloaded = new SMBPalette(g_name.c_str()); });   // 0x00493fa0
+        g_thread = Platform::Thread([] { g_preloaded = new SMBPalette(g_name.c_str()); });   // 0x00493fa0
     else
         g_preloaded = new SMBPalette(name);
 }

@@ -890,7 +890,7 @@ void GSMBMenu::RefreshWorldMapText()
         bandages = 0;
     }
     if (FlashTextField* text = m_worldLibrary->FindTextField("percent"))
-        text->SetText(L"%s: %i%s", LocalizedText_Get(0x18), (int)ceil((double)percent), L"%");
+        text->SetText(L"%ls: %i%ls", LocalizedText_Get(0x18), (int)ceil((double)percent), L"%");
     if (FlashTextField* text = m_worldLibrary->FindTextField("bandaids"))
         text->SetText(L"%i", bandages);
 }

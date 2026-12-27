@@ -16,6 +16,7 @@
 #include "engine/VertexBuffer.h"
 #include "engine/Window.h"
 
+#include <stdarg.h>
 #include <math.h>
 #include <string.h>
 #include <wchar.h>

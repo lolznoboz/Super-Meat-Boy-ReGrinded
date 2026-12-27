@@ -15,8 +15,8 @@
 #include "engine/Log.h"
 #include "engine/PopupMessage.h"
 #include "engine/RenderLayer.h"
+#include "platform/PlatformThread.h"
 
-#include <windows.h>
 #include <string.h>
 
 namespace SMB_1 {
@@ -676,7 +676,7 @@ void GSMBMenu::ReloadTitleMusic()
 {
     g_titleMusicInstance.Stop();   // 0x004fca30
     m_worldMusicInstance.Stop();
-    Sleep(10);
+    Platform::Thread_Sleep(10);
     delete g_titleMusic;           // 0x004fa200
     g_titleMusic = nullptr;
     delete m_worldMusic;

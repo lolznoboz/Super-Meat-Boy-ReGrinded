@@ -9,9 +9,9 @@
 
 #include "WaveFile.h"
 #include "platform/PlatformAudio.h"
+#include "platform/PlatformThread.h"
 
 #include <stdint.h>
-#include <mutex>
 
 namespace SMB_1 {
 
@@ -59,7 +59,7 @@ private:
 };
 
 // DAT_0070db10: guards the voice table.
-std::recursive_mutex& XAudio_VoiceLock();
+Platform::RecursiveMutex& XAudio_VoiceLock();
 
 // 0x005308e0: takes the voice from `instance` (if it still has it),
 // stopped and destroyed.

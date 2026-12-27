@@ -31,12 +31,12 @@ TexturePackage::TexturePackage(const char* path)
     for (uint32_t i = 0; i < m_count; ++i) {
         TexturePackageEntry& e = m_entries[i];
         memset(&e, 0, sizeof(e));
-        file.Read(&e.offset, 4);
-        file.Read(&e.size, 4);
-        file.Read(&e.width, 2);
-        file.Read(&e.height, 2);
-        file.Read(&e.unk0c, 1);
-        file.Read(&e.unk10, 4);
+        file.ReadValue(e.offset);
+        file.ReadValue(e.size);
+        file.ReadValue(e.width);
+        file.ReadValue(e.height);
+        file.ReadValue(e.unk0c);
+        file.ReadValue(e.unk10);
     }
     uint32_t rest = file.Size() - (m_count * 17) - 4;
     m_data = (uint8_t*)malloc(rest);

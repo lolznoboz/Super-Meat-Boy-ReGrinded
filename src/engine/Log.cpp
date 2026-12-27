@@ -19,7 +19,6 @@ Log* g_gameLog = nullptr;     // DAT_0071178c
 Log::Log()
     : m_file(nullptr), m_enabled(0), m_indent(0)
 {
-    InitializeCriticalSection(&m_lock);
 }
 
 // 0x0044c5a0
@@ -27,7 +26,6 @@ Log::~Log()
 {
     m_enabled = 0;
     delete m_file;
-    DeleteCriticalSection(&m_lock);
 }
 
 // 0x0044c670
@@ -43,15 +41,14 @@ void Log::Open(const char* path)
 // 0x0044c730
 void Log::WriteText(const char* text)
 {
-    EnterCriticalSection(&m_lock);
+    m_lock.Enter();
     if (m_enabled == 1) {
-        DWORD written = 0;
         for (int i = 0; i < m_indent; ++i)
-            WriteFile(m_file->Handle(), "\t", 1, &written, nullptr);
-        WriteFile(m_file->Handle(), text, (DWORD)strlen(text), &written, nullptr);
-        WriteFile(m_file->Handle(), "\n", 1, &written, nullptr);
+            m_file->Write("\t", 1);
+        m_file->Write(text, (uint32_t)strlen(text));
+        m_file->Write("\n", 1);
     }
-    LeaveCriticalSection(&m_lock);
+    m_lock.Leave();
 }
 
 // 0x0044c890
@@ -74,8 +71,8 @@ void Log_Printf(Log* log, const char* fmt, ...)
         va_end(ap);
         log->WriteText(text);
 
-        OutputDebugStringA(text);
-        OutputDebugStringA("\n");
+        Platform::Debug_Print(text);
+        Platform::Debug_Print("\n");
     }
 }
 
@@ -83,6 +80,6 @@ void Log_Printf(Log* log, const char* fmt, ...)
 void FatalError(const char* msg)
 {
     Log_Printf(g_engineLog, "ERROR: %s", msg);
-    MessageBoxA(g_window ? g_window->Handle() : nullptr, msg, "Fatal Error", MB_ICONERROR);
-    _exit(1);
+    Platform::Window_ShowError(g_window ? g_window->Handle() : nullptr, "Fatal Error", msg);
+    _Exit(1);
 }
