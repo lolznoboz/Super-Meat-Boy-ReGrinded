@@ -19,7 +19,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <algorithm>
-#if defined(SMB_PLATFORM_PS3)
+#if defined(SMB_CONSOLE)
 #include "platform/PlatformThread.h"
 #endif
 
@@ -175,7 +175,7 @@ int Native(FileStream* stream)
 
 // ---- Streams: a stream is the descriptor plus one ----
 
-#if defined(SMB_PLATFORM_PS3)
+#if defined(SMB_CONSOLE)
 // A console that is switched off loses what the system has not put on the
 // disk yet, such as the end of the log.
 static CriticalSection  g_writtenLock;
@@ -219,7 +219,7 @@ void Stream_Close(FileStream* stream)
 {
     if (!stream)
         return;
-#if defined(SMB_PLATFORM_PS3)
+#if defined(SMB_CONSOLE)
     ScopedLock lock(g_writtenLock);
     const auto at = std::find(g_written.begin(), g_written.end(), Native(stream));
     if (at != g_written.end()) {
@@ -249,7 +249,7 @@ uint32_t Stream_Write(FileStream* stream, const void* src, uint32_t size)
             break;
         done += (uint32_t)n;
     }
-#if defined(SMB_PLATFORM_PS3)
+#if defined(SMB_CONSOLE)
     ScopedLock lock(g_writtenLock);
     if (std::find(g_written.begin(), g_written.end(), Native(stream)) == g_written.end())
         g_written.push_back(Native(stream));

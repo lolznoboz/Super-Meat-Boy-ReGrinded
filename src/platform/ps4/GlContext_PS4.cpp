@@ -2,24 +2,32 @@
 // which its browser draws with (see the piglet sample of OpenOrbis).
 //
 // The game's shaders are GLSL and have to be compiled on the console. The
-// Piglet of a PS4 as sold leaves that to a module it does not have,
-// libSceShaccVSH.sprx. Homebrew has the player put both modules, taken from
-// a system that has them, into /data/self/system/common/lib/; they are
-// looked for there first. They are Sony's and can't be part of this project.
+// Piglet of a PS4 as sold can't do that. Homebrew has the player supply the
+// one of a developer's system, 4.74, with its compiler:
+//     libScePigletv2VSH.sprx     744,208 bytes
+//     libSceShaccVSH.sprx     10,394,272 bytes
+// They are Sony's and can't be part of this project. Even that Piglet has to
+// be told that its compiler is there; the places to write to were found by
+// flatz (https://github.com/flatz/ps4_gl_test) and are right for this one
+// version only.
 #include "platform/gl/GlContext.h"
+#include "engine/Log.h"
 #include "platform/PlatformWindow.h"
+#include "platform/posix/PlatformPaths.h"
+#include "platform/ps4/Piglet.h"
 
-#include <orbis/Pigletv2VSH.h>
 #include <orbis/Sysmodule.h>
 #include <orbis/libkernel.h>
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
-#include <GLES2/gl2.h>
 #include <stdio.h>
 #include <string.h>
 #include <string>
 
 namespace Platform {
+
+namespace Piglet {
+#define PIGLET_DEFINE(name) decltype(p_##name) p_##name = nullptr;
+PIGLET_CALLS(PIGLET_DEFINE)
+} // namespace Piglet
 
 namespace {
 
@@ -29,27 +37,105 @@ EGLDisplay g_display = EGL_NO_DISPLAY;
 EGLSurface g_surface = EGL_NO_SURFACE;
 EGLContext g_context = EGL_NO_CONTEXT;
 
-bool LoadModule(const std::string& path)
+// The module's handle, or -1.
+int32_t LoadModule(const std::string& path)
 {
-    return (int32_t)sceKernelLoadStartModule(path.c_str(), 0, nullptr, 0, nullptr, nullptr) >= 0;
+    const int32_t handle = (int32_t)sceKernelLoadStartModule(path.c_str(), 0, nullptr, 0, nullptr, nullptr);
+    Log_Printf(g_engineLog, "PS4: %s: %s %08x", path.c_str(), handle > 0 ? "loaded," : "not loaded,", (unsigned)handle);
+    return handle > 0 ? handle : -1;
 }
 
-bool LoadPiglet()
+// Code can't be written to as it is.
+bool WriteCode(uint8_t* at, const void* data, size_t size)
 {
-    const std::string own = "/data/self/system/common/lib/";
-    if (LoadModule(own + "libScePigletv2VSH.sprx")) {
-        LoadModule(own + "libSceShaccVSH.sprx");
-        return true;
+    const uintptr_t page = (uintptr_t)at & ~(uintptr_t)0x3fff;
+    const size_t span = ((uintptr_t)at + size - page + 0x3fff) & ~(size_t)0x3fff;
+    const int32_t result = sceKernelMprotect((const void*)page, span, 7);   // read, write, run
+    if (result != 0) {
+        Log_Printf(g_engineLog, "PS4: Piglet's code can't be written to: %08x", (unsigned)result);
+        return false;
     }
-    return LoadModule(std::string("/") + sceKernelGetFsSandboxRandomWord() + "/common/lib/libScePigletv2VSH.sprx");
+    memcpy(at, data, size);
+    return true;
+}
+
+// Lets Piglet use the compiler. False if this is not the Piglet it is for.
+bool TurnCompilerOn(int32_t piglet, int32_t compiler)
+{
+    OrbisKernelModuleInfo info;
+    memset(&info, 0, sizeof(info));
+    info.size = sizeof(info);
+    const int32_t result = sceKernelGetModuleInfo((OrbisKernelModule)piglet, &info);
+    if (result != 0) {
+        Log_Printf(g_engineLog, "PS4: nothing is known about Piglet: %08x", (unsigned)result);
+        return false;
+    }
+    uint8_t* base = (uint8_t*)info.segmentInfo[0].address;
+    for (uint32_t i = 0; i < info.segmentCount && i < 4; ++i)
+        Log_Printf(g_engineLog, "PS4: Piglet's part %u: %p, %x bytes", (unsigned)i, info.segmentInfo[i].address,
+                   (unsigned)info.segmentInfo[i].size);
+    // The code of the one version is this long, and may be told in whole pages.
+    const uint32_t size = info.segmentInfo[0].size;
+    if (((size + 0x3fff) & ~0x3fffu) != 0xac000) {
+        Log_Printf(g_engineLog, "PS4: this is not the Piglet of 4.74");
+        return false;
+    }
+    static const uint8_t kYes[5] = { 0x31, 0xc0, 0xff, 0xc0, 0x90 };   // the check for the compiler says 1
+    uint8_t* check = base + 0x5451f;
+    Log_Printf(g_engineLog, "PS4: Piglet's check: %02x %02x %02x %02x %02x", check[0], check[1], check[2], check[3], check[4]);
+    // Copies that go around often have this one changed already.
+    if (memcmp(check, kYes, sizeof(kYes)) != 0 && !WriteCode(check, kYes, sizeof(kYes)))
+        return false;
+    // Its variables: there is a compiler, it is loaded, and which one it is.
+    base[0xb2dec] = 0;
+    base[0xb2ded] = 0;
+    base[0xb2dee] = 1;
+    base[0xb2e21] = 1;
+    memcpy(base + 0xb2e24, &compiler, sizeof(compiler));
+    return true;
+}
+
+bool FindCalls(int32_t piglet)
+{
+    bool all = true;
+#define PIGLET_FIND(name) \
+    if (sceKernelDlsym(piglet, #name, (void**)&Piglet::p_##name) != 0 || !Piglet::p_##name) { \
+        Log_Printf(g_engineLog, "PS4: Piglet has no %s", #name); \
+        all = false; \
+    }
+    PIGLET_CALLS(PIGLET_FIND)
+#undef PIGLET_FIND
+    return all;
+}
+
+// 1 with its compiler, 0 without, -1 if there is none.
+int LoadPiglet()
+{
+    const std::string folders[] = { WriteFolder(), std::string(GameFolder()) + "sce_module/",
+                                    "/data/self/system/common/lib/" };
+    for (const std::string& folder : folders) {
+        const int32_t piglet = LoadModule(folder + "libScePigletv2VSH.sprx");
+        if (piglet < 0)
+            continue;
+        if (!FindCalls(piglet))
+            return -1;
+        const int32_t compiler = LoadModule(folder + "libSceShaccVSH.sprx");
+        return compiler >= 0 && TurnCompilerOn(piglet, compiler) ? 1 : 0;
+    }
+    return -1;
 }
 
 } // namespace
 
 bool GlContext_Open(void*, char* error, size_t errorSize)
 {
-    if (!LoadPiglet()) {
-        snprintf(error, errorSize, "Could not load libScePigletv2VSH.sprx");
+    // The game opens its device twice. Piglet is set up once and stays.
+    if (g_context != EGL_NO_CONTEXT)
+        return GlContext_MakeCurrent(true);
+    static const int s_piglet = LoadPiglet();
+    if (s_piglet <= 0) {
+        snprintf(error, errorSize, s_piglet < 0 ? "Put libScePigletv2VSH.sprx and libSceShaccVSH.sprx into /data/SuperMeatBoy/"
+                                                : "libSceShaccVSH.sprx is missing, or not from the same system as Piglet (4.74)");
         return false;
     }
     OrbisPglConfig memory;
@@ -61,7 +147,7 @@ bool GlContext_Open(void*, char* error, size_t errorSize)
     memory.videoSharedMemorySize = 512 * 1024 * 1024;
     memory.maxMappedFlexibleMemory = 170 * 1024 * 1024;
     memory.drawCommandBufferSize = 1 * 1024 * 1024;
-    memory.lcueResourceBufferSize = 1 * 1024 * 1024;
+    memory.lcueResourceBufferSize = 16 * 1024 * 1024;
     memory.dbgPosCmd_0x40 = kWidth;
     memory.dbgPosCmd_0x44 = kHeight;
     memory.unk_0x5C = 2;
@@ -96,30 +182,19 @@ bool GlContext_Open(void*, char* error, size_t errorSize)
         step = "eglMakeCurrent";
     if (step) {
         snprintf(error, errorSize, "%s failed: 0x%x", step, (unsigned)eglGetError());
+        Log_Printf(g_engineLog, "PS4: %s", error);
         return false;
     }
     GLboolean compiler = GL_FALSE;
     glGetBooleanv(GL_SHADER_COMPILER, &compiler);
-    if (!compiler) {
-        snprintf(error, errorSize, "This PS4's OpenGL ES can't compile shaders: libSceShaccVSH.sprx is missing (see docs/PORTING.md)");
-        return false;
-    }
+    Log_Printf(g_engineLog, "PS4: Piglet says %s compiler", compiler ? "it has a" : "it has no");
     return true;
 }
 
 void GlContext_Close()
 {
-    if (g_display == EGL_NO_DISPLAY)
-        return;
-    eglMakeCurrent(g_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     if (g_context != EGL_NO_CONTEXT)
-        eglDestroyContext(g_display, g_context);
-    if (g_surface != EGL_NO_SURFACE)
-        eglDestroySurface(g_display, g_surface);
-    eglTerminate(g_display);
-    g_context = EGL_NO_CONTEXT;
-    g_surface = EGL_NO_SURFACE;
-    g_display = EGL_NO_DISPLAY;
+        GlContext_MakeCurrent(false);
 }
 
 bool GlContext_MakeCurrent(bool current)
@@ -135,6 +210,19 @@ void GlContext_Size(int* width, int* height)
     *height = kHeight;
 }
 
-void GlContext_Swap() { eglSwapBuffers(g_display, g_surface); }
+void GlContext_Swap()
+{
+    static unsigned s_frame = 0, s_failed = 0;
+    const EGLBoolean shown = eglSwapBuffers(g_display, g_surface);
+    if (!shown && ++s_failed <= 10)
+        Log_Printf(g_engineLog, "ERROR: PS4: frame %u can't be shown: %x", s_frame, (unsigned)eglGetError());
+    if (s_frame == 0)
+        Log_Printf(g_engineLog, "PS4: the first frame was shown");
+    if (s_frame++ % 600 == 0) {
+        size_t left = 0;   // OpenOrbis's header has the parameter wrong
+        if (((int32_t(*)(size_t*))sceKernelAvailableFlexibleMemorySize)(&left) == 0)
+            Log_Printf(g_engineLog, "PS4: %u MB of memory left", (unsigned)(left >> 20));
+    }
+}
 
 } // namespace Platform

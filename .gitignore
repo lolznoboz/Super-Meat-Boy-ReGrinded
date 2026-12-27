@@ -6,6 +6,8 @@ out/
 
 # Never commit game files: the reconstruction reads them from your own copy.
 *.dat
+*.sprx
+*.prx
 *.exe
 *.dll
 *.pdb

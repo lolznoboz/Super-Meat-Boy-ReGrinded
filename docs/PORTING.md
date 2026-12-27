@@ -23,8 +23,8 @@ packages made with them, online.
 | | Builds | Tried | Not tried, or missing |
 |---|---|---|---|
 | Linux | yes | menus and level 1-1, sound, saving | a real gamepad, a computer other than the one it was made on, the rest of the levels |
-| PS3 | yes, with a `.pkg` | a real PS3: Forest levels and the boss at mostly 60 frames a second, sound, text, quick loading. RPCS3: the same, 1-4 and 5-2, and a level of Super Meat World | on a real PS3: the faster lights and video memory, Super Meat World; coming back from the XMB (broke the picture once); long play |
-| PS4 | yes, with a `.pkg` | shadPS4: starts, reads its files, runs the menus and loads levels, but with drawing left out | **anything on screen**; a real PS4; sound and gamepad |
+| PS3 | yes, with a `.pkg` | a real PS3: a long session of 60 levels and boss scenes, sound, text, quick loading, quitting to the XMB. RPCS3: the same, and a level of Super Meat World | the whole game from start to end |
+| PS4 | yes, with a `.pkg` | shadPS4: starts, reads its files, runs the menus and level 1-1, but with drawing left out; loads the two modules of 4.74 and finds all it calls in them | **anything on screen**; a real PS4; sound and gamepad |
 
 ## Linux
 
@@ -145,12 +145,27 @@ as well.
 - **Two modules of Sony's are needed.** The game draws with the console's
   OpenGL ES (Piglet), and Piglet compiles shaders only with
   `libSceShaccVSH.sprx`, which a PS4 as sold does not have. The game looks for
-  `libScePigletv2VSH.sprx` and `libSceShaccVSH.sprx` in
-  `/data/self/system/common/lib/`. They are Sony's and can't be included. The
-  way around them is a graphics backend that uses the PS4's own graphics
-  library with shaders compiled beforehand; that is not written.
-- **shadPS4** has no Piglet of its own, so the game stops there with "Could
-  not load libScePigletv2VSH.sprx".
+  `libScePigletv2VSH.sprx` (744,208 bytes) and `libSceShaccVSH.sprx`
+  (10,394,272 bytes), both of the 4.74 developer system, in
+  `/data/SuperMeatBoy/`, the package's `sce_module/` and
+  `/data/self/system/common/lib/`, in this order. They are Sony's: don't put
+  them into this project or into a package you share (`.gitignore` leaves
+  `*.sprx` and `*.prx` out). The way around them is a graphics backend that
+  uses the PS4's own graphics library with shaders compiled beforehand; that
+  is not written.
+- **Piglet is changed after loading** so that it uses the compiler, at places
+  found by [flatz](https://github.com/flatz/ps4_gl_test) for this one version;
+  see `GlContext_PS4.cpp`. Its functions are looked up in the module that was
+  loaded (`ps4/Piglet.h`). Linking with `-lScePigletv2VSH` would call the
+  console's own, which can't compile shaders.
+- **The log** is `/data/SuperMeatBoy/UserData/TommunismEngine.log`
+  (`TommunismEngine_before.log` is the one of the time before): the modules,
+  what Piglet can do, shaders that fail, OpenGL errors, the memory left, and
+  frame times for each level. A crash leaves `crash.txt` next to it, with
+  places counted from `Game_Main`; `llvm-nm SuperMeatBoy.elf` tells which
+  functions they are in.
+- **shadPS4** has none of the system's libraries that the two modules need, so
+  the game stops or crashes there while it loads the compiler.
 - **OpenOrbis's headers.** Its `struct stat` and `pthread_mutexattr_t` don't
   have the size the system uses; see `FileInfo` in
   `posix/PlatformFile_Posix.cpp` and `CriticalSection` in

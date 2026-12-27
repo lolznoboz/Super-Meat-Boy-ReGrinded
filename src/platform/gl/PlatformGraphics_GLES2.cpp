@@ -13,13 +13,18 @@
 // Gfx_Draw and Gfx_Present only takes notes, so textures and buffers can
 // be made on any thread: they are sent on the drawing one.
 #include "platform/PlatformGraphics.h"
+#include "engine/Log.h"
 #include "platform/PlatformThread.h"
 #include "platform/PlatformTime.h"
 #include "platform/PlatformWindow.h"
 #include "platform/common/Png.h"
 #include "platform/gl/GlContext.h"
 
+#if defined(SMB_PLATFORM_PS4)
+#include "platform/ps4/Piglet.h"
+#else
 #include <GLES2/gl2.h>
+#endif
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -132,6 +137,42 @@ GLuint      g_presentQuad = 0;
 CriticalSection          g_lock;
 std::vector<GfxTexture*> g_pending;
 std::vector<GLuint>      g_oldTextures, g_oldFrameBuffers, g_oldBuffers, g_oldPrograms;
+
+// For the log: how long the last frames took.
+struct Statistics
+{
+    int64_t  last = 0;                       // when the last frame was shown
+    int64_t  sum = 0, longest = 0, shown = 0;   // `shown`: spent showing them
+    uint32_t frames = 0, draws = 0, slow = 0;
+} g_statistics;
+char g_framesName[64] = "start", g_nextName[64] = "";   // the second under g_lock
+uint32_t g_errors = 0;
+
+void WriteStatistics()
+{
+    const Statistics& s = g_statistics;
+    if (s.frames) {
+        const double ms = 1000.0 / (double)Time_TicksPerSecond();
+        Log_Printf(g_engineLog, "OpenGL: %s: %u frames, %.1f ms each (longest %.1f), %.1f ms of it showing them, %u draws, %u slow",
+                   g_framesName, (unsigned)s.frames, (double)s.sum * ms / s.frames, (double)s.longest * ms,
+                   (double)s.shown * ms / s.frames, (unsigned)(s.draws / s.frames), (unsigned)s.slow);
+    }
+    const int64_t last = s.last;
+    g_statistics = Statistics();
+    g_statistics.last = last;
+}
+
+// What went wrong since the last look. Only the first few are written down.
+void CheckErrors(const char* where)
+{
+    for (int i = 0; i < 8; ++i) {
+        const GLenum error = glGetError();
+        if (error == GL_NO_ERROR)
+            return;
+        if (++g_errors <= 40)
+            Log_Printf(g_engineLog, "ERROR: OpenGL: %x %s", (unsigned)error, where);
+    }
+}
 
 void SetDefaults()
 {
@@ -257,7 +298,8 @@ void BindTarget()
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
                                   DepthBuffer(target->width, target->height));
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-            Debug_Print("OpenGL: a render target can't be drawn into\n");
+            Log_Printf(g_engineLog, "ERROR: OpenGL: a render target of %u x %u can't be drawn into: %x", (unsigned)target->width,
+                       (unsigned)target->height, (unsigned)glCheckFramebufferStatus(GL_FRAMEBUFFER));
         // It starts black; the GL leaves it undefined.
         glDisable(GL_SCISSOR_TEST);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -415,9 +457,13 @@ GLuint CompileShader(GLenum type, const std::string& text)
     if (!fine) {
         char log[1024] = "";
         glGetShaderInfoLog(id, sizeof(log), nullptr, log);
-        Debug_Print("OpenGL: a shader does not compile:\n");
-        Debug_Print(log);
-        Debug_Print(text.c_str());
+        Log_Printf(g_engineLog, "ERROR: OpenGL: a shader does not compile: %s", log);
+        // The log takes no more than 1 KB at a time.
+        for (size_t from = 0; from < text.size();) {
+            const size_t to = std::min(text.find('\n', from), text.size());
+            Log_Printf(g_engineLog, "  %s", text.substr(from, to - from).c_str());
+            from = to + 1;
+        }
     }
     return id;
 }
@@ -441,8 +487,7 @@ Program Link(const std::string& vertexText, const std::string& pixelText)
     if (!fine) {
         char log[1024] = "";
         glGetProgramInfoLog(program.id, sizeof(log), nullptr, log);
-        Debug_Print("OpenGL: a shader does not link:\n");
-        Debug_Print(log);
+        Log_Printf(g_engineLog, "ERROR: OpenGL: a shader does not link: %s", log);
     }
     program.vertexConstants = glGetUniformLocation(program.id, "uV");
     program.pixelConstants = glGetUniformLocation(program.id, "uP");
@@ -492,7 +537,12 @@ Program* CurrentProgram()
         "void main() {\nvec4 one = vec4(0.0), two = vec4(0.0), result = vec4(0.0), final = vec4(0.0);\n"
         "vec2 coord = vec2(0.0);\n" + g_pixelShader->body +
         "gl_FragColor = final;\n}\n";
-    return &(g_programs[key] = Link(vertex, pixel));
+    const int64_t start = Time_Ticks();
+    Program* program = &(g_programs[key] = Link(vertex, pixel));
+    Log_Printf(g_engineLog, "OpenGL: shader %u made in %.1f ms", (unsigned)g_programs.size(),
+               (double)(Time_Ticks() - start) * 1000.0 / (double)Time_TicksPerSecond());
+    CheckErrors("from a shader");
+    return program;
 }
 
 // ---- States ----
@@ -645,11 +695,18 @@ bool Gfx_Open(void* window, uint32_t width, uint32_t height, GfxInfo* info, char
     info->maxSimultaneousTextures = (uint32_t)units;
     const char* extensions = (const char*)glGetString(GL_EXTENSIONS);
     const char* version = (const char*)glGetString(GL_VERSION);
+    const char* renderer = (const char*)glGetString(GL_RENDERER);
+    Log_Printf(g_engineLog, "OpenGL: %s, %s; pictures up to %i, %i at once", version ? version : "?", renderer ? renderer : "?",
+               (int)size, (int)units);
+    // Many; the log takes no more than 1 KB at a time.
+    for (size_t from = 0, all = extensions ? strlen(extensions) : 0; from < all; from += 800)
+        Log_Printf(g_engineLog, "OpenGL: %.800s", extensions + from);
     g_depth24 = (extensions && strstr(extensions, "GL_OES_depth24")) || (version && strstr(version, "OpenGL ES 3"));
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glDisable(GL_DITHER);
     SetDefaults();
     MakeBackBuffer(width, height);
+    CheckErrors("at the start");
     return true;
 }
 
@@ -734,7 +791,29 @@ bool Gfx_Present()
     glEnableVertexAttribArray(ATTRIB_POSITION);
     glVertexAttribPointer(ATTRIB_POSITION, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    CheckErrors("from a frame");
+    const int64_t before = Time_Ticks();
     GlContext_Swap();
+    const int64_t now = Time_Ticks();
+    Statistics& s = g_statistics;
+    if (s.last) {
+        const int64_t took = now - s.last;
+        ++s.frames;
+        s.sum += took;
+        s.shown += now - before;
+        s.longest = std::max(s.longest, took);
+        s.slow += took * 50 > Time_TicksPerSecond();   // over 20 ms
+    }
+    s.last = now;
+    {
+        ScopedLock lock(g_lock);
+        if (g_nextName[0] || s.frames >= 600)
+            WriteStatistics();
+        if (g_nextName[0]) {
+            memcpy(g_framesName, g_nextName, sizeof(g_framesName));
+            g_nextName[0] = 0;
+        }
+    }
 
     // Send some of what was loaded, so that it doesn't all come at once
     // when it is first drawn.
@@ -787,7 +866,11 @@ void Gfx_SetScissor(const GfxArea* area)
         g_scissor = *area;
 }
 
-void Gfx_NameFrames(const char*) {}
+void Gfx_NameFrames(const char* name)
+{
+    ScopedLock lock(g_lock);
+    snprintf(g_nextName, sizeof(g_nextName), "%s", name);
+}
 
 void Gfx_SetTarget(GfxTexture* texture)
 {
@@ -878,6 +961,7 @@ void Gfx_Draw(GfxPrimitive primitive, uint32_t primitiveCount)
         glScissor((GLint)g_scissor.x, (GLint)g_scissor.y, (GLsizei)g_scissor.width, (GLsizei)g_scissor.height);
     }
     glDrawArrays(kModes[primitive], 0, (GLsizei)counts[primitive]);
+    ++g_statistics.draws;
     if (g_scissorOn)
         glDisable(GL_SCISSOR_TEST);
 }

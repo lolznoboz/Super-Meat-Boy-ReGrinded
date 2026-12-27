@@ -123,7 +123,7 @@ function(smb_port_finish target)
             DEPENDS ${target} USES_TERMINAL VERBATIM)
     elseif(SMB_PLATFORM STREQUAL "PS4")
         target_link_libraries(${target} -lc -lkernel -lc++ -lSceSysmodule -lSceSystemService -lSceUserService
-            -lScePad -lSceAudioOut -lScePigletv2VSH)
+            -lScePad -lSceAudioOut)
         set_target_properties(${target} PROPERTIES OUTPUT_NAME "SuperMeatBoy.elf")
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E env OO_PS4_TOOLCHAIN=${OO} ${OO}/bin/linux/create-fself

@@ -6,17 +6,23 @@
 // /data/SuperMeatBoy/. Game files put there are found before the package's.
 #include "platform/PlatformDisplay.h"
 #include "platform/PlatformServices.h"
+#include "platform/PlatformThread.h"
 #include "platform/PlatformTime.h"
 #include "platform/PlatformWindow.h"
 #include "platform/posix/PlatformPaths.h"
 
+#include <orbis/Sysmodule.h>
 #include <orbis/SystemService.h>
 #include <orbis/UserService.h>
 #include <orbis/libkernel.h>
+#include <fcntl.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
+#include <atomic>
 #include <string>
 
 namespace Platform {
@@ -119,16 +125,92 @@ const char* User_Name()
     return s_name;
 }
 
+// ---- The log ----
+
+void Files_Settle();   // PlatformFile_Posix.cpp
+
+static std::atomic<bool> g_settling(false);
+static ThreadHandle*     g_settler = nullptr;
+
+// Puts what the game wrote on the disk, so that it is there should the
+// console have to be switched off.
+static void Settle(void*)
+{
+    while (g_settling) {
+        Files_Settle();
+        for (int i = 0; i < 10 && g_settling; ++i)
+            sceKernelUsleep(50000);
+    }
+}
+
+// ---- Crashes ----
+
+// In the system, but not in OpenOrbis's headers.
+extern "C" int sceKernelInstallExceptionHandler(int signal, void (*handler)(int, void*));
+
+static void CrashLine(int file, const char* format, ...)
+{
+    char line[256];
+    va_list args;
+    va_start(args, format);
+    const int length = vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+    if (length > 0)
+        write(file, line, (size_t)length < sizeof(line) ? (size_t)length : sizeof(line) - 1);
+}
+
+// Writes UserData/crash.txt: where the program was, counted from Game_Main
+// (llvm-nm on SuperMeatBoy.elf tells the function).
+static void OnCrash(int signal, void* context)
+{
+    static volatile bool busy = false;
+    if (busy)
+        _exit(1);
+    busy = true;
+    const int file = open("/data/SuperMeatBoy/UserData/crash.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (file >= 0) {
+        CrashLine(file, "signal %i, Game_Main at %p\n", signal, (void*)Game_Main);
+        const uint64_t* words = (const uint64_t*)context;
+        if (words) {
+            const uint64_t at = words[0xe0 / 8], stack = words[0xf8 / 8];
+            CrashLine(file, "at %llx, %+lld from Game_Main; stack %llx\n", (unsigned long long)at,
+                      (long long)(at - (uint64_t)Game_Main), (unsigned long long)stack);
+            for (int i = 0; i < 40; i += 4)
+                CrashLine(file, "%016llx %016llx %016llx %016llx\n", (unsigned long long)words[i], (unsigned long long)words[i + 1],
+                          (unsigned long long)words[i + 2], (unsigned long long)words[i + 3]);
+            // Whatever on the stack may be a way back into the game.
+            for (int i = 0; stack && !(stack & 7) && i < 512; ++i) {
+                const long long from = (long long)(((const uint64_t*)stack)[i] - (uint64_t)Game_Main);
+                if (from > -0x1000000 && from < 0x1000000)
+                    CrashLine(file, "  called near %+lld\n", from);
+            }
+        }
+        fsync(file);
+        close(file);
+    }
+    _exit(1);
+}
+
 } // namespace Platform
 
 int main(int argc, char** argv)
 {
     Platform::g_argc = argc;
     Platform::g_argv = argv;
+    sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SYSTEM_SERVICE);
+    sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_USER_SERVICE);
+    sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_PAD);
+    sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_AUDIOOUT);
+    for (int signal : { 4, 8, 10, 11 })   // SIGILL, SIGFPE, SIGBUS, SIGSEGV
+        Platform::sceKernelInstallExceptionHandler(signal, Platform::OnCrash);
     OrbisUserServiceInitializeParams user;
     user.priority = ORBIS_KERNEL_PRIO_FIFO_NORMAL;
     sceUserServiceInitialize(&user);
     mkdir(Platform::WriteFolder(), 0777);
+    // The log of the last time, should that have ended badly.
+    const std::string log = std::string(Platform::WriteFolder()) + "UserData/TommunismEngine";
+    remove((log + "_before.log").c_str());
+    rename((log + ".log").c_str(), (log + "_before.log").c_str());
     std::string commandLine;
     for (int i = 1; i < argc && argv[i]; ++i) {
         if (i > 1)
@@ -136,7 +218,13 @@ int main(int argc, char** argv)
         commandLine += argv[i];
     }
     sceSystemServiceHideSplashScreen();
+    Platform::g_settling = true;
+    Platform::g_settler = Platform::Thread_Start(Platform::Settle, nullptr, Platform::THREAD_NORMAL);
     const int result = Game_Main(nullptr, commandLine.c_str());
+    Platform::g_settling = false;
+    if (Platform::g_settler)
+        Platform::Thread_Wait(Platform::g_settler);
+    Platform::Files_Settle();
     // Back to the menu; returning would be reported as a crash.
     sceSystemServiceLoadExec("exit", nullptr);
     return result;
