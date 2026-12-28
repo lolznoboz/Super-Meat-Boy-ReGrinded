@@ -1,4 +1,4 @@
-#include "platform/ps3/TexturePack.h"
+#include "platform/common/TexturePack.h"
 
 #include <string.h>
 

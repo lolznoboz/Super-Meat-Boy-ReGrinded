@@ -18,6 +18,13 @@
 #include "platform/PlatformTime.h"
 #include "platform/PlatformWindow.h"
 #include "platform/common/Dxt.h"
+#if defined(SMB_GL_COMPRESS)
+#include "platform/common/TexturePack.h"
+#endif
+#if defined(SMB_GL_SHADER_LIST)
+#include "platform/gl/ShaderList.h"
+#include "platform/PlatformFile.h"
+#endif
 #include "platform/common/Png.h"
 #include "platform/gl/GlContext.h"
 
@@ -59,7 +66,8 @@ struct GfxTexture
     bool     pending = true;          // `pixels` is still to be sent
     std::vector<uint8_t> pixels;      // R, G, B, A, or blocks; empty for an empty texture
     GLenum   compressed = 0;          // what blocks they are
-    std::vector<uint8_t> half;        // the same at half the size, for when memory runs out
+    uint32_t solidFrom = 0xffffffff;  // Gfx_SolidFrom, in rows
+    bool     opaque = false;
     uint32_t bytes = 0;               // what the GL has of it
     GLint    filterMin = 0, filterMag = 0, wrapS = 0, wrapT = 0;   // what it is set to
 };
@@ -145,14 +153,15 @@ GLuint      g_boundTexture = 0;
 GLuint      g_boundProgram = 0;
 bool        g_attribsOn[NUM_ATTRIBS] = {};
 std::map<std::pair<uint32_t, uint32_t>, GLuint>       g_depthBuffers;   // by size
-std::map<std::pair<GfxShader*, GfxShader*>, Program>  g_programs;
+std::map<std::pair<GfxShader*, GfxShader*>, Program*> g_programs;
+std::map<std::string, Program> g_made;   // by their two texts; they stay
 Program     g_presentProgram;
 GLuint      g_presentQuad = 0;
 
 // What other threads leave for the drawing one.
 CriticalSection          g_lock;
 std::vector<GfxTexture*> g_pending;
-std::vector<GLuint>      g_oldTextures, g_oldFrameBuffers, g_oldBuffers, g_oldPrograms;
+std::vector<GLuint>      g_oldTextures, g_oldFrameBuffers, g_oldBuffers;
 
 // For the log: how long the last frames took.
 struct Statistics
@@ -231,12 +240,6 @@ void DeleteOld()
         glDeleteBuffers((GLsizei)g_oldBuffers.size(), g_oldBuffers.data());
         g_oldBuffers.clear();
     }
-    for (GLuint program : g_oldPrograms) {
-        glDeleteProgram(program);
-        if (g_boundProgram == program)
-            g_boundProgram = 0;
-    }
-    g_oldPrograms.clear();
 }
 
 // Gets the context to this thread. False once the device is closed.
@@ -316,11 +319,16 @@ void Compress(GfxTexture* texture)
         alpha = rgba[i] != 255;
     texture->compressed = alpha ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
     Dxt_Encode(rgba.data(), w, h, alpha, &texture->pixels);
-    // Four pixels into one, each colour as much as can be seen of it. A
-    // size that would not do is left out.
+}
+
+// Four pixels into one, each colour as much as can be seen of it, for when
+// memory runs out.
+void Halve(GLenum compressed, uint32_t w, uint32_t h, std::vector<uint8_t>* blocks)
+{
+    const bool alpha = compressed == GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+    std::vector<uint8_t> rgba;
+    Dxt_Decode(blocks->data(), w, h, alpha, &rgba);
     const uint32_t hw = w / 2, hh = h / 2;
-    if (!g_compressOdd && (hw % 4 || hh % 4))
-        return;
     for (uint32_t y = 0; y < hh; ++y) {
         for (uint32_t x = 0; x < hw; ++x) {
             uint32_t sum[4] = {}, plain[3] = {};
@@ -338,20 +346,19 @@ void Compress(GfxTexture* texture)
             to[3] = (uint8_t)(sum[3] / 4);
         }
     }
-    Dxt_Encode(rgba.data(), hw, hh, alpha, &texture->half);
+    Dxt_Encode(rgba.data(), hw, hh, alpha, blocks);
 }
 
 // Sends a texture's pixels, if that is still to do.
 void SendTexture(GfxTexture* texture)
 {
-    std::vector<uint8_t> pixels, half;
+    std::vector<uint8_t> pixels;
     {
         ScopedLock lock(g_lock);
         if (!texture->pending)
             return;
         texture->pending = false;
         pixels.swap(texture->pixels);
-        half.swap(texture->half);
         g_pending.erase(std::remove(g_pending.begin(), g_pending.end(), texture), g_pending.end());
     }
     GlContext_Step("sending a texture");
@@ -360,9 +367,13 @@ void SendTexture(GfxTexture* texture)
     CheckErrors("before a texture");
     if (texture->compressed) {
         texture->bytes = (uint32_t)pixels.size();
-        if (!SendBlocks(texture->compressed, texture->width, texture->height, pixels) && !half.empty()) {
-            texture->bytes = (uint32_t)half.size();
-            SendBlocks(texture->compressed, texture->width / 2, texture->height / 2, half);
+        if (!SendBlocks(texture->compressed, texture->width, texture->height, pixels)) {
+            const uint32_t w = texture->width / 2, h = texture->height / 2;
+            if (g_compressOdd || (w % 4 == 0 && h % 4 == 0)) {
+                Halve(texture->compressed, texture->width, texture->height, &pixels);
+                texture->bytes = (uint32_t)pixels.size();
+                SendBlocks(texture->compressed, w, h, pixels);
+            }
         }
     } else {
         texture->bytes = texture->width * texture->height * 4;
@@ -621,6 +632,87 @@ Program Link(const std::string& vertexText, const std::string& pixelText)
     return program;
 }
 
+// Everything two texts can differ in, as g_made and the list of shaders know
+// them: the vertex shader's inputs and body, the varyings, the pixel shader's
+// body, a line of "~" between them.
+Program* MakeProgram(const std::string& parts)
+{
+    const auto found = g_made.find(parts);
+    if (found != g_made.end())
+        return &found->second;
+    std::string part[4];
+    size_t from = 0;
+    for (int i = 0; i < 4; ++i) {
+        const size_t to = i < 3 ? parts.find("~\n", from) : parts.size();
+        if (to == std::string::npos)
+            return nullptr;
+        part[i] = parts.substr(from, to - from);
+        from = to + 2;
+    }
+    const std::string vertex =
+        "precision highp float;\n"
+        "uniform vec4 uV[44];\n"
+        "uniform vec2 uHalf;\n"
+        "attribute vec4 aPos;\n" + part[0] + part[1] +
+        "void main() {\nvec4 pos = aPos;\n" + part[2] +
+        "gl_Position = vec4(pos.x + pos.w * uHalf.x, pos.w * uHalf.y - pos.y, 2.0 * pos.z - pos.w, pos.w);\n"
+#if !defined(SMB_PLATFORM_PS4)   // the game draws no points
+        "gl_PointSize = 1.0;\n"
+#endif
+        "}\n";
+    const std::string pixel =
+        "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
+        "uniform vec4 uP[6];\n"
+        "uniform sampler2D uTexture;\n" + part[1] +
+        "void main() {\nvec4 one = vec4(0.0), two = vec4(0.0), result = vec4(0.0), final = vec4(0.0);\n"
+        "vec2 coord = vec2(0.0);\n" + part[3] +
+        "gl_FragColor = final;\n}\n";
+    const int64_t start = Time_Ticks();
+    Program* program = &(g_made[parts] = Link(vertex, pixel));
+    Log_Printf(g_engineLog, "OpenGL: shader %u made in %.1f ms", (unsigned)g_made.size(),
+               (double)(Time_Ticks() - start) * 1000.0 / (double)Time_TicksPerSecond());
+    CheckErrors("from a shader");
+    return program;
+}
+
+#if defined(SMB_GL_SHADER_LIST)
+// The PS4 takes a tenth of a second for each shader, too long for the middle
+// of a level: those the game is known to use are made at the start, and one
+// that comes up later is remembered in this file for the next time.
+const char kShaderFile[] = "UserData/shaders.txt";
+std::string g_moreShaders;   // what is in it, a line of "~~" after each
+
+void MakeKnownPrograms()
+{
+    const int64_t start = Time_Ticks();
+    for (const char* parts : kKnownShaders)
+        MakeProgram(parts);
+    if (ReadFile* file = File_OpenRead(kShaderFile)) {
+        std::string text((size_t)std::min<uint64_t>(File_Size(file), 256 * 1024), '\0');
+        text.resize(File_ReadAt(file, 0, &text[0], (uint32_t)text.size()));
+        File_Close(file);
+        for (size_t from = 0, to; (to = text.find("~~\n", from)) != std::string::npos; from = to + 3) {
+            const std::string parts = text.substr(from, to - from);
+            if (g_made.count(parts) == 0 && MakeProgram(parts))
+                g_moreShaders += parts + "~~\n";
+        }
+    }
+    Log_Printf(g_engineLog, "OpenGL: %u shaders ready after %.1f ms", (unsigned)g_made.size(),
+               (double)(Time_Ticks() - start) * 1000.0 / (double)Time_TicksPerSecond());
+}
+
+void RememberProgram(const std::string& parts)
+{
+    g_moreShaders += parts + "~~\n";
+    int error = 0;
+    bool busy = false;
+    if (FileStream* file = Stream_Open(kShaderFile, FILE_OPEN_CREATE, &error, &busy)) {
+        Stream_Write(file, g_moreShaders.data(), (uint32_t)g_moreShaders.size());
+        Stream_Close(file);
+    }
+}
+#endif
+
 // The program of the two shaders that are set.
 Program* CurrentProgram()
 {
@@ -628,7 +720,7 @@ Program* CurrentProgram()
     const std::pair<GfxShader*, GfxShader*> key(g_vertexShader, g_pixelShader);
     auto found = g_programs.find(key);
     if (found != g_programs.end())
-        return &found->second;
+        return found->second;
     std::string attributes, varyings, unset;
     for (int i = 0; i < NUM_ATTRIBS - ATTRIB_TEXCOORD; ++i) {
         const char n = (char)('0' + i);
@@ -645,30 +737,12 @@ Program* CurrentProgram()
         varyings += "varying vec4 vColor;\n";
     if (!g_vertexShader->color && g_pixelShader->color)
         unset += "vColor = vec4(1.0);\n";
-    const std::string vertex =
-        "precision highp float;\n"
-        "uniform vec4 uV[44];\n"
-        "uniform vec2 uHalf;\n"
-        "attribute vec4 aPos;\n" + attributes + varyings +
-        "void main() {\nvec4 pos = aPos;\n" + unset + g_vertexShader->body +
-        "gl_Position = vec4(pos.x + pos.w * uHalf.x, pos.w * uHalf.y - pos.y, 2.0 * pos.z - pos.w, pos.w);\n"
-#if !defined(SMB_PLATFORM_PS4)   // the game draws no points
-        "gl_PointSize = 1.0;\n"
+    const std::string parts = attributes + "~\n" + varyings + "~\n" + unset + g_vertexShader->body + "~\n" + g_pixelShader->body;
+#if defined(SMB_GL_SHADER_LIST)
+    if (g_made.count(parts) == 0)
+        RememberProgram(parts);
 #endif
-        "}\n";
-    const std::string pixel =
-        "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
-        "uniform vec4 uP[6];\n"
-        "uniform sampler2D uTexture;\n" + varyings +
-        "void main() {\nvec4 one = vec4(0.0), two = vec4(0.0), result = vec4(0.0), final = vec4(0.0);\n"
-        "vec2 coord = vec2(0.0);\n" + g_pixelShader->body +
-        "gl_FragColor = final;\n}\n";
-    const int64_t start = Time_Ticks();
-    Program* program = &(g_programs[key] = Link(vertex, pixel));
-    Log_Printf(g_engineLog, "OpenGL: shader %u made in %.1f ms", (unsigned)g_programs.size(),
-               (double)(Time_Ticks() - start) * 1000.0 / (double)Time_TicksPerSecond());
-    CheckErrors("from a shader");
-    return program;
+    return g_programs[key] = MakeProgram(parts);
 }
 
 // ---- States ----
@@ -844,6 +918,10 @@ bool Gfx_Open(void* window, uint32_t width, uint32_t height, GfxInfo* info, char
     SetDefaults();
     MakeBackBuffer(width, height);
     CheckErrors("at the start");
+#if defined(SMB_GL_SHADER_LIST)
+    MakeKnownPrograms();
+#endif
+    GlContext_Ready();
     return true;
 }
 
@@ -859,6 +937,7 @@ void Gfx_Close()
     GlContext_Close();
     ScopedLock lock(g_lock);
     g_programs.clear();
+    g_made.clear();
     g_depthBuffers.clear();
     delete g_backBuffer;
     g_backBuffer = nullptr;
@@ -1120,13 +1199,57 @@ GfxTexture* Gfx_CreateTexture(uint32_t width, uint32_t height, uint32_t, GfxForm
     return NewTexture(width, height, renderTarget);
 }
 
+#if defined(SMB_GL_COMPRESS)
+// The picture as made beforehand, or null.
+static GfxTexture* FromPack(const uint8_t* png, uint32_t size)
+{
+    if (!g_compress)
+        return nullptr;
+    uint32_t w, h;
+    TexturePackFormat format;
+    std::vector<uint8_t> pixels;
+    if (!TexturePack_Load(png, size, &w, &h, &format, &pixels) ||
+        (format != TEXPACK_ARGB && !g_compressOdd && (w % 4 || h % 4)))
+        return nullptr;
+    GfxTexture* texture = NewTexture(w, h, false);
+    if (format == TEXPACK_ARGB) {
+        for (size_t i = 0; i < pixels.size(); i += 4)   // to R, G, B, A
+            std::rotate(&pixels[i], &pixels[i] + 1, &pixels[i] + 4);
+        texture->solidFrom = Rgba_SolidFrom(pixels.data(), w, h, &texture->opaque);
+    } else {
+        texture->compressed = format == TEXPACK_DXT5 ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
+        texture->solidFrom = Dxt_SolidFrom(pixels.data(), w, h, format == TEXPACK_DXT5, &texture->opaque);
+    }
+    texture->pixels.swap(pixels);
+    return texture;
+}
+#endif
+
+float Gfx_SolidFrom(const GfxTexture* texture, bool* opaque)
+{
+    if (!texture || texture->solidFrom >= texture->height)
+        return 1.0f;
+    *opaque = texture->opaque;
+    return (float)texture->solidFrom / (float)texture->height;
+}
+
 GfxTexture* Gfx_CreateImageTexture(const void* data, uint32_t size, uint32_t* width, uint32_t* height)
 {
     uint32_t w = 0, h = 0;
     std::vector<uint8_t> pixels;
+#if defined(SMB_GL_COMPRESS)
+    if (GfxTexture* ready = FromPack((const uint8_t*)data, size)) {
+        *width = ready->width;
+        *height = ready->height;
+        ScopedLock lock(g_lock);
+        g_pending.push_back(ready);
+        return ready;
+    }
+#endif
     if (!Png_Decode((const uint8_t*)data, size, &w, &h, &pixels))
         return nullptr;
     GfxTexture* texture = NewTexture(w, h, false);
+    texture->solidFrom = Rgba_SolidFrom(pixels.data(), w, h, &texture->opaque);
     texture->pixels.swap(pixels);
     Compress(texture);
     *width = w;
@@ -1239,7 +1362,6 @@ void Gfx_DestroyShader(GfxShader* shader)
     ScopedLock lock(g_lock);
     for (auto it = g_programs.begin(); it != g_programs.end();) {
         if (it->first.first == shader || it->first.second == shader) {
-            g_oldPrograms.push_back(it->second.id);
             it = g_programs.erase(it);
         } else {
             ++it;

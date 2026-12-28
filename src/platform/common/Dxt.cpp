@@ -142,4 +142,91 @@ void Dxt_Encode(const uint8_t* rgba, uint32_t width, uint32_t height, bool alpha
     }
 }
 
+// The sixteen alphas of a DXT5 block.
+static void BlockAlphas(const uint8_t* block, uint8_t* out)
+{
+    const int a = block[0], b = block[1];
+    uint8_t steps[8] = { (uint8_t)a, (uint8_t)b, 0, 0, 0, 0, 0, 255 };
+    for (int i = 1; i < (a > b ? 7 : 5); ++i)
+        steps[i + 1] = (uint8_t)(a > b ? (a * (7 - i) + b * i) / 7 : (a * (5 - i) + b * i) / 5);
+    uint64_t bits = 0;
+    for (int i = 5; i >= 0; --i)
+        bits = bits << 8 | block[2 + i];
+    for (int i = 0; i < 16; ++i, bits >>= 3)
+        out[i] = steps[bits & 7];
+}
+
+void Dxt_Decode(const uint8_t* blocks, uint32_t width, uint32_t height, bool alpha, std::vector<uint8_t>* rgba)
+{
+    rgba->resize((size_t)width * height * 4);
+    const uint8_t* block = blocks;
+    for (uint32_t by = 0; by < height; by += 4) {
+        for (uint32_t bx = 0; bx < width; bx += 4, block += alpha ? 16 : 8) {
+            uint8_t alphas[16];
+            memset(alphas, 255, sizeof(alphas));
+            if (alpha)
+                BlockAlphas(block, alphas);
+            const uint8_t* c = block + (alpha ? 8 : 0);
+            const uint32_t ends[2] = { c[0] | (uint32_t)c[1] << 8, c[2] | (uint32_t)c[3] << 8 };
+            int colors[4][3];
+            for (int e = 0; e < 2; ++e) {
+                const int r = ends[e] >> 11, g = ends[e] >> 5 & 63, b = ends[e] & 31;
+                colors[e][0] = r << 3 | r >> 2;
+                colors[e][1] = g << 2 | g >> 4;
+                colors[e][2] = b << 3 | b >> 2;
+            }
+            const bool four = alpha || ends[0] > ends[1];
+            for (int i = 0; i < 3; ++i) {
+                colors[2][i] = four ? (colors[0][i] * 2 + colors[1][i]) / 3 : (colors[0][i] + colors[1][i]) / 2;
+                colors[3][i] = four ? (colors[0][i] + colors[1][i] * 2) / 3 : 0;
+            }
+            for (uint32_t i = 0; i < 16; ++i) {
+                const uint32_t x = bx + i % 4, y = by + i / 4;
+                if (x >= width || y >= height)
+                    continue;
+                uint8_t* to = &(*rgba)[((size_t)y * width + x) * 4];
+                const int* color = colors[c[4 + i / 4] >> (i % 4 * 2) & 3];
+                for (int k = 0; k < 3; ++k)
+                    to[k] = (uint8_t)color[k];
+                to[3] = alphas[i];
+            }
+        }
+    }
+}
+
+uint32_t Dxt_SolidFrom(const uint8_t* blocks, uint32_t width, uint32_t height, bool alpha, bool* opaque)
+{
+    *opaque = true;
+    if (!alpha)
+        return 0;
+    const uint32_t across = (width + 3) / 4;
+    for (uint32_t by = (height + 3) / 4; by-- > 0;) {
+        int least = 255;
+        for (uint32_t bx = 0; bx < across; ++bx) {
+            uint8_t alphas[16];
+            BlockAlphas(blocks + ((size_t)by * across + bx) * 16, alphas);
+            for (uint8_t a : alphas)
+                least = std::min(least, (int)a);
+            if (least < SOLID_ALPHA)
+                return std::min(by * 4 + 4, height);
+        }
+        *opaque = *opaque && least == 255;
+    }
+    return 0;
+}
+
+uint32_t Rgba_SolidFrom(const uint8_t* rgba, uint32_t width, uint32_t height, bool* opaque)
+{
+    *opaque = true;
+    for (uint32_t y = height; y-- > 0;) {
+        int least = 255;
+        for (uint32_t x = 0; x < width; ++x)
+            least = std::min(least, (int)rgba[((size_t)y * width + x) * 4 + 3]);
+        if (least < SOLID_ALPHA)
+            return y + 1;
+        *opaque = *opaque && least == 255;
+    }
+    return 0;
+}
+
 } // namespace Platform

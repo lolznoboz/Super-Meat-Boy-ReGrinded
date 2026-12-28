@@ -11,6 +11,8 @@
 #include "platform/PlatformDisplay.h"
 #include "platform/PlatformWindow.h"
 
+#include <algorithm>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -165,6 +167,9 @@ void D3DGraphics::ResetViewport(int viewportMode)
         height = shorter;
     }
     Platform::Gfx_SetViewport(x, y, width, height);
+#if defined(SMB_SKIP_UNSEEN)
+    m_viewport = Platform::GfxArea{ x, y, width, height };
+#endif
 }
 
 void D3DGraphics::SetSplit(int half)
@@ -225,6 +230,10 @@ static void RecordDeclaration(const GPUState& s, bool vertex, bool pixel)
         }
     }
 }
+
+#if defined(SMB_SKIP_UNSEEN)
+static Matrix44 g_sentMatrix;   // the last one that went to the vertex shader
+#endif
 
 // 0x00627a70
 void D3DGraphics::ApplyState(GPUState& current, GPUState& s)
@@ -337,8 +346,12 @@ void D3DGraphics::ApplyState(GPUState& current, GPUState& s)
             }
             // Rows of the matrix go to c0..c3; HLSL reads them as the
             // columns of matWorld, and _fragPosTrans does mul(pos, matWorld).
-            if (any)
+            if (any) {
                 Platform::Gfx_SetVertexConstants(0, world.m, 4);
+#if defined(SMB_SKIP_UNSEEN)
+                g_sentMatrix = world;
+#endif
+            }
         }
         s.matricesChanged = 0;
     }
@@ -347,9 +360,65 @@ void D3DGraphics::ApplyState(GPUState& current, GPUState& s)
     current = s;
 }
 
+#if defined(SMB_SKIP_UNSEEN)
+// Whether any of a quad's picture can fall into the viewport. The original
+// leaves that to the video card, but a level can have hundreds of pieces out
+// of sight, and to send each is what takes the time.
+bool D3DGraphics::QuadInView(GPUState& s) const
+{
+    if ((s.dirty & DIRTY_MATRICES) && s.matricesChanged == 1) {
+        // As ApplyState does; a later draw may count on this one having
+        // sent it.
+        Matrix44 world;
+        world.SetIdentity();
+        bool any = false;
+        for (int i = 0; i < Graphics::NUM_MATRICES; ++i) {
+            if ((s.matrixMode == 0 && i != 2) || s.matrixMode == 1) {
+                Matrix44::Multiply(world, world, g_graphics->Matrix(i));
+                any = true;
+            }
+        }
+        if (any) {
+            Platform::Gfx_SetVertexConstants(0, world.m, 4);
+            g_sentMatrix = world;
+        }
+        s.matricesChanged = 0;
+    }
+    // The corners are at -1 and 1. All of them beyond the same edge?
+    const float* m = g_sentMatrix.m;
+    int beyond[4] = {}, hidden = 0;
+    for (int corner = 0; corner < 4; ++corner) {
+        const float x = corner & 1 ? 1.0f : -1.0f, y = corner & 2 ? 1.0f : -1.0f;
+        const float w = m[12] * x + m[13] * y + m[15];
+        const float edge = w + fabsf(w) * 0.01f;   // some room for rounding
+        const float at[2] = { m[0] * x + m[1] * y + m[3], m[4] * x + m[5] * y + m[7] };
+        for (int i = 0; i < 2; ++i) {
+            beyond[i * 2] += at[i] > edge;
+            beyond[i * 2 + 1] += -at[i] > edge;
+        }
+        hidden += w > 0.0f && at[1] < (m_hiddenBelow - 0.01f) * w;
+    }
+    return beyond[0] < 4 && beyond[1] < 4 && beyond[2] < 4 && beyond[3] < 4 && hidden < 4;
+}
+
+Platform::GfxArea D3DGraphics::AreaInSight() const
+{
+    Platform::GfxArea area = m_viewport;
+    if (m_hiddenBelow > -1.0f)
+        area.height = std::min(area.height, (uint32_t)std::max(1.0f, (1.0f - m_hiddenBelow) * 0.5f * (float)area.height + 2.0f));
+    return area;
+}
+#endif
+
 // 0x006287e0
 void D3DGraphics::DrawState(GPUState& current, GPUState& desired)
 {
+#if defined(SMB_SKIP_UNSEEN)
+    if (desired.vertexStream == g_fullscreenQuad && !QuadInView(desired))
+        return;   // what has changed is sent with the next draw
+    if (desired.renderStates[RS_ZWRITEENABLE] != 0)
+        m_depthDrawn = true;
+#endif
     ApplyState(current, desired);
     // With an index buffer the original calls DrawIndexedPrimitive; nothing
     // in the game has one. It calls DebugBreak on a failed DrawPrimitive.

@@ -26,6 +26,10 @@ struct VoiceSlot
     SoundInstance*        instance = nullptr; // +0x08
     float                 savedVolume = 0;    // +0x0c kept by Audio_MuteAll
     std::atomic<int>      finished{ 0 };      // +0x10 a sound effect that ended
+#if defined(SMB_ARCHIVES_ON_DISK)
+    bool                  waiting = false;    // music whose file isn't ready yet: no voice
+    float                 volume = 0;         // what it will start with
+#endif
 };
 
 class XAudioCue : public Platform::AudioVoiceListener
@@ -46,6 +50,13 @@ public:
     uint32_t m_flags = 0;   // +0x08 of the callback: AudioCueFlags
 
 private:
+    void SetFormat(const WaveFormat& f);
+#if defined(SMB_ARCHIVES_ON_DISK)
+    // Starts what waits for the music's file. With the voice lock held.
+    void StartWaiting();
+    static void MusicReady(void* cue);
+    friend void XAudio_StopInstance(SoundInstance* instance);
+#endif
     void FillBuffer(Platform::AudioBuffer* buffer, VoiceSlot* slot, const void* data, uint32_t size) const;
 
     float     m_volume = 1.0f;     // +0x0c

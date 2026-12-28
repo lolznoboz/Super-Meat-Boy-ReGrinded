@@ -27,6 +27,7 @@ class SceneObject2D;
 struct TileContacts;
 class TileLevel;
 class TileLevelSetPiece;
+class LevelRenderLayer;
 
 static const float kTileSize = 20.0f;   // DAT_006f94c4
 
@@ -62,6 +63,11 @@ public:
     // FlushTiles draws those taken, in their order.
     virtual void AddTile(const LevelTile* tile, const float* pos) = 0;
     virtual void FlushTiles() = 0;
+#endif
+#if defined(SMB_SKIP_UNSEEN)
+    // Nor this: before a layer's objects are drawn, finds out what later
+    // objects will cover; null after them.
+    virtual void FindCovers(const LevelRenderLayer* layer) = 0;
 #endif
     virtual void DrawCachedTiles(void* cache) {}                      // 3  0x00492030 TODO
     virtual void DrawObject(TileLevelSetPiece* object, int unused) = 0;   // 5  0x00490b70

@@ -1,4 +1,4 @@
-// Makes ps3textures.dat (src/platform/ps3/TexturePack.h), the pictures of
+// Makes ps3textures.dat (src/platform/common/TexturePack.h), the pictures of
 // your own copy of the game made ready for the PS3 version:
 //   ps3textures [game folder] [-o file]
 // Or start it with a double click, or drag the game's folder onto it. Without
@@ -10,7 +10,7 @@
 #include "platform/common/Lz.h"
 #include "platform/common/Png.h"
 #include "platform/common/Dxt.h"
-#include "platform/ps3/TexturePack.h"
+#include "platform/common/TexturePack.h"
 
 #include <math.h>
 #include <stdio.h>

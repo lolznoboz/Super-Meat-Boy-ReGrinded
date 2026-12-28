@@ -24,7 +24,7 @@ packages made with them, online.
 |---|---|---|---|
 | Linux | yes | menus and level 1-1, sound, saving | a real gamepad, a computer other than the one it was made on, the rest of the levels |
 | PS3 | yes, with a `.pkg` | a real PS3: a long session of 60 levels and boss scenes, sound, text, quick loading, quitting to the XMB. RPCS3: the same, and a level of Super Meat World | the whole game from start to end |
-| PS4 | yes, with a `.pkg` | a real PS4: texts, pictures and sound, 1080p at a constant 60 frames a second. shadPS4: the questions to Super Meat World's site, with drawing left out | Super Meat World on a real PS4; the whole game from start to end |
+| PS4 | yes, with a `.pkg` | a real PS4: texts, pictures and sound, 1080p at 60 frames a second, Super Meat World. shadPS4: the rest of the game's work, with drawing left out | the whole game from start to end |
 
 ## Linux
 
@@ -97,6 +97,18 @@ rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
   level's lights, 18 screens a frame in 1-4. The ports keep to the part of the
   screen a light can reach (`SMB_LIGHT_AREAS`, `Gfx_SetScissor`), with the same
   picture; Windows does as the original.
+- **What can't be seen.** The original sends everything to the video card, also
+  what is outside the screen. In the first level of Minneapolis that is almost
+  half of 920 pieces a frame, and its 25 backgrounds, one behind the other, fill
+  the screen 17 times over. All ports skip a quad outside the screen
+  (`SMB_SKIP_UNSEEN`, `D3DGraphics::QuadInView`) and what lies under the solid
+  lower parts of four backgrounds or more (`SMBPalette::FindCovers`). Frames with
+  and without this came out the same; Windows does as the original.
+- **Music.** To open or rewind a file of music took the game's own thread up to
+  a quarter of a second. With `SMB_ARCHIVES_ON_DISK` the thread that streams the
+  file does it (`WaveFile::BackgroundThread`); music that is asked for before its
+  file is ready starts a moment later (`XAudioCue::StartWaiting`), and a file goes
+  back to its start as soon as its music stops.
 - **Video memory.** The back buffer, the light target and the depth are in
   memory the RSX lays out in tiles (`MakeTile`), which it reads and writes much
   faster; there are 15 such places. The depth is only looked at where it can
@@ -177,6 +189,13 @@ as well.
   made DXT1 or DXT5 as they load (`SMB_GL_COMPRESS`), which brings the title
   screen from 300 MB to under 90. Should one still not fit, it is sent at half
   its size, and the log says so.
+- **`ps3textures.dat`** (see the PS3) also does for the PS4: put it into
+  `/data/SuperMeatBoy/`. Without it the PS4 needs about a second for each of the
+  worlds' pictures in the world list, which stay black until then.
+- **Shaders** take the PS4 a tenth of a second each. Those in `gl/ShaderList.h`
+  are made at the start, behind the system's own picture. One that is missing
+  there is made when it is first needed and kept in `UserData/shaders.txt`, for
+  the start of the next time (`SMB_GL_SHADER_LIST`).
 - **The internet.** `posix/PlatformHttp_Posix.cpp` uses the system's own
   library, libSceNet: OpenOrbis's `getaddrinfo` has no name server to ask. The
   time limits of its sockets have numbers of their own (0x1105, 0x1106,

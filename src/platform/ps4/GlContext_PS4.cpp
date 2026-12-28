@@ -197,6 +197,11 @@ bool GlContext_Open(void*, char* error, size_t errorSize)
     GLboolean compiler = GL_FALSE;
     glGetBooleanv(GL_SHADER_COMPILER, &compiler);
     Log_Printf(g_engineLog, "PS4: Piglet says %s compiler", compiler ? "it has a" : "it has no");
+    return true;
+}
+
+void GlContext_Ready()
+{
     // An empty picture, before the game's own, and only then away with the
     // system's: should this one not come, it isn't the game's drawing.
     glViewport(0, 0, kWidth, kHeight);
@@ -204,7 +209,6 @@ bool GlContext_Open(void*, char* error, size_t errorSize)
     glClear(GL_COLOR_BUFFER_BIT);
     GlContext_Swap();
     sceSystemServiceHideSplashScreen();
-    return true;
 }
 
 void GlContext_Close()

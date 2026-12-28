@@ -104,6 +104,11 @@ GfxTexture* Gfx_CreateTexture(uint32_t width, uint32_t height, uint32_t levels, 
 // A texture of an image file (PNG) in memory, and the image's size. Null,
 // with the size left alone, if it can't be read.
 GfxTexture* Gfx_CreateImageTexture(const void* data, uint32_t size, uint32_t* width, uint32_t* height);
+// The part of an image texture's height, from 0 (its first row) to 1, from
+// which on down hardly anything shines through it, less than an eighth, or
+// nothing at all (`opaque`); 1 if there is no such part or it isn't known. The
+// ports use it to draw less.
+float Gfx_SolidFrom(const GfxTexture* texture, bool* opaque);
 void Gfx_DestroyTexture(GfxTexture* texture);
 
 // ---- Vertices ----

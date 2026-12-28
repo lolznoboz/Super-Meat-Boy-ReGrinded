@@ -24,7 +24,7 @@
 #include "platform/common/Dxt.h"
 #include "platform/ps3/Ps3Shaders.h"
 #include "platform/ps3/Ps3Video.h"
-#include "platform/ps3/TexturePack.h"
+#include "platform/common/TexturePack.h"
 #include "platform/ps3/VideoMemory.h"
 
 #include <malloc.h>
@@ -56,6 +56,8 @@ struct GfxTexture
     uint8_t  format = 0;
     bool     target = false;
     bool     cleared = false;
+    uint32_t solidFrom = 0xffffffff;  // Gfx_SolidFrom, in rows
+    bool     opaque = false;
 };
 
 struct GfxBuffer
@@ -1375,7 +1377,17 @@ static GfxTexture* FromPack(const uint8_t* png, uint32_t size)
     t->format = format == TEXPACK_ARGB ? GCM_TEXTURE_FORMAT_A8R8G8B8
                 : format == TEXPACK_DXT1 ? GCM_TEXTURE_FORMAT_DXT1 : GCM_TEXTURE_FORMAT_DXT45;
     t->pitch = format == TEXPACK_ARGB ? w * 4 : (w + 3) / 4 * (format == TEXPACK_DXT1 ? 8 : 16);
+    if (format != TEXPACK_ARGB)
+        t->solidFrom = Dxt_SolidFrom(pixels.data(), w, h, format == TEXPACK_DXT5, &t->opaque);
     return t;
+}
+
+float Gfx_SolidFrom(const GfxTexture* texture, bool* opaque)
+{
+    if (!texture || texture->solidFrom >= texture->height)
+        return 1.0f;
+    *opaque = texture->opaque;
+    return (float)texture->solidFrom / (float)texture->height;
 }
 
 GfxTexture* Gfx_CreateImageTexture(const void* data, uint32_t size, uint32_t* width, uint32_t* height)
@@ -1394,6 +1406,7 @@ GfxTexture* Gfx_CreateImageTexture(const void* data, uint32_t size, uint32_t* wi
     t->width = w;
     t->height = h;
     t->cleared = true;
+    t->solidFrom = Rgba_SolidFrom(pixels.data(), w, h, &t->opaque);
     std::vector<uint8_t> packed;
     while (true) {
         t->realWidth = w;

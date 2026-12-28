@@ -18,6 +18,10 @@ VoiceSlot g_voices[kNumVoices];   // DAT_0070cb70
 VoiceSlot* FreeVoiceSlot()
 {
     for (VoiceSlot& slot : g_voices) {
+#if defined(SMB_ARCHIVES_ON_DISK)
+        if (slot.waiting)
+            continue;
+#endif
         if (slot.voice == nullptr) {
             slot.finished = 0;
             return &slot;
@@ -38,6 +42,22 @@ void DestroyVoice(Platform::AudioVoice* voice)
     }
 }
 
+#if defined(SMB_ARCHIVES_ON_DISK)
+bool g_muted = false;   // between XAudio_MuteAll and XAudio_UnmuteAll
+
+// Music that waits for its file is not to be played after all.
+void StopWaiting(VoiceSlot& slot)
+{
+    if (slot.instance) {
+        slot.instance->playing = 0;
+        slot.instance->voice = nullptr;
+    }
+    slot.waiting = false;
+    slot.instance = nullptr;
+    slot.sound = nullptr;
+}
+#endif
+
 } // namespace
 
 Platform::RecursiveMutex& XAudio_VoiceLock()
@@ -51,25 +71,15 @@ XAudioCue::XAudioCue(const AudioCueDesc& desc)
 {
     m_flags = desc.flags;
 
+#if defined(SMB_ARCHIVES_ON_DISK)
+    if (m_flags & AUDIOCUE_MUSIC) {
+        std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());   // until m_wave is set
+        m_wave = new WaveFile(desc, MusicReady, this);
+        return;   // the format is known when it is open
+    }
+#endif
     WaveFile* wave = new WaveFile(desc);
-    const WaveFormat& f = wave->Format();
-    // Every sound is MS-ADPCM; the format is rebuilt with the standard
-    // coefficient table. (The original's table writes its last pair one
-    // field early, leaving (-232, 0); XAudio2 2.9 checks the table, so the
-    // standard values are used.)
-    m_format.formatTag = 2;   // WAVE_FORMAT_ADPCM
-    m_format.channels = f.channels;
-    m_format.samplesPerSec = f.samplesPerSec;
-    m_format.avgBytesPerSec = f.avgBytesPerSec;
-    m_format.blockAlign = f.blockAlign;
-    m_format.bitsPerSample = f.bitsPerSample;
-    m_format.numCoef = 7;
-    static const int16_t kCoef[7][2] = {
-        { 256, 0 }, { 512, -256 }, { 0, 0 }, { 192, 64 }, { 240, 0 }, { 460, -208 }, { 392, -232 },
-    };
-    memcpy(m_format.coef, kCoef, sizeof(kCoef));
-    if (f.channels)
-        m_format.samplesPerBlock = (uint16_t)((f.blockAlign * 2u) / f.channels - 12);
+    SetFormat(wave->Format());
 
     if ((desc.flags & AUDIOCUE_MUSIC) == 0) {
         uint32_t size = 0;
@@ -90,12 +100,81 @@ XAudioCue::XAudioCue(const AudioCueDesc& desc)
     }
 }
 
+void XAudioCue::SetFormat(const WaveFormat& f)
+{
+    // Every sound is MS-ADPCM; the format is rebuilt with the standard
+    // coefficient table. (The original's table writes its last pair one
+    // field early, leaving (-232, 0); XAudio2 2.9 checks the table, so the
+    // standard values are used.)
+    m_format.formatTag = 2;   // WAVE_FORMAT_ADPCM
+    m_format.channels = f.channels;
+    m_format.samplesPerSec = f.samplesPerSec;
+    m_format.avgBytesPerSec = f.avgBytesPerSec;
+    m_format.blockAlign = f.blockAlign;
+    m_format.bitsPerSample = f.bitsPerSample;
+    m_format.numCoef = 7;
+    static const int16_t kCoef[7][2] = {
+        { 256, 0 }, { 512, -256 }, { 0, 0 }, { 192, 64 }, { 240, 0 }, { 460, -208 }, { 392, -232 },
+    };
+    memcpy(m_format.coef, kCoef, sizeof(kCoef));
+    if (f.channels)
+        m_format.samplesPerBlock = (uint16_t)((f.blockAlign * 2u) / f.channels - 12);
+}
+
+#if defined(SMB_ARCHIVES_ON_DISK)
+// On the music's own thread.
+void XAudioCue::MusicReady(void* cue)
+{
+    std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
+    // The cue may be gone by now; its destructor has the same lock.
+    for (VoiceSlot& slot : g_voices) {
+        if (slot.waiting && slot.sound == cue) {
+            slot.sound->StartWaiting();
+            return;
+        }
+    }
+}
+
+void XAudioCue::StartWaiting()
+{
+    if (!m_wave->AtStart())
+        return;   // it was stopped and played again; this comes again too
+    SetFormat(m_wave->Format());
+    for (VoiceSlot& slot : g_voices) {
+        if (!slot.waiting || slot.sound != this)
+            continue;
+        int32_t error = 0;
+        Platform::AudioVoice* voice = Platform::Audio_CreateVoice(m_format, this, &error);
+        if (!voice) {
+            Log_Printf(g_engineLog, "ERROR: Could not create source voice (%08x)", (unsigned)error);
+            StopWaiting(slot);
+            continue;
+        }
+        slot.waiting = false;
+        slot.voice = voice;
+        const void* data = nullptr;
+        uint32_t size = 0;
+        m_wave->NextStreamBuffer(&data, &size);
+        Platform::AudioBuffer buffer;
+        FillBuffer(&buffer, &slot, data, size);
+        Platform::Audio_SubmitBuffer(voice, buffer);
+        slot.savedVolume = slot.volume;
+        Platform::Audio_SetVoiceVolume(voice, g_muted ? 0.0f : slot.volume);
+        Platform::Audio_StartVoice(voice);
+    }
+}
+#endif
+
 // 0x005306a0: the sound's voices go with it.
 XAudioCue::~XAudioCue()
 {
     {
         std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
         for (VoiceSlot& slot : g_voices) {
+#if defined(SMB_ARCHIVES_ON_DISK)
+            if (slot.sound == this && slot.waiting)
+                StopWaiting(slot);
+#endif
             if (slot.sound != this || !slot.voice)
                 continue;
             Platform::Audio_StopVoice(slot.voice);
@@ -109,7 +188,12 @@ XAudioCue::~XAudioCue()
             slot.sound = nullptr;
         }
     }
+#if defined(SMB_ARCHIVES_ON_DISK)
+    if (m_wave)
+        m_wave->Close();   // it deletes itself
+#else
     delete m_wave;
+#endif
     free(m_data);
 }
 
@@ -132,11 +216,28 @@ void XAudioCue::Play(int volume, SoundInstance* instance)
     std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
     if (!Platform::Audio_IsOpen())
         return;
+#if !defined(SMB_ARCHIVES_ON_DISK)
     if (m_flags & AUDIOCUE_MUSIC)
         m_wave->Rewind();   // 0x00508380
+#endif
     VoiceSlot* slot = FreeVoiceSlot();
     if (!slot)
         return;
+#if defined(SMB_ARCHIVES_ON_DISK)
+    if (m_flags & AUDIOCUE_MUSIC) {
+        slot->waiting = true;
+        slot->sound = this;
+        slot->instance = instance;
+        slot->volume = (float)volume / 100.0f;
+        if (instance) {
+            instance->playing = 1;
+            instance->voice = slot;
+            instance->volume = volume;
+        }
+        StartWaiting();   // now, if the file is ready
+        return;
+    }
+#endif
     int32_t error = 0;
     Platform::AudioVoice* voice = Platform::Audio_CreateVoice(m_format, this, &error);
     if (!voice) {
@@ -198,6 +299,13 @@ void XAudio_ReleaseInstance(SoundInstance* instance)
         slot->voice = nullptr;
         slot->instance = nullptr;
     }
+#if defined(SMB_ARCHIVES_ON_DISK)
+    if (slot && slot->instance == instance && slot->waiting) {
+        slot->waiting = false;
+        slot->instance = nullptr;
+        slot->sound = nullptr;
+    }
+#endif
 }
 
 // 0x00530d10
@@ -212,7 +320,19 @@ void XAudio_StopInstance(SoundInstance* instance)
         return;
     instance->playing = 0;
     instance->position = nullptr;
+#if defined(SMB_ARCHIVES_ON_DISK)
+    if (slot->waiting) {
+        if (slot->instance == instance)
+            StopWaiting(*slot);
+        return;
+    }
+#endif
     if (slot->voice) {
+#if defined(SMB_ARCHIVES_ON_DISK)
+        // Music goes back to its start now, so that it is there when it is
+        // played the next time.
+        XAudioCue* music = slot->sound && (slot->sound->m_flags & AUDIOCUE_MUSIC) ? slot->sound : nullptr;
+#endif
         Platform::Audio_StopVoice(slot->voice);
         if (g_audio)
             g_audio->DropEffectsOn(slot->instance);   // 0x004fb730
@@ -221,6 +341,10 @@ void XAudio_StopInstance(SoundInstance* instance)
         // reaped later, through an instance that may be gone by then.
         slot->instance = nullptr;
         slot->finished = 0;
+#if defined(SMB_ARCHIVES_ON_DISK)
+        if (music)
+            music->m_wave->AtStart();
+#endif
     }
 }
 
@@ -230,6 +354,10 @@ void XAudio_SetInstanceVolume(SoundInstance* instance, int volume)
     std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
     if (instance && instance->voice && instance->voice->voice)
         Platform::Audio_SetVoiceVolume(instance->voice->voice, (float)volume / 100.0f);
+#if defined(SMB_ARCHIVES_ON_DISK)
+    if (instance && instance->voice && instance->voice->waiting)
+        instance->voice->volume = (float)volume / 100.0f;
+#endif
 }
 
 // 0x00530e40 (the original only has the audio device's lock here; another
@@ -257,6 +385,9 @@ void XAudio_ReapFinished()
 void XAudio_MuteAll()
 {
     std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
+#if defined(SMB_ARCHIVES_ON_DISK)
+    g_muted = true;
+#endif
     for (VoiceSlot& slot : g_voices) {
         if (!slot.voice)
             continue;
@@ -269,6 +400,9 @@ void XAudio_MuteAll()
 void XAudio_UnmuteAll()
 {
     std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
+#if defined(SMB_ARCHIVES_ON_DISK)
+    g_muted = false;
+#endif
     for (VoiceSlot& slot : g_voices) {
         if (slot.voice)
             Platform::Audio_SetVoiceVolume(slot.voice, slot.savedVolume);
@@ -280,6 +414,10 @@ void XAudio_DestroyAllVoices()
 {
     std::lock_guard<Platform::RecursiveMutex> lock(XAudio_VoiceLock());
     for (VoiceSlot& slot : g_voices) {
+#if defined(SMB_ARCHIVES_ON_DISK)
+        if (slot.waiting)
+            StopWaiting(slot);
+#endif
         if (!slot.voice)
             continue;
         Platform::Audio_StopVoice(slot.voice);

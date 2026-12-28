@@ -80,6 +80,9 @@ public:
     void AddTile(const LevelTile* tile, const float* pos) override;
     void FlushTiles() override;
 #endif
+#if defined(SMB_SKIP_UNSEEN)
+    void FindCovers(const LevelRenderLayer* layer) override;
+#endif
     void DrawObject(TileLevelSetPiece* object, int unused) override;   // 0x00490b70
     // 0x0048e000: works out the tiles' open faces; with `build` (a new
     // level) also lists its special tiles.
@@ -266,6 +269,14 @@ private:
     // strips and set pieces (again after a device reset in the original).
     void CreateGraphics();
 
+#if defined(SMB_SKIP_UNSEEN)
+    // The parallax strips from the layer that is drawn on, in their order,
+    // and below what height of the viewport it and the later ones hide all.
+    struct Cover { const TileLevelSetPiece* object; float below; bool opaque; };
+    std::vector<Cover> m_covers;
+    size_t             m_nextCover = 0;
+    Cover CoverOf(const TileLevelSetPiece* object) const;
+#endif
     // DrawTile up to the draw; returns the tile's shape.
     VertexStream* SetUpTile(const LevelTile* tile, const float* pos);
 #if defined(SMB_TILE_BATCHES)

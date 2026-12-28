@@ -106,6 +106,10 @@ void Graphics::Clear(const Color& c, int flags)
     auto to8 = [](float v) { return (unsigned)(int)(v * 255.0f) & 0xff; };   // _ftol, as the original
     uint32_t color = to8(c.a) << 24 | to8(c.r) << 16 | to8(c.g) << 8 | to8(c.b);
     Platform::Gfx_Clear((flags & 5) != 0, (flags & 2) != 0, color);
+#if defined(SMB_SKIP_UNSEEN)
+    if (flags & 2)
+        g_d3dGraphics->DepthCleared();
+#endif
 }
 
 // 0x004f22a0

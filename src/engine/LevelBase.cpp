@@ -45,8 +45,14 @@ void LevelRenderLayer::Render()
         obj = obj->m_next;
     }
     m_level->m_palette->DrawLayerExtras(m_index);
+#if defined(SMB_SKIP_UNSEEN)
+    m_level->m_palette->FindCovers(this);
+#endif
     for (; obj; obj = obj->m_next)
         obj->Render();
+#if defined(SMB_SKIP_UNSEEN)
+    m_level->m_palette->FindCovers(nullptr);
+#endif
     g_graphics->DisableFog();
 }
 

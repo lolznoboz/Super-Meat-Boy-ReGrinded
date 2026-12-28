@@ -46,6 +46,20 @@ public:
     // the width of the 16:9 picture and four fifths of its height.
     void SetSplit(int half);
 
+#if defined(SMB_SKIP_UNSEEN)
+    // Not in the original: whether nothing was drawn into the depth buffer
+    // since it was cleared.
+    bool DepthIsClear() const { return !m_depthDrawn; }
+    void DepthCleared() { m_depthDrawn = false; }
+    // Something will cover the viewport below `y` (-1 its bottom, 1
+    // its top) later in the frame: until this is set to SHOWN_ALL again,
+    // what lies under it is not drawn.
+    void SetHiddenBelow(float y) { m_hiddenBelow = y; }
+    // The part of the target that stays in sight then.
+    Platform::GfxArea AreaInSight() const;
+    static constexpr float SHOWN_ALL = -10.0f;
+#endif
+
     // 0x00627a70: sends the dirty parts of `desired` that differ from
     // `current` to the device, building shaders as needed, then copies
     // desired over current.
@@ -58,6 +72,12 @@ public:
 
 private:
     int m_split = 0;   // SetSplit
+#if defined(SMB_SKIP_UNSEEN)
+    bool QuadInView(struct GPUState& s) const;
+    Platform::GfxArea m_viewport;
+    float             m_hiddenBelow = SHOWN_ALL;
+    bool              m_depthDrawn = true;
+#endif
 };
 
 // 0x00628740: creates g_d3dGraphics if it doesn't exist yet.

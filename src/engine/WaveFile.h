@@ -9,6 +9,7 @@
 
 #include <stdint.h>
 #include <atomic>
+#include <string>
 
 class File;
 
@@ -61,6 +62,24 @@ public:
     // 0x00507f70
     ~WaveFile();
 
+#if defined(SMB_ARCHIVES_ON_DISK)
+    // Not in the original. Where the archives are read from the disk a
+    // console takes up to a quarter of a second to open some music, and a
+    // tenth to start it again, during which the picture would stand still.
+    // There the thread that streams a file also opens and rewinds it, and
+    // calls `ready` each time it can be played from the start.
+    typedef void (*ReadyFunc)(void* arg);
+    WaveFile(const AudioCueDesc& desc, ReadyFunc ready, void* arg);
+    // True once the file is at its start; else it goes there, and `ready`
+    // is called.
+    bool AtStart();
+    // Lets go of the file (which its thread then deletes) without waiting.
+    // The caller sees to it that `ready` isn't running and won't.
+    void Close();
+    // Waits for the files that are still being closed.
+    static void WaitForClosed();
+#endif
+
     // 0x00508290
     const WaveFormat& Format() const { return m_format; }
     uint32_t DataSize() const { return m_dataSize; }
@@ -75,6 +94,8 @@ public:
     void Rewind();
 
 private:
+    // The constructor's work.
+    void Open(const char* name);
     // 0x00508310: scans the file two bytes at a time for the chunk tag
     // `tag` and reads the size that follows it.
     bool FindChunk(uint32_t tag, uint32_t* size);
@@ -104,12 +125,23 @@ private:
         Platform::Mutex              eventLock;
         Platform::ConditionVariable event;
         bool                    signaled = false;   // an auto-reset event
+#if defined(SMB_ARCHIVES_ON_DISK)
+        bool                    opened = false, atStart = false, closing = false;
+        bool                    rewind = false, rewinding = false;
+#endif
         Platform::Thread             thread;
         void Signal();
         void Wait();
     };
     Stream*    m_stream = nullptr;
     File*      m_file = nullptr;      // +0x68
+#if defined(SMB_ARCHIVES_ON_DISK)
+    void BackgroundThread();
+    void Refill();
+    std::string m_name;
+    ReadyFunc   m_ready = nullptr;   // set: BackgroundThread runs
+    void*       m_readyArg = nullptr;
+#endif
 };
 
 } // namespace SMB_1

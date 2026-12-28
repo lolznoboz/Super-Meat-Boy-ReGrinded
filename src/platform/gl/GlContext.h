@@ -20,7 +20,10 @@ void GlContext_Swap();
 #if defined(SMB_PLATFORM_PS4)
 extern const char* volatile g_glStep;
 inline void GlContext_Step(const char* step) { g_glStep = step; }
+// All is set up: the system's own picture can go.
+void GlContext_Ready();
 #else
+inline void GlContext_Ready() {}
 inline void GlContext_Step(const char*) {}
 #endif
 

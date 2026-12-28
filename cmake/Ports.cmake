@@ -13,6 +13,8 @@ set(SMB_PLATFORM_SOURCES
 add_compile_definitions(SMB_PLATFORM_${SMB_PLATFORM})
 # A level's tiles in a few draws instead of one for each.
 add_compile_definitions(SMB_TILE_BATCHES)
+# Pictures that lie out of sight are not sent.
+add_compile_definitions(SMB_SKIP_UNSEEN)
 # Each of a level's lights only draws where it can be seen.
 add_compile_definitions(SMB_LIGHT_AREAS)
 if(NOT SMB_PLATFORM STREQUAL "LINUX")
@@ -44,7 +46,10 @@ if(SMB_PLATFORM STREQUAL "LINUX")
 elseif(SMB_PLATFORM STREQUAL "PS4")
     list(APPEND SMB_PLATFORM_SOURCES
         src/platform/common/Dxt.cpp
+        src/platform/common/Lz.cpp
         src/platform/common/PlatformInput_NoKeyboard.cpp
+        src/platform/common/TexturePack.cpp
+        src/platform/common/TexturePackKey.cpp
         src/platform/gl/PlatformGraphics_GLES2.cpp
         src/platform/posix/PlatformHttp_Posix.cpp
         src/platform/ps4/AudioOutput_PS4.cpp
@@ -55,6 +60,8 @@ elseif(SMB_PLATFORM STREQUAL "PS4")
     )
     # Piglet has some 170 MB for textures; the title screen alone has 300.
     add_compile_definitions(SMB_GL_COMPRESS)
+    # It takes a tenth of a second for each shader.
+    add_compile_definitions(SMB_GL_SHADER_LIST)
     # The 467 MB of archives don't fit in what a program gets for its heap.
     add_compile_definitions(SMB_ARCHIVES_ON_DISK)
 elseif(SMB_PLATFORM STREQUAL "PS3")
@@ -75,8 +82,8 @@ elseif(SMB_PLATFORM STREQUAL "PS3")
         src/platform/ps3/PlatformGraphics_RSX.cpp
         src/platform/ps3/PlatformInput_PS3.cpp
         src/platform/ps3/PlatformWindow_PS3.cpp
-        src/platform/ps3/TexturePack.cpp
-        src/platform/ps3/TexturePackKey.cpp
+        src/platform/common/TexturePack.cpp
+        src/platform/common/TexturePackKey.cpp
         ${shaders}/Ps3Shaders.cpp
     )
     # All there is is 256 MB.

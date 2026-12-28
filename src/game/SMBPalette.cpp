@@ -16,6 +16,7 @@
 #include "engine/Audio.h"
 #include "engine/Bounds.h"
 #include "engine/Camera.h"
+#include "engine/D3DGraphics.h"
 #include "engine/Engine.h"
 #include "engine/GameLocalizedText.h"
 #include "engine/Graphics.h"
@@ -28,6 +29,7 @@
 #include "engine/TexturePackage.h"
 #include "engine/VertexBuffer.h"
 
+#include <algorithm>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -486,6 +488,85 @@ void SMBPalette::FlushTiles()
 // ---------------------------------------------------------------------------
 // Objects
 
+#if defined(SMB_SKIP_UNSEEN)
+// Some levels stack 25 parallax strips, which fill the screen as many times
+// over. The lower part of their pictures, and the one colour below that, is
+// opaque or nearly so: behind COVERS of the latter less than half a step of a
+// colour's 255 is left of what was drawn before.
+void SMBPalette::FindCovers(const LevelRenderLayer* layer)
+{
+    m_covers.clear();
+    m_nextCover = 0;
+    g_d3dGraphics->SetHiddenBelow(D3DGraphics::SHOWN_ALL);
+    if (!layer || m_parallax.empty() || g_game->m_state == 2 || g_detailLevel == DETAIL_LOW ||
+        g_detailLevel == DETAIL_ULTRALOW || !g_d3dGraphics->DepthIsClear())
+        return;
+    // Up to the first layer with tiles: from there on there is something in
+    // the depth buffer, which may keep a strip from being drawn.
+    for (const RenderLayer* next = layer; next; next = next->m_nextLayer) {
+        if (next->m_enabled != 1)
+            continue;
+        const LevelRenderLayer* of = dynamic_cast<const LevelRenderLayer*>(next);
+        if (!of || of->m_level != layer->m_level || dynamic_cast<const TileLevelLayer*>(next))
+            break;
+        for (const RenderLayerObject* obj = of->m_first; obj; obj = obj->m_next) {
+            const TileLevelSetPiece* piece = dynamic_cast<const TileLevelSetPiece*>(obj);
+            if (piece && (piece->m_id & 0x300) == 0x100)
+                m_covers.push_back(CoverOf(piece));
+        }
+    }
+    enum { COVERS = 4 };
+    float highest[COVERS];   // of the strips from this one on, in order
+    std::fill(highest, highest + COVERS, D3DGraphics::SHOWN_ALL);
+    for (size_t i = m_covers.size(); i-- > 0;) {
+        for (int n = m_covers[i].opaque ? COVERS : 1; n > 0; --n) {
+            float below = m_covers[i].below;
+            for (float& other : highest)
+                if (below > other)
+                    std::swap(below, other);
+        }
+        m_covers[i].below = highest[COVERS - 1];
+    }
+    if (!m_covers.empty())
+        g_d3dGraphics->SetHiddenBelow(m_covers[0].below);
+}
+
+// Below what height of the viewport a parallax strip is solid, by the numbers
+// DrawParallax uses; SHOWN_ALL if nowhere.
+SMBPalette::Cover SMBPalette::CoverOf(const TileLevelSetPiece* obj) const
+{
+    Cover cover = { obj, D3DGraphics::SHOWN_ALL, false };
+    const Texture* texture = m_parallax[std::min<size_t>(obj->m_id & 0xff, m_parallax.size() - 1)]->GetTexture();
+    float flip[2];
+    ObjectFlip(obj->m_id, &flip[0], &flip[1]);
+    const float texW = (float)(uint16_t)texture->m_width, texH = (float)(uint16_t)texture->m_height;
+    const float width = fabsf(obj->m_scale[0] * 100.0f * 1000.0f);
+    const float height = texH / texW * obj->m_scale[1] * 1000.0f;
+    const float from = ::Platform::Gfx_SolidFrom(texture->m_d3d->texture, &cover.opaque) + 2.0f / texH;
+    if (obj->m_rotation != 0.0f || flip[1] != 1.0f || !(height > 0.0f) || from >= 1.0f)
+        return cover;
+    Matrix44 m;
+    Matrix44::Multiply(m, GameCamera().m_view, GameCamera().m_projection);
+    float at[4][2];
+    for (int corner = 0; corner < 4; ++corner) {
+        const float x = obj->m_position[0] + (corner & 1 ? width : -width);
+        const float y = obj->m_position[1] - height * (corner & 2 ? from * 2.0f - 1.0f : 201.0f);
+        const float* p = m.m;
+        const float z = obj->m_position[2];
+        const float w = p[12] * x + p[13] * y + p[14] * z + p[15];
+        const float depth = p[8] * x + p[9] * y + p[10] * z + p[11];
+        if (!(w > 0.0f) || !(depth > w * 0.001f) || !(depth < w * 0.9999f))
+            return cover;   // not all of it is between the camera and the end
+        for (int i = 0; i < 2; ++i)
+            at[corner][i] = (p[i * 4] * x + p[i * 4 + 1] * y + p[i * 4 + 2] * z + p[i * 4 + 3]) / w;
+    }
+    if (at[0][0] > -1.01f || at[2][0] > -1.01f || at[1][0] < 1.01f || at[3][0] < 1.01f || at[0][1] > -1.01f || at[1][1] > -1.01f)
+        return cover;
+    cover.below = std::min(at[2][1], at[3][1]) - 0.01f;
+    return cover;
+}
+#endif
+
 // 0x00490b70
 void SMBPalette::DrawObject(TileLevelSetPiece* obj, int)
 {
@@ -498,9 +579,23 @@ void SMBPalette::DrawObject(TileLevelSetPiece* obj, int)
     uint16_t id = obj->m_id;
     if (id & 0x200)
         DrawBackground(obj);
-    else if (id & 0x100)
+    else if (id & 0x100) {
+#if defined(SMB_SKIP_UNSEEN)
+        if (m_nextCover < m_covers.size() && m_covers[m_nextCover].object == obj) {
+            ++m_nextCover;
+            const float below = m_nextCover < m_covers.size() ? m_covers[m_nextCover].below : D3DGraphics::SHOWN_ALL;
+            g_d3dGraphics->SetHiddenBelow(below);
+            if (below > -1.0f) {
+                const ::Platform::GfxArea area = g_d3dGraphics->AreaInSight();
+                ::Platform::Gfx_SetScissor(&area);
+                DrawParallax(obj);
+                ::Platform::Gfx_SetScissor(nullptr);
+                return;
+            }
+        }
+#endif
         DrawParallax(obj);
-    else if (id & 0x1000) {
+    } else if (id & 0x1000) {
         if (BandageCollected(id & 0xff))
             return;   // collected on an earlier play: not drawn
         DrawClip(obj);

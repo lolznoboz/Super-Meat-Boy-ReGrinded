@@ -1,4 +1,4 @@
-#include "platform/ps3/TexturePack.h"
+#include "platform/common/TexturePack.h"
 #include "engine/Log.h"
 #include "platform/PlatformFile.h"
 #include "platform/common/Lz.h"
@@ -34,8 +34,8 @@ struct Pack
                 count = 0;
             }
         }
-        Log_Printf(g_engineLog, count ? "PS3: %u pictures in ps3textures.dat"
-                                      : "PS3: no ps3textures.dat (%u pictures), loading will be slow", (unsigned)count);
+        Log_Printf(g_engineLog, count ? "%u pictures in ps3textures.dat"
+                                      : "No ps3textures.dat (%u pictures), loading will be slower", (unsigned)count);
     }
 
     const uint8_t* Find(uint64_t key) const

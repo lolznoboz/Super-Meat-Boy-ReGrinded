@@ -301,6 +301,8 @@ GfxTexture* Gfx_CreateTexture(uint32_t width, uint32_t height, uint32_t levels, 
 // single-level A8R8G8B8 texture of the image's own size. (D3DX with
 // D3DX_DEFAULT sizes rounds up to a power of two and rescales; texture
 // coordinates are 0..1 either way.)
+float Gfx_SolidFrom(const GfxTexture*, bool*) { return 1.0f; }
+
 GfxTexture* Gfx_CreateImageTexture(const void* data, uint32_t size, uint32_t* width, uint32_t* height)
 {
     static thread_local bool comStarted = false;   // textures also load on loader threads

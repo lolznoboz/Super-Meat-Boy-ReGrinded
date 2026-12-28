@@ -154,6 +154,9 @@ Audio::~Audio()
         if (e.flags & 1)
             delete e.instance;
     m_instances.clear();
+#if defined(SMB_ARCHIVES_ON_DISK)
+    WaveFile::WaitForClosed();
+#endif
     Platform::Audio_Close();
     if (g_audio == this)
         g_audio = nullptr;

@@ -30,12 +30,16 @@ WaveFile::WaveFile(const AudioCueDesc& desc)
 {
     m_flags = desc.flags;
     memset(m_buffers, 0, sizeof(m_buffers));
+    Open(desc.path);
+}
 
+void WaveFile::Open(const char* name)
+{
     // Players with an old savegame keep the original soundtrack; others get
     // the new one. Whichever is missing falls back to the other.
-    std::string path = SoundtrackPath(desc.path, g_oldSaveFound == 0);
+    std::string path = SoundtrackPath(name, g_oldSaveFound == 0);
     if (!File::Exists(path.c_str(), 0))
-        path = SoundtrackPath(desc.path, g_oldSaveFound != 0);
+        path = SoundtrackPath(name, g_oldSaveFound != 0);
 
     FileDesc fd;
     fd.path = path.c_str();
@@ -85,7 +89,7 @@ WaveFile::WaveFile(const AudioCueDesc& desc)
     } else if (m_type == TYPE_WAV) {
         readFormat();
         if (!FindChunk(kTagData, &m_dataSize)) {
-            Log_Printf(g_engineLog, "ERROR: Could not read to tag while reading %s", desc.path);
+            Log_Printf(g_engineLog, "ERROR: Could not read to tag while reading %s", name);
             return;
         }
         if (m_flags & AUDIOCUE_MUSIC) {
@@ -100,6 +104,10 @@ WaveFile::WaveFile(const AudioCueDesc& desc)
             m_data = (uint8_t*)malloc(STREAM_BUFFER * NUM_STREAM_BUFFERS);   // 0x005301a0
             FillBuffers();
             m_streaming = 1;
+#if defined(SMB_ARCHIVES_ON_DISK)
+            if (m_ready)
+                return;   // on the thread that streams it already
+#endif
             m_stream = new Stream;
             m_stream->thread = Platform::Thread([this] { StreamThread(); });   // 0x0044c1e0
             return;   // streaming keeps the file open
@@ -162,6 +170,12 @@ void WaveFile::NextStreamBuffer(const void** data, uint32_t* size)
         if (++m_nextBuffer >= NUM_STREAM_BUFFERS)
             m_nextBuffer = 0;
     }
+#if defined(SMB_ARCHIVES_ON_DISK)
+    if (m_ready) {
+        std::lock_guard<Platform::Mutex> l(m_stream->eventLock);
+        m_stream->atStart = false;
+    }
+#endif
     m_stream->Signal();
 }
 
@@ -231,6 +245,140 @@ void WaveFile::StreamThread()
             wave->m_streamed = 0;
     }
 }
+
+#if defined(SMB_ARCHIVES_ON_DISK)
+namespace {
+
+struct Background
+{
+    Platform::Mutex lock;
+    int             closing = 0;   // files that were let go of and are still there
+    Platform::Mutex disk;          // one file after the other is faster than several at once
+};
+Background& g_background = *new Background;   // threads may outlive all statics
+
+} // namespace
+
+WaveFile::WaveFile(const AudioCueDesc& desc, ReadyFunc ready, void* arg)
+{
+    m_flags = desc.flags;
+    memset(m_buffers, 0, sizeof(m_buffers));
+    m_name = desc.path;
+    m_ready = ready;
+    m_readyArg = arg;
+    m_stream = new Stream;
+    Platform::Thread thread([this] { BackgroundThread(); });
+    thread.detach();
+}
+
+bool WaveFile::AtStart()
+{
+    {
+        std::lock_guard<Platform::Mutex> l(m_stream->eventLock);
+        if (m_stream->atStart)
+            return true;
+        if (!m_stream->opened || m_stream->rewinding)
+            return false;   // `ready` comes after that
+        m_stream->rewind = true;
+    }
+    m_stream->event.notify_one();
+    return false;
+}
+
+void WaveFile::Close()
+{
+    {
+        std::lock_guard<Platform::Mutex> lock(g_background.lock);
+        ++g_background.closing;
+    }
+    // Its thread may delete all of this as soon as the lock is free.
+    std::lock_guard<Platform::Mutex> l(m_stream->eventLock);
+    m_stream->closing = true;
+    m_stream->event.notify_one();
+}
+
+void WaveFile::WaitForClosed()
+{
+    for (;;) {
+        {
+            std::lock_guard<Platform::Mutex> lock(g_background.lock);
+            if (g_background.closing == 0)
+                return;
+        }
+        Platform::Thread_Sleep(1);
+    }
+}
+
+void WaveFile::BackgroundThread()
+{
+    bool opened = false;
+    for (;;) {
+        bool rewind = false;
+        {
+            std::unique_lock<Platform::Mutex> l(m_stream->eventLock);
+            if (opened)
+                m_stream->event.wait(l, [this] { return m_stream->signaled || m_stream->rewind || m_stream->closing; });
+            if (m_stream->closing)
+                break;
+            rewind = m_stream->rewind;
+            m_stream->rewinding = rewind;
+            m_stream->signaled = m_stream->rewind = false;
+        }
+        if (opened && !rewind) {
+            std::lock_guard<Platform::Mutex> lock(m_stream->lock);
+            if (m_streaming == 1)
+                Refill();
+            continue;
+        }
+        {
+            std::lock_guard<Platform::Mutex> disk(g_background.disk);
+            {
+                std::lock_guard<Platform::Mutex> l(m_stream->eventLock);
+                if (m_stream->closing)
+                    break;   // while others had their turn
+            }
+            std::lock_guard<Platform::Mutex> lock(m_stream->lock);
+            if (!opened) {
+                Open(m_name.c_str());
+            } else if (m_streaming == 1) {
+                m_streamed = 0;
+                m_nextBuffer = 0;
+                m_file->Seek(m_streamStart);
+                FillBuffers();
+            }
+        }
+        opened = true;
+        bool call;
+        {
+            std::lock_guard<Platform::Mutex> l(m_stream->eventLock);
+            m_stream->opened = m_stream->atStart = true;
+            m_stream->rewinding = false;
+            call = !m_stream->closing;
+        }
+        if (call)
+            m_ready(m_readyArg);
+    }
+    delete m_stream;
+    m_stream = nullptr;   // the destructor would wait for its thread
+    delete this;
+    std::lock_guard<Platform::Mutex> lock(g_background.lock);
+    --g_background.closing;
+}
+
+// StreamThread's, with the stream's lock held.
+void WaveFile::Refill()
+{
+    m_file->Seek(m_streamStart + m_streamed);
+    uint32_t want = m_dataSize - m_streamed;
+    if (want > m_chunk)
+        want = m_chunk;
+    uint32_t got = m_file->Read(m_buffers[m_nextBuffer].data, want);
+    m_buffers[m_nextBuffer].size = WholeBlocks(got);
+    m_streamed += m_chunk;
+    if ((m_flags & AUDIOCUE_LOOP) && m_dataSize <= m_streamed)
+        m_streamed = 0;
+}
+#endif
 
 // 0x00508310
 bool WaveFile::FindChunk(uint32_t tag, uint32_t* size)
