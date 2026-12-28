@@ -24,7 +24,7 @@ packages made with them, online.
 |---|---|---|---|
 | Linux | yes | menus and level 1-1, sound, saving | a real gamepad, a computer other than the one it was made on, the rest of the levels |
 | PS3 | yes, with a `.pkg` | a real PS3: a long session of 60 levels and boss scenes, sound, text, quick loading, quitting to the XMB. RPCS3: the same, and a level of Super Meat World | the whole game from start to end |
-| PS4 | yes, with a `.pkg` | a real PS4: texts, pictures and sound, 1080p at 60 frames a second, Super Meat World. shadPS4: the rest of the game's work, with drawing left out | the whole game from start to end |
+| PS4 | yes, with a `.pkg` | a real PS4 Pro: texts, pictures and sound, Super Meat World, 60 frames a second at 1080p and, in Neo mode, at 2160p. shadPS4: the rest of the game's work, with drawing left out | the whole game from start to end, a PS4 that is not a Pro with this version, a PS5 |
 
 ## Ready-made pictures: `textures.dat`
 
@@ -233,7 +233,7 @@ as well.
 - **PS4 Pro.** `ATTRIBUTE` in the package has the bit for its Neo mode, without
   which it gives a program no more than a PS4 has. There the window and the
   game's back buffer are 3840 x 2160, the lights' picture half of that
-  (`ps4/Console_PS4.cpp`). Not tried on a console yet. If Piglet refuses the
+  (`ps4/Console_PS4.cpp`). A real PS4 Pro runs it at 60 frames a second. If Piglet refuses the
   window, the game goes on in 1080p. While 2160p is tried there is a file
   `1080p.txt` in `/data/SuperMeatBoy/`, which goes away after 300 frames; if the
   game never got that far, it starts in 1080p the next time. To try 2160p again,
