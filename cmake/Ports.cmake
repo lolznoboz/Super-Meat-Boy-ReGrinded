@@ -43,10 +43,10 @@ if(SMB_PLATFORM STREQUAL "LINUX")
     )
 elseif(SMB_PLATFORM STREQUAL "PS4")
     list(APPEND SMB_PLATFORM_SOURCES
-        src/platform/common/PlatformHttp_None.cpp
         src/platform/common/Dxt.cpp
         src/platform/common/PlatformInput_NoKeyboard.cpp
         src/platform/gl/PlatformGraphics_GLES2.cpp
+        src/platform/posix/PlatformHttp_Posix.cpp
         src/platform/ps4/AudioOutput_PS4.cpp
         src/platform/ps4/GlContext_PS4.cpp
         src/platform/ps4/PlatformInput_PS4.cpp
@@ -127,7 +127,7 @@ function(smb_port_finish target)
             DEPENDS ${target} USES_TERMINAL VERBATIM)
     elseif(SMB_PLATFORM STREQUAL "PS4")
         target_link_libraries(${target} -lc -lkernel -lc++ -lSceSysmodule -lSceSystemService -lSceUserService
-            -lScePad -lSceAudioOut)
+            -lScePad -lSceAudioOut -lSceNet)
         set_target_properties(${target} PROPERTIES OUTPUT_NAME "SuperMeatBoy.elf")
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E env OO_PS4_TOOLCHAIN=${OO} ${OO}/bin/linux/create-fself

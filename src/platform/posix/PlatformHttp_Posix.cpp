@@ -1,18 +1,24 @@
-// HTTP over sockets: Linux and the PS3. Plain http only, which is all Super Meat
+// HTTP over sockets: Linux, the PS3 and the PS4. Plain http only, which is all Super Meat
 // World's site speaks (see PlatformHttp.h).
 #include "platform/PlatformHttp.h"
 #include "engine/Log.h"
 
 #include <errno.h>
-#include <netdb.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <algorithm>
+#include <vector>
+#if defined(SMB_PLATFORM_PS4)
+#include "platform/PlatformThread.h"
+#include <orbis/Net.h>
+#include <orbis/Sysmodule.h>
+#else
+#include <netdb.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
-#include <algorithm>
-#include <vector>
+#endif
 #if defined(SMB_PLATFORM_PS3)
 #include "platform/PlatformThread.h"
 #include <net/net.h>
@@ -27,19 +33,42 @@ namespace Platform {
 
 namespace {
 
+#if defined(SMB_PLATFORM_PS4)
+// The system's own network library. Its functions return their errors, which
+// go into errno here so that the rest needs no other way.
+int Result(int32_t result)
+{
+    if (result < 0)
+        errno = (int)result;
+    return result < 0 ? -1 : (int)result;
+}
+void CloseSocket(int fd) { sceNetSocketClose(fd); }
+int Send(int fd, const void* data, size_t size) { return Result(sceNetSend(fd, data, size, 0)); }
+int Receive(int fd, void* data, size_t size) { return Result(sceNetRecv(fd, data, size, 0)); }
+#else
+void CloseSocket(int fd) { close(fd); }
+ssize_t Send(int fd, const void* data, size_t size) { return send(fd, data, size, MSG_NOSIGNAL); }
+ssize_t Receive(int fd, void* data, size_t size) { return recv(fd, data, size, 0); }
+#endif
+
 struct Socket
 {
     int fd = -1;
-    ~Socket() { if (fd >= 0) close(fd); }
+    ~Socket() { if (fd >= 0) CloseSocket(fd); }
 };
 
 // For the log: why there is no answer.
 bool Failed(const char* host, const char* what)
 {
+#if defined(SMB_PLATFORM_PS4)
+    Log_Printf(g_engineLog, "No answer from %s: %s (error %08x)", host, what, (unsigned)errno);
+#else
     Log_Printf(g_engineLog, "No answer from %s: %s (error %i)", host, what, errno);
+#endif
     return false;
 }
 
+#if !defined(SMB_PLATFORM_PS4)
 bool ConnectTo(int family, int type, int protocol, const sockaddr* address, socklen_t size, Socket* out)
 {
     const int fd = socket(family, type, protocol);
@@ -57,8 +86,67 @@ bool ConnectTo(int family, int type, int protocol, const sockaddr* address, sock
     out->fd = fd;
     return true;
 }
+#endif
 
-#if defined(SMB_PLATFORM_PS3)
+#if defined(SMB_PLATFORM_PS4)
+CriticalSection g_netLock;
+
+// Gets the network ready, from then on until the game ends. Below 0 if it
+// can't be used.
+int NetPool()
+{
+    static int s_pool = -1;
+    ScopedLock lock(g_netLock);
+    if (s_pool >= 0)
+        return s_pool;
+    const int32_t module = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_NET);
+    const int32_t init = sceNetInit();   // an error the second time, which does no harm
+    s_pool = sceNetPoolCreate("smbnet", 16 * 1024, 0);
+    if (s_pool < 0)
+        Log_Printf(g_engineLog, "The network can't be used (errors %08x, %08x, %08x)", (unsigned)module, (unsigned)init,
+                   (unsigned)s_pool);
+    return s_pool;
+}
+
+bool Connect(const char* host, Socket* out)
+{
+    const int pool = NetPool();
+    if (pool < 0)
+        return false;
+    OrbisNetInAddr found;
+    memset(&found, 0, sizeof(found));
+    const OrbisNetId resolver = sceNetResolverCreate("smbresolver", pool, 0);
+    if (Result(resolver) < 0)
+        return Failed(host, "its address can't be asked for");
+    const int asked = Result(sceNetResolverStartNtoa(resolver, host, &found, 5 * 1000 * 1000, 3, 0));
+    const int why = errno;
+    sceNetResolverDestroy(resolver);
+    errno = why;
+    if (asked < 0)
+        return Failed(host, "its address can't be found; is the console online?");
+
+    const int fd = Result(sceNetSocket("smbhttp", ORBIS_NET_AF_INET, ORBIS_NET_SOCK_STREAM, 0));
+    if (fd < 0)
+        return Failed(host, "no socket");
+    out->fd = fd;   // which closes it
+    // The library has its own numbers for the time limits of a socket
+    // (level 0xffff), which are in microseconds: sending, receiving and
+    // connecting.
+    static const struct { int32_t option, limit; } kLimits[] = {
+        { 0x1105, 15 * 1000 * 1000 }, { 0x1106, 30 * 1000 * 1000 }, { 0x1109, 15 * 1000 * 1000 },
+    };
+    for (const auto& l : kLimits)
+        if (sceNetSetsockopt(fd, 0xffff, l.option, &l.limit, sizeof(l.limit)) < 0)
+            Log_Printf(g_engineLog, "No time limit %x for the network", (unsigned)l.option);
+    OrbisNetSockaddr address;   // the port and the address, as they go out
+    memset(&address, 0, sizeof(address));
+    address.len = sizeof(address);
+    address.sa_family = ORBIS_NET_AF_INET;
+    address.sa_data[1] = 80;
+    memcpy(address.sa_data + 2, &found.s_addr, 4);
+    return Result(sceNetConnect(fd, &address, sizeof(address))) >= 0 || Failed(host, "can't connect");
+}
+#elif defined(SMB_PLATFORM_PS3)
 CriticalSection g_netLock;   // the library has one place for a host's addresses
 
 bool Connect(const char* host, Socket* out)
@@ -161,7 +249,7 @@ bool Http_PostForm(const char* host, const char* path, const char* userAgent, co
         userAgent + "\r\nAccept: */*\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\n" +
         "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
     for (size_t sent = 0; sent < request.size();) {
-        const ssize_t n = send(socket.fd, request.data() + sent, request.size() - sent, MSG_NOSIGNAL);
+        const auto n = Send(socket.fd, request.data() + sent, request.size() - sent);
         if (n <= 0)
             return Failed(host, "the request can't be sent");
         sent += (size_t)n;
@@ -170,7 +258,7 @@ bool Http_PostForm(const char* host, const char* path, const char* userAgent, co
     size_t headersEnd = std::string::npos;
     char block[8192];
     for (;;) {
-        const ssize_t n = recv(socket.fd, block, sizeof(block), 0);
+        const auto n = Receive(socket.fd, block, sizeof(block));
         if (n < 0)
             return Failed(host, "the answer broke off");
         if (n == 0)

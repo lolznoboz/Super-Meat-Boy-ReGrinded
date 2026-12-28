@@ -583,6 +583,12 @@ void Engine::Update()
 // 0x004f90c0
 void Engine::Render()
 {
+    // Between two steps, and after something was loaded, there is nothing
+    // to draw. The original shows its back buffer as it is then, the last
+    // picture. With the clearing below that would be a black one, so here the
+    // last picture just stays.
+    if (!m_ticked)
+        return;
     g_graphics->BeginFrame();
     // The original never clears here (each screen draws over the whole
     // target); with nothing else drawn yet the back buffer is cleared so
@@ -592,26 +598,24 @@ void Engine::Render()
     g_d3dGraphics->ResetViewport(0);
     g_graphics->Clear(black, 7);
     g_d3dGraphics->ResetViewport(g_graphics->ViewportMode());
-    if (m_ticked) {
-        // Two players: a picture for each, and what is theirs together over
-        // both.
-        const bool split = g_raceLink.on;
-        if (split)
-            g_d3dGraphics->SetSplit(1);
-        if (SMB_1::PopupMessage_DrawsLayers())
-            SMB_1::RenderLayer_RenderAll();
-        // (While DAT_0070acb4 is 1, the race's picture of two halves, the
-        // original leaves the box to the HUD.)
-        SMB_1::PopupMessage_Render();   // 0x00454da0
-        if (split) {
-            g_d3dGraphics->SetSplit(2);
-            Player2::SecondGame_Render();
-            g_d3dGraphics->SetSplit(0);
-            SMB_1::RaceOverlay_Render();
-        }
-        // 0x00512d10 (the guide lines of the 4:3 and 16:9 pictures and
-        // their title safe areas, a developer switch) is left out.
+    // Two players: a picture for each, and what is theirs together over
+    // both.
+    const bool split = g_raceLink.on;
+    if (split)
+        g_d3dGraphics->SetSplit(1);
+    if (SMB_1::PopupMessage_DrawsLayers())
+        SMB_1::RenderLayer_RenderAll();
+    // (While DAT_0070acb4 is 1, the race's picture of two halves, the
+    // original leaves the box to the HUD.)
+    SMB_1::PopupMessage_Render();   // 0x00454da0
+    if (split) {
+        g_d3dGraphics->SetSplit(2);
+        Player2::SecondGame_Render();
+        g_d3dGraphics->SetSplit(0);
+        SMB_1::RaceOverlay_Render();
     }
+    // 0x00512d10 (the guide lines of the 4:3 and 16:9 pictures and
+    // their title safe areas, a developer switch) is left out.
     g_graphics->EndFrame();
 }
 

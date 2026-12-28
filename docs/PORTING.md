@@ -24,7 +24,7 @@ packages made with them, online.
 |---|---|---|---|
 | Linux | yes | menus and level 1-1, sound, saving | a real gamepad, a computer other than the one it was made on, the rest of the levels |
 | PS3 | yes, with a `.pkg` | a real PS3: a long session of 60 levels and boss scenes, sound, text, quick loading, quitting to the XMB. RPCS3: the same, and a level of Super Meat World | the whole game from start to end |
-| PS4 | yes, with a `.pkg` | a real PS4: starts, sound, and the menu draws, but with one letter of each text and without its pictures; the causes found since are changed and not yet tried there. shadPS4: menus and level 1-1 with drawing left out | the pictures and texts on a real PS4; levels; the gamepad in a level |
+| PS4 | yes, with a `.pkg` | a real PS4: texts, pictures and sound, 1080p at a constant 60 frames a second. shadPS4: the questions to Super Meat World's site, with drawing left out | Super Meat World on a real PS4; the whole game from start to end |
 
 ## Linux
 
@@ -177,6 +177,12 @@ as well.
   made DXT1 or DXT5 as they load (`SMB_GL_COMPRESS`), which brings the title
   screen from 300 MB to under 90. Should one still not fit, it is sent at half
   its size, and the log says so.
+- **The internet.** `posix/PlatformHttp_Posix.cpp` uses the system's own
+  library, libSceNet: OpenOrbis's `getaddrinfo` has no name server to ask. The
+  time limits of its sockets have numbers of their own (0x1105, 0x1106,
+  0x1109); the usual ones take a `timeval`. Without a connection Super Meat
+  World's lists stay empty, and the log says why. For shadPS4 to be online, set
+  `connected_to_network` in its `config.json`.
 - **shadPS4** has none of the system's libraries that the two modules need, so
   the game stops or crashes there while it loads the compiler.
 - **OpenOrbis's headers.** Its `struct stat` and `pthread_mutexattr_t` don't
@@ -189,5 +195,4 @@ as well.
 
 ## What the consoles leave out
 
-Super Meat World's web site (no HTTP; only the PS4), the mouse and keyboard, and changing
-the resolution. The level editor needs a mouse.
+The mouse and keyboard, and changing the resolution. The level editor needs a mouse.
