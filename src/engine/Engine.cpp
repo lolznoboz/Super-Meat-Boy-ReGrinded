@@ -298,6 +298,18 @@ Engine::Engine(const EngineParams& params)
     } else {
         res = Res((uint16_t)regWidth->value.i, (uint16_t)regHeight->value.i);
     }
+#if defined(SMB_PLATFORM_PS4)
+    // A PS4 Pro shows 2160p, whatever the save says. After that the player's
+    // choice in the options counts.
+    Registry::Entry* regLargest = nullptr;
+    if (!g_registry->Get("largestwidth", &regLargest)) {
+        regLargest->type = Registry::TYPE_INT;
+        regLargest->value.i = 1920;
+    }
+    if ((int)mode.width > regLargest->value.i)
+        res = Res((uint16_t)mode.width, (uint16_t)mode.height);
+    regLargest->value.i = (int)mode.width;
+#endif
     FitDisplayMode(&res.width, &res.height);
     g_registry->Get("winwidth", &regWidth);
     regWidth->type = Registry::TYPE_INT;
@@ -553,6 +565,14 @@ void Engine::LoadingThreadMain(void* param)
         if (engine->m_ticked && engine->m_loadingDraw)
             engine->m_loadingDraw();
         g_graphics->EndFrame();               // 0x00628880, 0x006288a0
+#if defined(SMB_ARCHIVES_ON_DISK)
+        // The PS4 makes its shaders in the first of these frames, which takes
+        // seconds. The clip that is shown must not jump ahead by them, nor the
+        // next one, should the loading be over by now.
+        const int64_t after = Platform::Time_Ticks();
+        if (after - now > frequency / 4)
+            last = g_perfStart = after;
+#endif
     }
     // TODO: the original also sets a field of the graphics object
     // (+0x9c4 -> +0xb8) to -1 and signals an event (0x0044c4d0).

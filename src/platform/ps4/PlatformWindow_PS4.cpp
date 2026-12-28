@@ -12,6 +12,7 @@
 #include "platform/PlatformWindow.h"
 #include "platform/gl/GlContext.h"
 #include "platform/posix/PlatformPaths.h"
+#include "platform/ps4/Console_PS4.h"
 
 #include <orbis/Sysmodule.h>
 #include <orbis/SystemService.h>
@@ -38,8 +39,10 @@ static char** g_argv = nullptr;
 void* Window_Create(const WindowParams&, int* screenWidth, int* screenHeight)
 {
     static int window;
-    *screenWidth = 1920;
-    *screenHeight = 1080;
+    uint32_t width, height;
+    Console_ScreenSize(&width, &height);
+    *screenWidth = (int)width;
+    *screenHeight = (int)height;
     return &window;
 }
 
@@ -88,8 +91,10 @@ void App_Restart(void*, const char* arguments)
 
 bool Display_Mode(int index, DisplayMode* mode)
 {
-    static const uint32_t kModes[][2] = { { 1280, 720 }, { 1920, 1080 } };
-    if (index < 0 || index > 1)
+    static const uint32_t kModes[][2] = { { 1280, 720 }, { 1920, 1080 }, { 3840, 2160 } };
+    uint32_t width, height;
+    Console_ScreenSize(&width, &height);
+    if (index < 0 || index > 2 || kModes[index][0] > width)
         return false;
     mode->width = kModes[index][0];
     mode->height = kModes[index][1];
@@ -97,7 +102,7 @@ bool Display_Mode(int index, DisplayMode* mode)
     return true;
 }
 
-bool Display_CurrentMode(DisplayMode* mode) { return Display_Mode(1, mode); }
+bool Display_CurrentMode(DisplayMode* mode) { return Display_Mode(2, mode) || Display_Mode(1, mode); }
 
 // ---- Time ----
 

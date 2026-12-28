@@ -7,13 +7,98 @@
 #include "ResourcePool.h"
 #include "Win32/File.h"
 #include "platform/PlatformFile.h"
+#include "platform/PlatformThread.h"
+#include "platform/common/TexturePack.h"
 #include "formats/TexturePackage.h"
 
 #include <assert.h>
 #include <atomic>
+#include <map>
 #include <vector>
 
 static std::atomic<int> g_textureCount{ 0 };   // DAT_0070c2b4
+
+// ---------------------------------------------------------------------------
+// Not in the original, which has one game: the two of a two-player race load
+// the same pictures. The graphics get each of them once.
+
+namespace {
+
+struct SharedImage
+{
+    Platform::GfxTexture* texture;
+    uint32_t              width, height;
+    int                   users;
+};
+typedef std::pair<uint64_t, uint32_t> ImageKey;   // of the picture's checksums; its size
+struct SharedImages
+{
+    Platform::Mutex                 lock;
+    std::map<ImageKey, SharedImage> images;
+    std::map<Platform::GfxTexture*, ImageKey> keys;
+};
+SharedImages& Shared()
+{
+    static SharedImages& s_shared = *new SharedImages;   // textures may outlive all statics
+    return s_shared;
+}
+
+// The picture if there is one like it already. With `made`, a new one like it:
+// it is kept, or let go of for one that was made in the meantime.
+Platform::GfxTexture* ShareImage(const ImageKey& key, Platform::GfxTexture* made, uint32_t* width, uint32_t* height)
+{
+    SharedImages& shared = Shared();
+    Platform::GfxTexture* unused = nullptr;
+    Platform::GfxTexture* result = nullptr;
+    {
+        std::lock_guard<Platform::Mutex> lock(shared.lock);
+        auto found = shared.images.find(key);
+        if (found != shared.images.end()) {
+            ++found->second.users;
+            *width = found->second.width;
+            *height = found->second.height;
+            result = found->second.texture;
+            unused = made;
+        } else if (made) {
+            shared.images[key] = SharedImage{ made, *width, *height, 1 };
+            shared.keys[made] = key;
+            result = made;
+        }
+    }
+    if (unused)
+        Platform::Gfx_DestroyTexture(unused);
+    return result;
+}
+
+Platform::GfxTexture* CreateImage(const void* data, uint32_t size, uint32_t* width, uint32_t* height)
+{
+    const ImageKey key(Platform::TexturePack_Key((const uint8_t*)data, size), size);
+    if (key.first == 0)   // no PNG
+        return Platform::Gfx_CreateImageTexture(data, size, width, height);
+    if (Platform::GfxTexture* there = ShareImage(key, nullptr, width, height))
+        return there;
+    Platform::GfxTexture* made = Platform::Gfx_CreateImageTexture(data, size, width, height);
+    return made ? ShareImage(key, made, width, height) : nullptr;
+}
+
+void ReleaseImage(Platform::GfxTexture* texture)
+{
+    {
+        SharedImages& shared = Shared();
+        std::lock_guard<Platform::Mutex> lock(shared.lock);
+        auto found = shared.keys.find(texture);
+        if (found != shared.keys.end()) {
+            auto image = shared.images.find(found->second);
+            if (--image->second.users > 0)
+                return;
+            shared.images.erase(image);
+            shared.keys.erase(found);
+        }
+    }
+    Platform::Gfx_DestroyTexture(texture);
+}
+
+} // namespace
 
 namespace SMB_1 {
 
@@ -24,7 +109,7 @@ Texture::~Texture()
     if (g_resourcePool)
         g_resourcePool->Untrack(this);
     if (m_d3d) {
-        Platform::Gfx_DestroyTexture(m_d3d->texture);
+        ReleaseImage(m_d3d->texture);
         delete m_d3d;
     }
 }
@@ -44,7 +129,7 @@ D3DTexture* D3DTexture_Create(TextureDesc& desc)
             uint32_t size = Platform::Stream_Size(file);
             std::vector<uint8_t> bytes(size);
             if (size && Platform::Stream_Read(file, bytes.data(), size) == size)
-                texture = Platform::Gfx_CreateImageTexture(bytes.data(), size, &desc.width, &desc.height);
+                texture = CreateImage(bytes.data(), size, &desc.width, &desc.height);
             Platform::Stream_Close(file);
         }
     } else if (desc.flags & TEX_PROCEDURAL) {
@@ -53,7 +138,7 @@ D3DTexture* D3DTexture_Create(TextureDesc& desc)
     } else if (desc.flags & TEX_FROM_MEMORY) {
         if (!desc.data)
             FatalError("Invalid Texture ID to create from package");
-        texture = Platform::Gfx_CreateImageTexture(desc.data, desc.dataSize, &desc.width, &desc.height);
+        texture = CreateImage(desc.data, desc.dataSize, &desc.width, &desc.height);
     } else {
         texture = Platform::Gfx_CreateTexture(desc.width, desc.height, (uint8_t)desc.levels,
                                               (Platform::GfxFormat)desc.format,

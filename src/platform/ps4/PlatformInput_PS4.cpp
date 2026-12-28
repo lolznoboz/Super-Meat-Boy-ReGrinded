@@ -3,6 +3,7 @@
 // button is BACK.
 #include "platform/PlatformInput.h"
 #include "platform/PlatformTime.h"
+#include "platform/ps4/Console_PS4.h"
 
 #include <orbis/Pad.h>
 #include <orbis/UserService.h>
@@ -85,7 +86,8 @@ bool Pad_Read(int index, PadState* state)
     return true;
 }
 
-PadKind Pad_Kind(int) { return PAD_KIND_DUALSHOCK4; }
+// A PS5 has a game of the PS4 see a DualShock 4, whatever the player holds.
+PadKind Pad_Kind(int) { return Console_IsPs5() ? PAD_KIND_DUALSENSE : PAD_KIND_DUALSHOCK4; }
 
 void Pad_SetLight(uint8_t red, uint8_t green, uint8_t blue)
 {

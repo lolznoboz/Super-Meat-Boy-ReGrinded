@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <math.h>
 #include <string.h>
+#include <memory>
 
 namespace SMB_1 {
 
@@ -39,7 +40,11 @@ static const Color kAmbient = { 0.0f, 0.0f, 0.0f, 0.0f };
 static const float kLightMiddle[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
 static const uint32_t kShadowStride = 12;          // float2 position, D3DCOLOR (unused)
+#if defined(SMB_SMALL_SHADOWS)
+static const uint32_t kShadowBufferStart = 0x4000;
+#else
 static const uint32_t kShadowBufferStart = 0x1c200;
+#endif
 static const uint32_t kShadowBytesPerTile = 0x120;  // room for 24 vertices
 
 // A colour as the vertex format's D3DCOLOR (each channel * 255, truncated).
@@ -58,6 +63,17 @@ static VertexBuffer* CreateDynamicBuffer(uint32_t size)
     desc.usage = 5;
     desc.frequency = 1;
     return VertexBuffer_Create(desc);   // 0x00515d70
+}
+
+// Half the window's size below high detail. A PS4 Pro's 2160p has them at half,
+// too: the lights are soft, and there are 30 MB less to find for each game.
+static bool SmallTarget()
+{
+#if defined(SMB_CONSOLE)
+    if (g_window->Width() > 1920)
+        return true;
+#endif
+    return g_detailLevel != DETAIL_HIGH;
 }
 
 // Writes one vertex (x, y and a zero colour) and moves `count` on.
@@ -166,7 +182,7 @@ void Lighting2D::CreateResources()
     TextureDesc desc;
     desc.width = g_window->Width();
     desc.height = g_window->Height();
-    if (g_detailLevel != DETAIL_HIGH) {
+    if (SmallTarget()) {
         desc.width >>= 1;
         desc.height >>= 1;
     }
@@ -251,9 +267,40 @@ void Lighting2D::SetLevel(TileLevel* level)
     if (!level)
         return;
     m_bufferSize = (uint32_t)level->m_width * level->m_height * kShadowBytesPerTile;
+#if !defined(SMB_SMALL_SHADOWS)
     for (Light2D& light : m_lights)
         if (light.shadows && light.shadows->streams[0]->size < m_bufferSize)
             VertexBuffer_Resize(light.shadows->streams[0], m_bufferSize);   // 0x00515ea0
+#endif
+}
+
+// Makes the light's shadows.
+void Lighting2D::FillShadows(Light2D& light)
+{
+    VertexBuffer* buffer = light.shadows->streams[0];
+#if defined(SMB_SMALL_SHADOWS)
+    // The original has room for every tile's shadow for each light, up to 6 MB
+    // each. That much is made room for once, and each light gets what it needs.
+    static std::unique_ptr<float[]> s_room;
+    static uint32_t s_size = 0;
+    if (!s_room || s_size < m_bufferSize) {
+        s_size = m_bufferSize;
+        s_room.reset();
+        s_room.reset(new float[s_size / sizeof(float) * 5 / 4]);   // a tile alone has 30 vertices
+    }
+    const int count = BuildShadows(light, s_room.get());
+    const uint32_t bytes = (uint32_t)count * kShadowStride;
+    if (buffer->size < bytes)
+        VertexBuffer_Resize(buffer, (bytes + 0x3fff) & ~0x3fffu);
+    if (float* out = (float*)VertexBuffer_Lock(buffer))
+        memcpy(out, s_room.get(), bytes);
+#else
+    float* out = (float*)VertexBuffer_Lock(buffer);
+    const int count = out ? BuildShadows(light, out) : 0;
+#endif
+    VertexBuffer_Unlock(buffer);
+    light.shadows->vertexCount = count;
+    light.shadows->primitiveCount = count / 3;
 }
 
 #if defined(SMB_LIGHT_AREAS)
@@ -302,7 +349,7 @@ void Lighting2D::Render()
     // The original re-creates the target when the device is reset; here
     // the device survives a reset, so the target follows the window.
     uint32_t width = g_window->Width(), height = g_window->Height();
-    if (g_detailLevel != DETAIL_HIGH) {
+    if (SmallTarget()) {
         width >>= 1;
         height >>= 1;
     }
@@ -358,12 +405,7 @@ void Lighting2D::Render()
         g->Draw(g_fullscreenQuad, nullptr);
         g->EditMatrix(0).SetIdentity();
         if (light.type != LIGHT_POINT_MOVING && light.type != LIGHT_CONE_MOVING && light.dirty == 1) {
-            VertexBuffer* buffer = light.shadows->streams[0];
-            float* out = (float*)VertexBuffer_Lock(buffer);
-            int count = out ? BuildShadows(light, out) : 0;
-            light.shadows->vertexCount = count;
-            light.shadows->primitiveCount = count / 3;
-            VertexBuffer_Unlock(buffer);
+            FillShadows(light);
             light.dirty = 0;
         }
         if (light.shadows->primitiveCount)
@@ -412,14 +454,11 @@ void Lighting2D::UpdateMovingShadows()
     for (Light2D& light : m_lights) {
         if (light.type != LIGHT_POINT_MOVING && light.type != LIGHT_CONE_MOVING)
             continue;
-        VertexBuffer* buffer = light.shadows->streams[0];
-        if (buffer->size < m_bufferSize)
-            VertexBuffer_Resize(buffer, m_bufferSize);
-        float* out = (float*)VertexBuffer_Lock(buffer);
-        int count = out ? BuildShadows(light, out) : 0;
-        VertexBuffer_Unlock(buffer);
-        light.shadows->vertexCount = count;
-        light.shadows->primitiveCount = count / 3;
+#if !defined(SMB_SMALL_SHADOWS)
+        if (light.shadows->streams[0]->size < m_bufferSize)
+            VertexBuffer_Resize(light.shadows->streams[0], m_bufferSize);
+#endif
+        FillShadows(light);
     }
 }
 

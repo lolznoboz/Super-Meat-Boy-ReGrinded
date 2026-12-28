@@ -17,6 +17,8 @@ add_compile_definitions(SMB_TILE_BATCHES)
 add_compile_definitions(SMB_SKIP_UNSEEN)
 # Each of a level's lights only draws where it can be seen.
 add_compile_definitions(SMB_LIGHT_AREAS)
+# A light's shadows take the memory they need, not the most a level could.
+add_compile_definitions(SMB_SMALL_SHADOWS)
 if(NOT SMB_PLATFORM STREQUAL "LINUX")
     # Shows what the Xbox 360 version does where the PC version differs.
     add_compile_definitions(SMB_CONSOLE)
@@ -57,6 +59,7 @@ elseif(SMB_PLATFORM STREQUAL "PS4")
         src/platform/gl/PlatformGraphics_GLES2.cpp
         src/platform/posix/PlatformHttp_Posix.cpp
         src/platform/ps4/AudioOutput_PS4.cpp
+        src/platform/ps4/Console_PS4.cpp
         src/platform/ps4/GlContext_PS4.cpp
         src/platform/ps4/PlatformInput_PS4.cpp
         src/platform/ps4/PlatformWindow_PS4.cpp

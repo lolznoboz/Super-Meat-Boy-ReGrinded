@@ -18,6 +18,7 @@
 #include "engine/GPUState.h"
 #include "engine/Graphics.h"
 #include "engine/Keyboard.h"
+#include "engine/Loader.h"
 #include "engine/Log.h"
 #include "engine/UILabel.h"
 #include "engine/Window.h"
@@ -784,7 +785,15 @@ void GSMBMenu::StartGame()
     // that returns NULL on the PC, then 0x004bcd30).
     if (Race_Active()) {
         DropPopup();   // the race menu
+        // The second player's game takes a while to load, a console seconds.
+        const bool twoPlayers = g_race.twoPlayers;
+        if (twoPlayers)
+            g_engine->StartLoadingThread(&DrawLevelLoading);
         Race_Start();
+        if (twoPlayers) {
+            Loader_WaitAll();
+            g_engine->StopLoadingThread();
+        }
         return;
     }
     g_game->ChangeState(GAMESTATE_WORLDMAP);

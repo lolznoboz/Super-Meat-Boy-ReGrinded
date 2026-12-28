@@ -40,7 +40,8 @@ sfo() { "$bin/PkgTool.Core" sfo_setentry sce_sys/param.sfo "$1" --type "$2" --ma
 "$bin/PkgTool.Core" sfo_new sce_sys/param.sfo
 sfo APP_TYPE Integer 4 1
 sfo APP_VER Utf8 8 01.00
-sfo ATTRIBUTE Integer 4 0
+# The game knows of the PS4 Pro (which else gives it no more than a PS4 has).
+sfo ATTRIBUTE Integer 4 8388608
 sfo CATEGORY Utf8 4 gde
 sfo CONTENT_ID Utf8 48 $content
 sfo DOWNLOAD_DATA_SIZE Integer 4 0

@@ -1299,7 +1299,7 @@ void GSMBMenu::StartLevel()
 
 // 0x004c7f90 (through 0x004c8100, on the loading thread): the loading
 // clip ("gametransload") on black.
-static void DrawLevelLoading()
+void DrawLevelLoading()
 {
     static const Color black = { 0.0f, 0.0f, 0.0f, 0.0f };   // DAT_0070af78
     g_graphics->SetViewportMode(0);

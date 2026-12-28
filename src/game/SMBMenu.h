@@ -573,6 +573,9 @@ public:
 
 extern GSMBMenu* g_menu;   // DAT_0070ac90
 
+// The loading clip on black, for the loading thread to draw.
+void DrawLevelLoading();
+
 // The 853 x 480 menu camera and blending.
 void SetMenuCamera();
 // 0x004c8d80: back from the level select.

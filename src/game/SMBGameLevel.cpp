@@ -942,6 +942,15 @@ bool GSuperMeatBoy::LoadNextRaceLevel()
     LoadSMBLevel(level->file);
     g_levelIndex = entry.index + 1;   // the level after the one being played, as in a normal game
     g_race.skipped = 0;               // DAT_0070acf4
+#if defined(SMB_ARCHIVES_ON_DISK)
+    // The next level's file was looked into just now, and the one after it
+    // will be when the next is loaded. The other player shouldn't wait for it.
+    if (g_race.current + 2 < (int)g_race.levels.size()) {
+        const RaceLevel& later = g_race.levels[g_race.current + 2];
+        if (const ChapterLevel* l = m_chapter.Level(later.index, later.side))
+            File::ReadLevelAhead((std::string("Levels/") + l->file + ".smbl").c_str());
+    }
+#endif
     return true;
 }
 

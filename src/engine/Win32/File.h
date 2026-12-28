@@ -66,6 +66,10 @@ public:
     explicit File(const FileDesc& desc);
     // 0x0044c610
     ~File();
+#if defined(SMB_ARCHIVES_ON_DISK)
+    // Has a level's file read by the time it is loaded.
+    static void ReadLevelAhead(const char* path);
+#endif
 
     // 0x00454170: reads up to `size` bytes; returns the number read.
     uint32_t Read(void* dst, uint32_t size);

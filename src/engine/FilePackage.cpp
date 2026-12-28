@@ -118,6 +118,16 @@ static std::string ToLower(std::string s)
     return s;
 }
 
+// Whether `name` is `lower` but for its capitals.
+static bool SameName(const char* name, const std::string& lower)
+{
+    const char* l = lower.c_str();
+    for (; *name && *l; ++name, ++l)
+        if ((char)tolower((unsigned char)*name) != *l)
+            return false;
+    return *name == *l;
+}
+
 // 0x00459ee0: splits the path at its last '/' or '\', finds the directory,
 // then scans that directory's files (from firstFile on) for the full path.
 // Both compares are case-insensitive.
@@ -131,13 +141,13 @@ bool FilePackage::Find(const char* path, uint32_t* size, uint32_t* offset) const
 
     int first = 0;
     for (int i = 0; i < m_dirCount; ++i) {
-        if (ToLower(m_dirNamePtrs[i]) == dir) {
+        if (SameName(m_dirNamePtrs[i], dir)) {
             first = (int)m_dirs[i].firstFile;
             break;
         }
     }
     for (int i = first; i < m_fileCount; ++i) {
-        if (ToLower(m_fileNamePtrs[i]) == full) {
+        if (SameName(m_fileNamePtrs[i], full)) {
             *size = m_files[i].size;
             *offset = m_files[i].offset;
             return true;

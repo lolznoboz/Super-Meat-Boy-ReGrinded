@@ -14,6 +14,7 @@
 #include "engine/Log.h"
 #include "platform/PlatformWindow.h"
 #include "platform/posix/PlatformPaths.h"
+#include "platform/ps4/Console_PS4.h"
 #include "platform/ps4/Piglet.h"
 
 #include <orbis/SystemService.h>
@@ -34,7 +35,7 @@ volatile unsigned    g_glFrames = 0;   // shown so far
 
 namespace {
 
-const int kWidth = 1920, kHeight = 1080;
+uint32_t g_width = 1920, g_height = 1080;   // of the window, which stays
 
 EGLDisplay g_display = EGL_NO_DISPLAY;
 EGLSurface g_surface = EGL_NO_SURFACE;
@@ -128,6 +129,72 @@ int LoadPiglet()
     return -1;
 }
 
+// Sets Piglet up with a window of g_width x g_height. Null, or what failed.
+const char* OpenWindow()
+{
+    OrbisPglConfig memory;
+    memset(&memory, 0, sizeof(memory));
+    memory.size = sizeof(memory);
+    memory.flags = ORBIS_PGL_FLAGS_USE_COMPOSITE_EXT | ORBIS_PGL_FLAGS_USE_FLEXIBLE_MEMORY | 0x60;
+    memory.processOrder = 1;
+    memory.systemSharedMemorySize = 250 * 1024 * 1024;
+    memory.videoSharedMemorySize = 512 * 1024 * 1024;
+    // Textures come out of this one. All a program gets of it is 448 MB, and
+    // the game's own memory is in there too.
+    memory.maxMappedFlexibleMemory = (g_width > 1920 ? 248 : 232) * 1024 * 1024;
+    memory.drawCommandBufferSize = 1 * 1024 * 1024;
+    memory.lcueResourceBufferSize = 16 * 1024 * 1024;
+    memory.dbgPosCmd_0x40 = g_width;
+    memory.dbgPosCmd_0x44 = g_height;
+    memory.unk_0x5C = 2;
+    static const EGLint kConfig[] = {
+        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+        EGL_DEPTH_SIZE, 0, EGL_STENCIL_SIZE, 0, EGL_SAMPLE_BUFFERS, 0, EGL_SAMPLES, 0,
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_NONE,
+    };
+    static const EGLint kContext[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
+    static const EGLint kWindow[] = { EGL_RENDER_BUFFER, EGL_BACK_BUFFER, EGL_NONE };
+    static OrbisPglWindow window;
+    window = { 0, (khronos_uint32_t)g_width, (khronos_uint32_t)g_height, 0 };
+    EGLConfig config = nullptr;
+    EGLint count = 0;
+    if (!scePigletSetConfigurationVSH(&memory))
+        return "scePigletSetConfigurationVSH";
+    if ((g_display = eglGetDisplay(EGL_DEFAULT_DISPLAY)) == EGL_NO_DISPLAY)
+        return "eglGetDisplay";
+    if (!eglInitialize(g_display, nullptr, nullptr))
+        return "eglInitialize";
+    if (!eglBindAPI(EGL_OPENGL_ES_API))
+        return "eglBindAPI";
+    // Not 1, though Piglet takes it: every program known to draw with it on a
+    // console has 0. The engine keeps the time of its frames itself.
+    if (!eglSwapInterval(g_display, 0))
+        return "eglSwapInterval";
+    if (!eglChooseConfig(g_display, kConfig, &config, 1, &count) || count < 1)
+        return "eglChooseConfig";
+    if ((g_surface = eglCreateWindowSurface(g_display, config, &window, kWindow)) == EGL_NO_SURFACE)
+        return "eglCreateWindowSurface";
+    if ((g_context = eglCreateContext(g_display, config, EGL_NO_CONTEXT, kContext)) == EGL_NO_CONTEXT)
+        return "eglCreateContext";
+    if (!GlContext_MakeCurrent(true))
+        return "eglMakeCurrent";
+    return nullptr;
+}
+
+void CloseWindow()
+{
+    if (g_display == EGL_NO_DISPLAY)
+        return;
+    if (g_context != EGL_NO_CONTEXT)
+        eglDestroyContext(g_display, g_context);
+    if (g_surface != EGL_NO_SURFACE)
+        eglDestroySurface(g_display, g_surface);
+    eglTerminate(g_display);
+    g_context = EGL_NO_CONTEXT;
+    g_surface = EGL_NO_SURFACE;
+    g_display = EGL_NO_DISPLAY;
+}
+
 } // namespace
 
 bool GlContext_Open(void*, char* error, size_t errorSize)
@@ -143,57 +210,23 @@ bool GlContext_Open(void*, char* error, size_t errorSize)
                                                 : "libSceShaccVSH.sprx is missing, or not from the same system as Piglet (4.74)");
         return false;
     }
-    OrbisPglConfig memory;
-    memset(&memory, 0, sizeof(memory));
-    memory.size = sizeof(memory);
-    memory.flags = ORBIS_PGL_FLAGS_USE_COMPOSITE_EXT | ORBIS_PGL_FLAGS_USE_FLEXIBLE_MEMORY | 0x60;
-    memory.processOrder = 1;
-    memory.systemSharedMemorySize = 250 * 1024 * 1024;
-    memory.videoSharedMemorySize = 512 * 1024 * 1024;
-    // Textures come out of this one. All a program gets of it is 448 MB, and
-    // the game's own memory is in there too.
-    memory.maxMappedFlexibleMemory = 200 * 1024 * 1024;
-    memory.drawCommandBufferSize = 1 * 1024 * 1024;
-    memory.lcueResourceBufferSize = 16 * 1024 * 1024;
-    memory.dbgPosCmd_0x40 = kWidth;
-    memory.dbgPosCmd_0x44 = kHeight;
-    memory.unk_0x5C = 2;
-    static const EGLint kConfig[] = {
-        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
-        EGL_DEPTH_SIZE, 0, EGL_STENCIL_SIZE, 0, EGL_SAMPLE_BUFFERS, 0, EGL_SAMPLES, 0,
-        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_NONE,
-    };
-    static const EGLint kContext[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
-    static const EGLint kWindow[] = { EGL_RENDER_BUFFER, EGL_BACK_BUFFER, EGL_NONE };
-    static OrbisPglWindow window = { 0, (khronos_uint32_t)kWidth, (khronos_uint32_t)kHeight, 0 };
-    EGLConfig config = nullptr;
-    EGLint count = 0;
-    const char* step = nullptr;
-    if (!scePigletSetConfigurationVSH(&memory))
-        step = "scePigletSetConfigurationVSH";
-    else if ((g_display = eglGetDisplay(EGL_DEFAULT_DISPLAY)) == EGL_NO_DISPLAY)
-        step = "eglGetDisplay";
-    else if (!eglInitialize(g_display, nullptr, nullptr))
-        step = "eglInitialize";
-    else if (!eglBindAPI(EGL_OPENGL_ES_API))
-        step = "eglBindAPI";
-    // Not 1, though Piglet takes it: every program known to draw with it on a
-    // console has 0. The engine keeps the time of its frames itself.
-    else if (!eglSwapInterval(g_display, 0))
-        step = "eglSwapInterval";
-    else if (!eglChooseConfig(g_display, kConfig, &config, 1, &count) || count < 1)
-        step = "eglChooseConfig";
-    else if ((g_surface = eglCreateWindowSurface(g_display, config, &window, kWindow)) == EGL_NO_SURFACE)
-        step = "eglCreateWindowSurface";
-    else if ((g_context = eglCreateContext(g_display, config, EGL_NO_CONTEXT, kContext)) == EGL_NO_CONTEXT)
-        step = "eglCreateContext";
-    else if (!GlContext_MakeCurrent(true))
-        step = "eglMakeCurrent";
+    Console_ScreenSize(&g_width, &g_height);
+    if (g_width > 1920)
+        Console_TryLargeScreen();
+    const char* step = OpenWindow();
+    if (step && g_width > 1920) {
+        Log_Printf(g_engineLog, "ERROR: PS4: no 2160p, %s failed: 0x%x", step, (unsigned)eglGetError());
+        CloseWindow();
+        Console_NoLargeScreen();
+        Console_ScreenSize(&g_width, &g_height);
+        step = OpenWindow();
+    }
     if (step) {
         snprintf(error, errorSize, "%s failed: 0x%x", step, (unsigned)eglGetError());
         Log_Printf(g_engineLog, "PS4: %s", error);
         return false;
     }
+    Log_Printf(g_engineLog, "PS4: a window of %u x %u", (unsigned)g_width, (unsigned)g_height);
     GLboolean compiler = GL_FALSE;
     glGetBooleanv(GL_SHADER_COMPILER, &compiler);
     Log_Printf(g_engineLog, "PS4: Piglet says %s compiler", compiler ? "it has a" : "it has no");
@@ -204,7 +237,7 @@ void GlContext_Ready()
 {
     // An empty picture, before the game's own, and only then away with the
     // system's: should this one not come, it isn't the game's drawing.
-    glViewport(0, 0, kWidth, kHeight);
+    glViewport(0, 0, (GLsizei)g_width, (GLsizei)g_height);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     GlContext_Swap();
@@ -230,8 +263,8 @@ bool GlContext_MakeCurrent(bool current)
 
 void GlContext_Size(int* width, int* height)
 {
-    *width = kWidth;
-    *height = kHeight;
+    *width = (int)g_width;
+    *height = (int)g_height;
 }
 
 void GlContext_Swap()
@@ -246,6 +279,8 @@ void GlContext_Swap()
     if (s_frame < 5)
         Log_Printf(g_engineLog, "PS4: frame %u was shown", s_frame);
     g_glFrames = s_frame + 1;
+    if (s_frame == 300 && g_width > 1920)
+        Console_LargeScreenWorks();
     GlContext_Step("the game's own work");
     if (s_frame++ % 600 == 0) {
         size_t left = 0;   // OpenOrbis's header has the parameter wrong

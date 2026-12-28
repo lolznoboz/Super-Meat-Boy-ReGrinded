@@ -137,6 +137,18 @@ rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
   load while the game runs come after it (`Platform::Thread_ForLoading`), as the
   PS3 has room for two at a time. The consoles read the list of Teh Internets
   once, at the start, and keep the archive of the chapter that is open.
+- **Races for two** run the game twice. Both take their pictures from one place,
+  by what the PNG holds (`ShareImage` in `Texture.cpp`), on Windows too: 75 MB
+  instead of 149 on a console. The loading picture shows while the second game is
+  made. With `SMB_ARCHIVES_ON_DISK` the last six level files stay in memory and
+  the level after the next is read ahead (`File::ReadLevelAhead`), so that one
+  player's new level doesn't stop the other.
+- **Shadows.** The original keeps room for the longest shadows a level could have
+  for each light. The ports make them in one place and give each light a buffer
+  of the size it needs (`SMB_SMALL_SHADOWS`).
+- **A long first frame** doesn't count for the cut scenes: the PS4 makes its
+  shaders for more than two seconds, after which the save notice and the intro
+  were over (`Engine::LoadingThreadMain`).
 - **Video memory.** The back buffer, the light target and the depth are in
   memory the RSX lays out in tiles (`MakeTile`), which it reads and writes much
   faster; there are 15 such places. The depth is only looked at where it can
@@ -218,6 +230,18 @@ as well.
   made DXT1 or DXT5 as they load (`SMB_GL_COMPRESS`), which brings the title
   screen from 300 MB to under 90. Should one still not fit, it is sent at half
   its size, and the log says so.
+- **PS4 Pro.** `ATTRIBUTE` in the package has the bit for its Neo mode, without
+  which it gives a program no more than a PS4 has. There the window and the
+  game's back buffer are 3840 x 2160, the lights' picture half of that
+  (`ps4/Console_PS4.cpp`). Not tried on a console yet. If Piglet refuses the
+  window, the game goes on in 1080p. While 2160p is tried there is a file
+  `1080p.txt` in `/data/SuperMeatBoy/`, which goes away after 300 frames; if the
+  game never got that far, it starts in 1080p the next time. To try 2160p again,
+  delete the file; to stay at 1080p, put one there.
+- **PS5.** The game shows the DualSense's buttons if the system's
+  `sceKernelIsProspero` says 1 or the processor is of AMD's family 17h (a PS4 has
+  16h). Not tried on a console yet. The log has a line with all it was told
+  (`PS4: AuthenticAMD family ...`).
 - **`textures.dat`** (see above) goes into
   `/data/SuperMeatBoy/`. Without it the PS4 needs about a second for each of the
   worlds' pictures in the world list, which stay black until then.

@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <string>
 
 // Lets one thread at a time open a file (DAT_00711e34).
 static Platform::CriticalSection g_fileOpenLock;
@@ -19,6 +20,74 @@ bool File::IsAudioPath(const char* path)
     const char* ext = path + (len >= 4 ? len - 4 : 0);
     return strcmp(ext, ".wav") == 0;
 }
+
+#if defined(SMB_ARCHIVES_ON_DISK)
+// The last few levels' files. (The original keeps those it has opened, too.)
+// A level's is opened three times: once before for the pictures it needs, and
+// twice when it is loaded.
+namespace {
+
+struct LevelFile
+{
+    uint32_t offset = 0, size = 0;
+    uint8_t* data = nullptr;
+};
+LevelFile              g_levelFiles[6];
+int                    g_nextLevelFile = 0;
+Platform::CriticalSection g_levelFileLock;
+
+bool IsLevelPath(const char* path)
+{
+    const size_t length = strlen(path);
+    return length > 5 && strcmp(path + length - 5, ".smbl") == 0;
+}
+
+// A copy of the file, for the caller to free, or null.
+uint8_t* CopyLevelFile(FilePackage* package, uint32_t offset, uint32_t size)
+{
+    uint8_t* copy = (uint8_t*)malloc(size);
+    if (!copy)
+        return nullptr;
+    g_levelFileLock.Enter();   // also while it is read: whoever needs it waits for it
+    LevelFile* file = nullptr;
+    for (LevelFile& f : g_levelFiles)
+        if (f.data && f.offset == offset && f.size == size)
+            file = &f;
+    if (!file) {
+        file = &g_levelFiles[g_nextLevelFile];
+        g_nextLevelFile = (g_nextLevelFile + 1) % 6;
+        free(file->data);
+        file->data = (uint8_t*)malloc(size);
+        file->offset = offset;
+        file->size = size;
+        if (file->data)
+            package->ReadAt(offset, file->data, size);
+    }
+    if (file->data) {
+        memcpy(copy, file->data, size);
+    } else {
+        free(copy);
+        copy = nullptr;
+    }
+    g_levelFileLock.Leave();
+    return copy;
+}
+
+} // namespace
+
+void File::ReadLevelAhead(const char* path)
+{
+    if (OverridePackages_Find(path))
+        return;
+    const std::string name = path;
+    Platform::Thread thread = Platform::Thread_ForLoading([name] {
+        uint32_t size = 0, offset = 0;
+        if (g_gameData && g_gameData->Find(name.c_str(), &size, &offset) && size != 0 && offset != 0)
+            free(CopyLevelFile(g_gameData, offset, size));
+    });
+    thread.detach();
+}
+#endif
 
 // 0x00453e90
 File::File(const FileDesc& desc)
@@ -71,6 +140,12 @@ File::File(const FileDesc& desc)
             m_size = size;
             m_packageOffset = offset;
             m_pos = 0;
+#if defined(SMB_ARCHIVES_ON_DISK)
+            if (IsLevelPath(desc.path) && (m_data = CopyLevelFile(package, offset, size)) != nullptr) {
+                m_flags = (m_flags & ~(uint32_t)FILE_IN_PACKAGE) | FILE_PRELOADED;
+                return;
+            }
+#endif
         }
     }
     if (m_flags & FILE_IN_PACKAGE)

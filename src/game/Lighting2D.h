@@ -81,6 +81,7 @@ private:
     // layer 0 that blocks light, into `out` (x, y and an unused colour per
     // vertex). Returns the vertex count.
     int BuildShadows(const Light2D& light, float* out);
+    void FillShadows(Light2D& light);
 
     Light2D       m_lights[MAX_LIGHTS];   // +0x000
     Texture*      m_target = nullptr;     // +0x208 window size (half below high detail)
