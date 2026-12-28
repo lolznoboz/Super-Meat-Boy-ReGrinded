@@ -22,7 +22,11 @@ struct Pack
 
     Pack()
     {
-        file = File_OpenRead("ps3textures.dat");
+        const char* name = "textures.dat";
+        if (!File_Exists(name))
+            name = "ps3textures.dat";
+        if (File_Exists(name))
+            file = File_OpenRead(name);
         uint8_t head[8];
         if (file && File_ReadAt(file, 0, head, sizeof(head)) == sizeof(head) && memcmp(head, "SMT1", 4) == 0) {
             count = U32(head + 4);
@@ -34,8 +38,14 @@ struct Pack
                 count = 0;
             }
         }
-        Log_Printf(g_engineLog, count ? "%u pictures in ps3textures.dat"
-                                      : "No ps3textures.dat (%u pictures), loading will be slower", (unsigned)count);
+        if (file && !count)
+            Log_Printf(g_engineLog, "ERROR: %s is not complete, or not a file of textures", name);
+        if (count)
+            Log_Printf(g_engineLog, "%u pictures in %s", (unsigned)count, name);
+#if defined(SMB_CONSOLE)
+        else
+            Log_Printf(g_engineLog, "No textures.dat, loading will be slower");
+#endif
     }
 
     const uint8_t* Find(uint64_t key) const
@@ -56,28 +66,49 @@ struct Pack
     }
 };
 
+const Pack& ThePack()
+{
+    static const Pack s_pack;
+    return s_pack;
+}
+
 } // namespace
+
+bool TexturePack_Exists() { return ThePack().count != 0; }
+
+static const uint8_t* FindEntry(const uint8_t* png, size_t size, uint32_t* width, uint32_t* height, TexturePackFormat* format)
+{
+    const uint64_t key = ThePack().count ? TexturePack_Key(png, size) : 0;
+    const uint8_t* e = key ? ThePack().Find(key) : nullptr;
+    if (e) {
+        *width = U32(e + 8) >> 16;
+        *height = U32(e + 8) & 0xffff;
+        *format = (TexturePackFormat)U32(e + 12);
+    }
+    return e;
+}
+
+bool TexturePack_Find(const uint8_t* png, size_t size, uint32_t* width, uint32_t* height, TexturePackFormat* format)
+{
+    return FindEntry(png, size, width, height, format) != nullptr;
+}
 
 bool TexturePack_Load(const uint8_t* png, size_t size, uint32_t* width, uint32_t* height, TexturePackFormat* format,
                       std::vector<uint8_t>* pixels)
 {
-    static const Pack s_pack;
-    const uint64_t key = s_pack.count ? TexturePack_Key(png, size) : 0;
-    const uint8_t* e = key ? s_pack.Find(key) : nullptr;
+    const Pack& pack = ThePack();
+    const uint8_t* e = FindEntry(png, size, width, height, format);
     if (!e)
         return false;
-    *width = U32(e + 8) >> 16;
-    *height = U32(e + 8) & 0xffff;
-    *format = (TexturePackFormat)U32(e + 12);
     const uint32_t offset = U32(e + 16), packedSize = U32(e + 20), unpackedSize = U32(e + 24);
     const uint32_t blocks = ((*width + 3) / 4) * ((*height + 3) / 4);
     const uint32_t expected = *format == TEXPACK_DXT1 ? blocks * 8 : *format == TEXPACK_DXT5 ? blocks * 16
                               : *format == TEXPACK_ARGB ? *width * *height * 4 : 0;
-    if (!expected || unpackedSize != expected || packedSize > File_Size(s_pack.file))
+    if (!expected || unpackedSize != expected || packedSize > File_Size(pack.file))
         return false;
     std::vector<uint8_t> packed(packedSize);
-    if (File_ReadAt(s_pack.file, offset, packed.data(), packedSize) != packedSize) {
-        Log_Printf(g_engineLog, "ERROR: ps3textures.dat is cut short");
+    if (File_ReadAt(pack.file, offset, packed.data(), packedSize) != packedSize) {
+        Log_Printf(g_engineLog, "ERROR: the file of textures is cut short");
         return false;
     }
     pixels->resize(unpackedSize);

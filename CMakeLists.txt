@@ -52,7 +52,7 @@ if(WIN32)
     target_link_libraries(smbcheck smbdata)
 endif()
 
-# Makes the PS3's texture file, on the computer.
+# Makes textures.dat from the player's own game files.
 if(WIN32 OR SMB_PLATFORM STREQUAL "LINUX")
     add_executable(ps3textures EXCLUDE_FROM_ALL tools/ps3textures.cpp src/platform/common/Lz.cpp src/platform/common/Png.cpp
         src/platform/common/Dxt.cpp src/platform/common/TexturePackKey.cpp)
@@ -172,6 +172,9 @@ if(WIN32)
     target_sources(SuperMeatBoy PRIVATE
         src/platform/win32/PlatformAudio_XAudio2.cpp
         src/platform/win32/PlatformUser_Win32.cpp
+        src/platform/common/Lz.cpp
+        src/platform/common/TexturePack.cpp
+        src/platform/common/TexturePackKey.cpp
         src/platform/JoystickReport.cpp
         src/platform/SonyPadReport.cpp
         src/platform/win32/PlatformInput_Win32.cpp

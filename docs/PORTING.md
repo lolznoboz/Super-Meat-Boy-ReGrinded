@@ -26,6 +26,37 @@ packages made with them, online.
 | PS3 | yes, with a `.pkg` | a real PS3: a long session of 60 levels and boss scenes, sound, text, quick loading, quitting to the XMB. RPCS3: the same, and a level of Super Meat World | the whole game from start to end |
 | PS4 | yes, with a `.pkg` | a real PS4: texts, pictures and sound, 1080p at 60 frames a second, Super Meat World. shadPS4: the rest of the game's work, with drawing left out | the whole game from start to end |
 
+## Ready-made pictures: `textures.dat`
+
+All versions, Windows too, can take the game's pictures from this file. They
+are compressed for the video card (DXT), so they load faster and need far less
+video memory. It is optional: without it, Windows and Linux do as before.
+From the start to level 5-1's map on Windows, with and without the file:
+
+| | Without | With |
+|---|---|---|
+| graphics memory at most | 460 MB | 181 MB |
+| making the first 63 pictures | 1.0 s | 0.3 s |
+
+The compression costs a little quality: greys can be tinted slightly, and soft
+gradients can show bands.
+
+Everyone makes their own with `ps3textures` (`tools/ps3textures.cpp`; Windows
+and Linux): start it and it finds the game next to itself or in Steam, or drag
+the game's folder onto it. Put the `textures.dat` it leaves next to itself where
+the game has `gamedata.dat`. Its first name, `ps3textures.dat`, still works.
+
+- If you use `new_gamedata.dat` or `mods/`, have them in the game's folder or
+  next to the tool, and make the file again when they change. A picture that is
+  not in the file is loaded as usual.
+- The tool can be shared, the file it makes can't: it holds the game's art.
+- Direct3D 9 only takes compressed pictures whose sides are multiples of 4. On
+  Windows the others (53 of 275) are loaded as usual.
+
+To build the tool:
+
+    cmake --build build --config Release --target ps3textures
+
 ## Linux
 
 Needs CMake, Ninja, a C++17 compiler and SDL 3 (the system's, or its source).
@@ -54,7 +85,7 @@ NVIDIA's Cg toolkit, which PSL1GHT's `cgcomp` calls to compile the shaders.
 `-DSMB_GAME_DIR=<folder>` puts the game's files into the package. Without it,
 copy them to `/dev_hdd0/game/SMBP00002/USRDIR/` afterwards: `gamedata.dat`,
 `gameaudio.dat`, `locdb.txt` (nearly all of the text), `buttonmap.cfg`,
-`resources/`, `new_gamedata.dat` and `ps3textures.dat`. To try it in RPCS3,
+`resources/`, `new_gamedata.dat` and `textures.dat`. To try it in RPCS3,
 rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
 `UserData/` is kept there too.
 
@@ -65,21 +96,10 @@ rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
   console has 256 MB for them. The first 96 MB of large pictures are kept as
   they are, later ones as DXT1 or DXT5, and at half the size when even that
   doesn't fit. Soft gradients can show bands. The large ones in
-  `ps3textures.dat` are all DXT1 or DXT5.
-- **`ps3textures.dat`.** The game's pictures, made ready for the RSX on a
-  computer; the PS3 takes long to do that itself. Everyone makes their own
-  with `ps3textures` (`tools/ps3textures.cpp`; Windows and Linux): start it and
-  it finds the game next to itself or in Steam, or drag the game's folder onto
-  it. Put the `ps3textures.dat` it leaves next to itself beside `EBOOT.BIN`.
-  - If you use `new_gamedata.dat` or `mods/`, have them in the game's folder or
-    next to the tool, and make the file again when they change.
-  - The tool can be shared, the file it makes can't: it holds the game's art.
-  - Without the file, or for a picture not in it, the PS3 does the work.
-
-  To build the tool:
-
-      cmake --build build --config Release --target ps3textures
-
+  `textures.dat` are all DXT1 or DXT5.
+- **`textures.dat`** (see above) spares the PS3 the slowest part of loading. Put
+  it beside `EBOOT.BIN`. Without it, or for a picture not in it, the PS3 does
+  the work itself.
 - **The log.** `UserData/TommunismEngine.log` says whether the archives are
   complete, which reads failed and, every 600 frames and for each level
   (`PS3: 1-4: ...`), how long the frames took, how much of that was work of the
@@ -189,7 +209,7 @@ as well.
   made DXT1 or DXT5 as they load (`SMB_GL_COMPRESS`), which brings the title
   screen from 300 MB to under 90. Should one still not fit, it is sent at half
   its size, and the log says so.
-- **`ps3textures.dat`** (see the PS3) also does for the PS4: put it into
+- **`textures.dat`** (see above) goes into
   `/data/SuperMeatBoy/`. Without it the PS4 needs about a second for each of the
   worlds' pictures in the world list, which stay black until then.
 - **Shaders** take the PS4 a tenth of a second each. Those in `gl/ShaderList.h`

@@ -35,6 +35,10 @@ endif()
 
 if(SMB_PLATFORM STREQUAL "LINUX")
     list(APPEND SMB_PLATFORM_SOURCES
+        src/platform/common/Dxt.cpp
+        src/platform/common/Lz.cpp
+        src/platform/common/TexturePack.cpp
+        src/platform/common/TexturePackKey.cpp
         src/platform/gl/PlatformGraphics_GLES2.cpp
         src/platform/posix/PlatformHttp_Posix.cpp
         src/platform/posix/PlatformTime_Posix.cpp

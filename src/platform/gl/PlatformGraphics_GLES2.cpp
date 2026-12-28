@@ -18,9 +18,7 @@
 #include "platform/PlatformTime.h"
 #include "platform/PlatformWindow.h"
 #include "platform/common/Dxt.h"
-#if defined(SMB_GL_COMPRESS)
 #include "platform/common/TexturePack.h"
-#endif
 #if defined(SMB_GL_SHADER_LIST)
 #include "platform/gl/ShaderList.h"
 #include "platform/PlatformFile.h"
@@ -279,7 +277,10 @@ bool SendBlocks(GLenum format, uint32_t width, uint32_t height, const std::vecto
 // Finds out which compressed textures the GL takes.
 void TryCompression(const char* extensions)
 {
-#if defined(SMB_GL_COMPRESS)
+#if !defined(SMB_GL_COMPRESS)
+    if (!TexturePack_Exists())
+        return;
+#endif
     if (!extensions || !strstr(extensions, "GL_EXT_texture_compression_s3tc"))
         return;
     const auto takes = [](uint32_t width, uint32_t height) {
@@ -300,15 +301,13 @@ void TryCompression(const char* extensions)
     g_compress = takes(1000, 1000);
     g_compressOdd = g_compress && takes(665, 1022);
     Log_Printf(g_engineLog, "OpenGL: compressed textures: %s", g_compressOdd ? "of all sizes" : g_compress ? "of some sizes" : "no");
-#else
-    (void)extensions;
-#endif
 }
 
 // Makes a picture a quarter or an eighth of its size in memory, if it is a
 // large one. Any thread.
 void Compress(GfxTexture* texture)
 {
+#if defined(SMB_GL_COMPRESS)
     const uint32_t w = texture->width, h = texture->height;
     if (!g_compress || w * h <= 512 * 512 || (!g_compressOdd && (w % 4 || h % 4)))
         return;
@@ -319,6 +318,9 @@ void Compress(GfxTexture* texture)
         alpha = rgba[i] != 255;
     texture->compressed = alpha ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
     Dxt_Encode(rgba.data(), w, h, alpha, &texture->pixels);
+#else
+    (void)texture;
+#endif
 }
 
 // Four pixels into one, each colour as much as can be seen of it, for when
@@ -1199,7 +1201,6 @@ GfxTexture* Gfx_CreateTexture(uint32_t width, uint32_t height, uint32_t, GfxForm
     return NewTexture(width, height, renderTarget);
 }
 
-#if defined(SMB_GL_COMPRESS)
 // The picture as made beforehand, or null.
 static GfxTexture* FromPack(const uint8_t* png, uint32_t size)
 {
@@ -1223,7 +1224,6 @@ static GfxTexture* FromPack(const uint8_t* png, uint32_t size)
     texture->pixels.swap(pixels);
     return texture;
 }
-#endif
 
 float Gfx_SolidFrom(const GfxTexture* texture, bool* opaque)
 {
@@ -1237,7 +1237,6 @@ GfxTexture* Gfx_CreateImageTexture(const void* data, uint32_t size, uint32_t* wi
 {
     uint32_t w = 0, h = 0;
     std::vector<uint8_t> pixels;
-#if defined(SMB_GL_COMPRESS)
     if (GfxTexture* ready = FromPack((const uint8_t*)data, size)) {
         *width = ready->width;
         *height = ready->height;
@@ -1245,7 +1244,6 @@ GfxTexture* Gfx_CreateImageTexture(const void* data, uint32_t size, uint32_t* wi
         g_pending.push_back(ready);
         return ready;
     }
-#endif
     if (!Png_Decode((const uint8_t*)data, size, &w, &h, &pixels))
         return nullptr;
     GfxTexture* texture = NewTexture(w, h, false);

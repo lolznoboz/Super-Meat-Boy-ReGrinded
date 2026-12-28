@@ -1,11 +1,11 @@
-// Makes ps3textures.dat (src/platform/common/TexturePack.h), the pictures of
-// your own copy of the game made ready for the PS3 version:
+// Makes textures.dat (src/platform/common/TexturePack.h), the pictures of your
+// own copy of the game made ready for the video card, for all versions:
 //   ps3textures [game folder] [-o file]
 // Or start it with a double click, or drag the game's folder onto it. Without
 // a folder it looks next to itself, in the current folder and in Steam's.
 // It reads gamedata.dat, new_gamedata.dat and mods/*.dat, changes none of
-// them, and leaves ps3textures.dat next to itself. That belongs next to the
-// PS3's EBOOT.BIN. It holds the game's art, so it is yours alone, like the
+// them, and leaves textures.dat next to itself. That belongs next to the
+// game's .dat files. It holds the game's art, so it is yours alone, like the
 // archives it is made of.
 #include "platform/common/Lz.h"
 #include "platform/common/Png.h"
@@ -309,8 +309,8 @@ static void Convert(Picture* p)
 }
 
 // Reads the table of an archive (src/engine/FilePackage.h). False if it is
-// none or a part of it is missing. `skipped` gets the parts the PS3 has no use
-// for: the smaller versions of the art.
+// none or a part of it is missing. `skipped` gets the parts the game never
+// uses: the smaller versions of the art.
 static bool ReadTable(const Bytes& d, std::vector<std::pair<size_t, size_t>>* skipped)
 {
     if (d.size() < 16)
@@ -478,7 +478,7 @@ static std::vector<fs::path> Archives(const fs::path& game)
         out.insert(out.end(), mods.begin(), mods.end());
     }
     if (!own)
-        printf("No new_gamedata.dat: if you use one on the PS3, put it next to gamedata.dat\n"
+        printf("No new_gamedata.dat: if you use one, put it next to gamedata.dat\n"
                "or this program and start again.\n");
     return out;
 }
@@ -575,16 +575,17 @@ static int Make(const fs::path& game, const fs::path& result)
         return 1;
     }
     if (count != work.size())
-        printf("%u pictures could not be converted; the PS3 will do those itself.\n", (unsigned)(work.size() - count));
+        printf("%u pictures could not be converted; the game will do those itself.\n", (unsigned)(work.size() - count));
     printf("\nDone: %s (%u pictures, %.1f MB)\n"
-           "Copy it next to EBOOT.BIN on the PS3, with the same .dat files you used here.\n"
+           "Copy it to where the game has gamedata.dat: the game's folder on Windows and\n"
+           "Linux, next to EBOOT.BIN on the PS3, /data/SuperMeatBoy/ on the PS4.\n"
            "It holds the game's art: please don't share it.\n", Text(result).c_str(), (unsigned)count, offset / 1e6);
     return 0;
 }
 
 static int Run(const std::vector<fs::path>& arguments)
 {
-    fs::path game, result = ProgramFolder() / "ps3textures.dat";
+    fs::path game, result = ProgramFolder() / "textures.dat";
     for (size_t i = 0; i < arguments.size(); ++i) {
         const fs::path& a = arguments[i];
         if (a == "-o" && i + 1 < arguments.size()) {

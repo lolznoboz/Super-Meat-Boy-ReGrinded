@@ -12,6 +12,7 @@
 // 0x004f3a30). Those callbacks are not rebuilt, so the device is made
 // with Direct3D 9Ex, whose ResetEx keeps the resources.
 #include "platform/PlatformGraphics.h"
+#include "platform/common/TexturePack.h"
 
 #include <windows.h>
 #include <d3d9.h>
@@ -19,6 +20,7 @@
 #include <wincodec.h>
 #include <stdio.h>
 #include <string.h>
+#include <utility>
 #include <vector>
 
 #pragma comment(lib, "d3d9.lib")
@@ -296,15 +298,75 @@ GfxTexture* Gfx_CreateTexture(uint32_t width, uint32_t height, uint32_t levels, 
     return new GfxTexture(result);
 }
 
+float Gfx_SolidFrom(const GfxTexture*, bool*) { return 1.0f; }
+
+// Fills a system-memory copy, then uploads it to the default pool (where
+// D3DX puts it too). `rows` rows of `rowBytes`: of pixels, or of DXT blocks.
+static IDirect3DTexture9* NewImage(UINT w, UINT h, D3DFORMAT format, const uint8_t* pixels, UINT rowBytes, UINT rows)
+{
+    IDirect3DTexture9* staging = nullptr;
+    IDirect3DTexture9* result = nullptr;
+    if (FAILED(g_device->CreateTexture(w, h, 1, 0, format, D3DPOOL_SYSTEMMEM, &staging, nullptr)))
+        return nullptr;
+    D3DLOCKED_RECT lr;
+    if (SUCCEEDED(staging->LockRect(0, &lr, nullptr, 0))) {
+        for (UINT y = 0; y < rows; ++y)
+            memcpy((uint8_t*)lr.pBits + y * lr.Pitch, pixels + (size_t)y * rowBytes, rowBytes);
+        staging->UnlockRect(0);
+    }
+    if (SUCCEEDED(g_device->CreateTexture(w, h, 1, 0, format, D3DPOOL_DEFAULT, &result, nullptr)))
+        g_device->UpdateTexture(staging, result);
+    staging->Release();
+    return result;
+}
+
+static bool TakesFormat(D3DFORMAT format)
+{
+    return SUCCEEDED(g_d3d->CheckDeviceFormat(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, 0, D3DRTYPE_TEXTURE, format));
+}
+
+// Not in the original: the picture from textures.dat, if the player has made
+// one, or null. Direct3D 9 only takes DXT whose sides are multiples of 4.
+static IDirect3DTexture9* FromPack(const void* png, uint32_t size, UINT* width, UINT* height)
+{
+    if (!TexturePack_Exists())
+        return nullptr;
+    static const bool s_dxt = TakesFormat(D3DFMT_DXT1) && TakesFormat(D3DFMT_DXT5);
+    uint32_t w, h;
+    TexturePackFormat format;
+    std::vector<uint8_t> pixels;
+    if (!TexturePack_Find((const uint8_t*)png, size, &w, &h, &format) ||
+        (format != TEXPACK_ARGB && (!s_dxt || w % 4 || h % 4)) ||
+        !TexturePack_Load((const uint8_t*)png, size, &w, &h, &format, &pixels))
+        return nullptr;
+    *width = w;
+    *height = h;
+    if (format == TEXPACK_ARGB) {
+        for (size_t i = 0; i < pixels.size(); i += 4) {   // to B, G, R, A
+            std::swap(pixels[i], pixels[i + 3]);
+            std::swap(pixels[i + 1], pixels[i + 2]);
+        }
+        return NewImage(w, h, D3DFMT_A8R8G8B8, pixels.data(), w * 4, h);
+    }
+    const bool dxt1 = format == TEXPACK_DXT1;
+    return NewImage(w, h, dxt1 ? D3DFMT_DXT1 : D3DFMT_DXT5, pixels.data(), w / 4 * (dxt1 ? 8 : 16), h / 4);
+}
+
 // D3DX replacement for D3DXCreateTextureFromFileExA and
 // D3DXCreateTextureFromFileInMemoryEx: decodes the image with WIC into a
 // single-level A8R8G8B8 texture of the image's own size. (D3DX with
 // D3DX_DEFAULT sizes rounds up to a power of two and rescales; texture
 // coordinates are 0..1 either way.)
-float Gfx_SolidFrom(const GfxTexture*, bool*) { return 1.0f; }
-
 GfxTexture* Gfx_CreateImageTexture(const void* data, uint32_t size, uint32_t* width, uint32_t* height)
 {
+    {
+        UINT w = 0, h = 0;
+        if (IDirect3DTexture9* ready = FromPack(data, size, &w, &h)) {
+            *width = w;
+            *height = h;
+            return new GfxTexture{ ready, nullptr };
+        }
+    }
     static thread_local bool comStarted = false;   // textures also load on loader threads
     if (!comStarted) {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -334,24 +396,9 @@ GfxTexture* Gfx_CreateImageTexture(const void* data, uint32_t size, uint32_t* wi
     if (FAILED(converter->CopyPixels(nullptr, w * 4, (UINT)pixels.size(), pixels.data())))
         goto done;
 
-    {
-        // Fill a system-memory copy, then upload to the default pool
-        // (where D3DX puts it too).
-        IDirect3DTexture9* staging = nullptr;
-        if (FAILED(g_device->CreateTexture(w, h, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &staging, nullptr)))
-            goto done;
-        D3DLOCKED_RECT lr;
-        if (SUCCEEDED(staging->LockRect(0, &lr, nullptr, 0))) {
-            for (UINT y = 0; y < h; ++y)
-                memcpy((uint8_t*)lr.pBits + y * lr.Pitch, &pixels[(size_t)y * w * 4], w * 4);
-            staging->UnlockRect(0);
-        }
-        if (SUCCEEDED(g_device->CreateTexture(w, h, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &result, nullptr)))
-            g_device->UpdateTexture(staging, result);
-        staging->Release();
-        *width = w;
-        *height = h;
-    }
+    result = NewImage(w, h, D3DFMT_A8R8G8B8, pixels.data(), w * 4, h);
+    *width = w;
+    *height = h;
 
 done:
     if (converter) converter->Release();
