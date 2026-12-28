@@ -943,6 +943,16 @@ void Gfx_Close()
     g_depthBuffers.clear();
     delete g_backBuffer;
     g_backBuffer = nullptr;
+    // Nothing of it is there when the device is opened again, as after the
+    // speed test at the start.
+    g_presentProgram = Program();
+    g_presentQuad = g_noTexture = 0;
+    g_boundProgram = g_boundTexture = g_boundFrameBuffer = 0;
+    memset(g_attribsOn, 0, sizeof(g_attribsOn));
+    g_oldTextures.clear();
+    g_oldFrameBuffers.clear();
+    g_oldBuffers.clear();
+    g_textureKB = 0;
 }
 
 bool Gfx_CanReset() { return true; }
