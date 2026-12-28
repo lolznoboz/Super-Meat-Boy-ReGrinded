@@ -486,6 +486,14 @@ void Engine::StartLoadingThread(void (*draw)())
 // 0x004f8470
 void Engine::StopLoadingThread()
 {
+#if defined(SMB_ARCHIVES_ON_DISK)
+    // The loading picture stays until all pictures are read and the graphics
+    // have them, so that the first frames after it don't have to wait.
+    if (m_loadingThread)
+        Loader_WaitAll();
+    for (int i = 0; m_loadingThread && i < 500 && Platform::Gfx_TexturesWaiting(); ++i)
+        Platform::Thread_Sleep(2);
+#endif
     m_loadingThreadRunning = 0;
     if (m_loadingThread) {
         Platform::Thread_Wait(m_loadingThread);
@@ -506,11 +514,23 @@ void Engine::LoadingThreadMain(void* param)
     int64_t last = Platform::Time_Ticks();
     int64_t accumulator = 0;    // time towards the next step
     int64_t sinceStep = 0;      // time since the last step
+#if defined(SMB_ARCHIVES_ON_DISK)
+    // The game's loop has already waited for this frame. Doing so again, for a
+    // frame that doesn't step, would hold the picture still for a moment.
+    bool waited = true;
+    last -= engine->m_fixedStepMicros * frequency / 1000000 + 1;
+#else
+    const bool waited = false;
+#endif
     while (engine->m_loadingThreadRunning == 1) {
         const int64_t now = Platform::Time_Ticks();
         int64_t micros = (now - last) * 1000000 / frequency;
         last = now;
-        engine->WaitForFrame();               // 0x004f8fe0 keeps the engine clock going
+        if (!waited)
+            engine->WaitForFrame();           // 0x004f8fe0 keeps the engine clock going
+#if defined(SMB_ARCHIVES_ON_DISK)
+        waited = false;
+#endif
         accumulator += micros;
         sinceStep += micros;
         engine->m_ticked = 0;

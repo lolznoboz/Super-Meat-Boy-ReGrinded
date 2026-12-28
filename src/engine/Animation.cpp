@@ -16,6 +16,7 @@
 #include "Win32/File.h"
 #include "game/RaceMode.h"
 
+#include "platform/PlatformThread.h"
 #include "platform/PlatformTime.h"
 #include <assert.h>
 #include <stdio.h>
@@ -861,6 +862,78 @@ FlashLibrary::FlashLibrary(const char* path)
     Log::Unindent(g_engineLog);
     Log_Printf(g_engineLog, "Animation Library: %s Loaded Successfully in %i milliseconds", path, (int)ms);
 }
+
+#if defined(SMB_ARCHIVES_ON_DISK)
+namespace {
+
+struct LibraryAhead
+{
+    std::string             path;
+    FlashLibrary*           library = nullptr;
+    Platform::ThreadHandle* thread = nullptr;
+    std::atomic<int>        done{ 0 };
+};
+std::vector<LibraryAhead*> g_ahead;   // only the game's own thread looks here
+
+void LoadAheadThread(void* param)
+{
+    LibraryAhead* ahead = static_cast<LibraryAhead*>(param);
+    FlashLibrary* library = new FlashLibrary(ahead->path.c_str());
+    const int group = library->LoaderGroup();
+    if (group != -1)
+        Loader_WaitGroup(group, 1);
+    ahead->library = library;
+    ahead->done = 1;
+}
+
+FlashLibrary* TakeAhead(size_t index)
+{
+    LibraryAhead* ahead = g_ahead[index];
+    Platform::Thread_Wait(ahead->thread);
+    Platform::Thread_Release(ahead->thread);
+    FlashLibrary* library = ahead->library;
+    delete ahead;
+    g_ahead.erase(g_ahead.begin() + index);
+    return library;
+}
+
+} // namespace
+
+void FlashLibrary_LoadAhead(const char* path)
+{
+    bool there = false;
+    for (size_t i = 0; i < g_ahead.size();) {
+        if (g_ahead[i]->path == path) {
+            there = true;
+            ++i;
+        } else if (g_ahead[i]->done) {
+            delete TakeAhead(i);   // it turned out not to be needed
+        } else {
+            ++i;
+        }
+    }
+    if (there)
+        return;
+    LibraryAhead* ahead = new LibraryAhead;
+    ahead->path = path;
+    ahead->thread = Platform::Thread_Start(LoadAheadThread, ahead, Platform::THREAD_LOWEST);
+    if (ahead->thread)
+        g_ahead.push_back(ahead);
+    else
+        delete ahead;
+}
+
+FlashLibrary* FlashLibrary_Open(const char* path)
+{
+    for (size_t i = 0; i < g_ahead.size(); ++i)
+        if (g_ahead[i]->path == path)
+            return TakeAhead(i);
+    return new FlashLibrary(path);
+}
+#else
+void FlashLibrary_LoadAhead(const char*) {}
+FlashLibrary* FlashLibrary_Open(const char* path) { return new FlashLibrary(path); }
+#endif
 
 // 0x004ff110
 FlashLibrary::~FlashLibrary()

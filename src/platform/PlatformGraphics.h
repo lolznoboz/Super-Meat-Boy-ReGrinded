@@ -49,6 +49,10 @@ bool Gfx_Present();
 void Gfx_NameFrames(const char* name);
 // This thread stops drawing for now, and another one starts.
 void Gfx_ReleaseThread();
+// Whether some textures still have to be sent to the graphics chip. The
+// thread that draws then sends more of them with each frame, while the one
+// that asks has nothing else to do.
+bool Gfx_TexturesWaiting();
 
 // ---- Drawing ----
 

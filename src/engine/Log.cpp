@@ -45,7 +45,8 @@ void Log::WriteText(const char* text)
     m_lock.Enter();
     if (m_enabled == 1) {
         // One write for the line: on a console each takes its time.
-        std::string line((size_t)(m_indent > 0 ? m_indent : 0), '\t');
+        const int indent = m_indent;
+        std::string line((size_t)(indent > 0 ? indent : 0), '\t');
         line += text;
         line += '\n';
         m_file->Write(line.data(), (uint32_t)line.size());

@@ -129,6 +129,14 @@ rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
   file does it (`WaveFile::BackgroundThread`); music that is asked for before its
   file is ready starts a moment later (`XAudioCue::StartWaiting`), and a file goes
   back to its start as soon as its music stops.
+- **Loading ahead.** On a console, reading a file in the middle of a frame shows
+  as a stutter. With `SMB_ARCHIVES_ON_DISK` the menu of the next world is read
+  while the one before slides away, and a chapter's intro once the chapter is
+  picked (`FlashLibrary_LoadAhead`, `FlashLibrary_Open`). The loading picture
+  stays until all pictures are there (`Engine::StopLoadingThread`). Threads that
+  load while the game runs come after it (`Platform::Thread_ForLoading`), as the
+  PS3 has room for two at a time. The consoles read the list of Teh Internets
+  once, at the start, and keep the archive of the chapter that is open.
 - **Video memory.** The back buffer, the light target and the depth are in
   memory the RSX lays out in tiles (`MakeTile`), which it reads and writes much
   faster; there are 15 such places. The depth is only looked at where it can
@@ -193,7 +201,8 @@ as well.
 - **The log** is `/data/SuperMeatBoy/UserData/TommunismEngine.log`
   (`TommunismEngine_before.log` is the one of the time before): the modules,
   what Piglet can do, shaders that fail, OpenGL errors, the memory left, and
-  frame times for each level. When no frame is shown for 5 seconds it says
+  frame times for each level, with a line for each frame of more than 20 ms (the
+  first 16 of 600) and what took the time. When no frame is shown for 5 seconds it says
   what the drawing was at. A crash leaves `crash.txt` next to it, with
   places counted from `Game_Main`; `llvm-nm SuperMeatBoy.elf` tells which
   functions they are in.
@@ -213,7 +222,8 @@ as well.
   `/data/SuperMeatBoy/`. Without it the PS4 needs about a second for each of the
   worlds' pictures in the world list, which stay black until then.
 - **Shaders** take the PS4 a tenth of a second each. Those in `gl/ShaderList.h`
-  are made at the start, behind the system's own picture. One that is missing
+  (each way of placing the corners with each way of coloring, and those the game
+  was seen to use) are made at the start, behind the system's own picture. One that is missing
   there is made when it is first needed and kept in `UserData/shaders.txt`, for
   the start of the next time (`SMB_GL_SHADER_LIST`).
 - **The internet.** `posix/PlatformHttp_Posix.cpp` uses the system's own

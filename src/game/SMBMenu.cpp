@@ -90,6 +90,9 @@ GSMBMenu::GSMBMenu()
     // move on).
     TitlePopup_AddRef();
     m_internetChapters.Init();   // 0x004bc800
+#if defined(SMB_CONSOLE)
+    TehInternets_Scan();   // now rather than when the map opens
+#endif
     m_upsell.Init();   // 0x004d03b0
 
     m_menuMeatBoyLibrary = LoadLibrary("/Menus/menumeatboy.am");
@@ -675,6 +678,8 @@ void GSMBMenu::MainMenuSelect()
         if (g_race.offered)
             Race_Prepare();
         m_state = MENU_TITLE_OUT;   // "titleout", then the game
+        if (!Race_Active())
+            LoadWorldMapAhead();
         break;
     case MAINMENU_LEADERBOARDS:
         ShowLeaderboards();   // 0x004cbbb0
@@ -811,6 +816,34 @@ void GSMBMenu::UnloadWorldMap()
     m_worldLibrary = nullptr;
 }
 
+// The libraries of the maps, and the rows with their names.
+struct WorldMenu { const char* path; int nameRow; };
+static const WorldMenu kWorldMenus[9] = {
+    { "/Menus/worldmenu.am", 0xfb },       // 1 the forest
+    { "/Menus/hworldmenu.am", 0xfc },      // 2 the hospital
+    { "/Menus/fworldmenu.am", 0xfd },      // 3 the salt factory
+    { "/Menus/hellworldmenu.am", 0xfe },   // 4 hell
+    { "/Menus/rworldmenu.am", 0xff },      // 5 rapture
+    { "/Menus/eworldmenu.am", 0x100 },     // 6 the end
+    { "/Menus/bworldmenu.am", 0x101 },     // 7 the cotton alley
+    { "/Menus/dworldmenu.am", 0x103 },     // 8 the demo's
+    { "/Menus/i2worldmenu.am", -1 },       // 9 Super Meat World
+};
+static const WorldMenu kTehInternets = { "/Menus/iworldmenu.am", 0x102 };   // the 360's 9
+
+static const WorldMenu& MenuOfWorld(int chapter, int world)
+{
+    return chapter == 9 && world == WORLD_TEHINTERNETS ? kTehInternets : kWorldMenus[chapter - 1];
+}
+
+void GSMBMenu::LoadWorldMapAhead(int chapter, int world)
+{
+    if (chapter == 0)
+        chapter = m_worldChapter != 0 ? m_worldChapter : g_isDemo == 1 ? 8 : 1;
+    if (chapter >= 1 && chapter <= 9)
+        FlashLibrary_LoadAhead(PlatformPath(MenuOfWorld(chapter, world == -1 ? m_worldOnline : world).path).c_str());
+}
+
 // 0x004c5570
 void GSMBMenu::LoadWorldMap(int chapter)
 {
@@ -831,23 +864,9 @@ void GSMBMenu::LoadWorldMap(int chapter)
         m_worldLevelSelect = m_menuMeatBoyLibrary->FindMovieClip("levelselect");
     }
 
-    struct WorldMenu { const char* path; int nameRow; };
-    static const WorldMenu kWorldMenus[9] = {
-        { "/Menus/worldmenu.am", 0xfb },       // 1 the forest
-        { "/Menus/hworldmenu.am", 0xfc },      // 2 the hospital
-        { "/Menus/fworldmenu.am", 0xfd },      // 3 the salt factory
-        { "/Menus/hellworldmenu.am", 0xfe },   // 4 hell
-        { "/Menus/rworldmenu.am", 0xff },      // 5 rapture
-        { "/Menus/eworldmenu.am", 0x100 },     // 6 the end
-        { "/Menus/bworldmenu.am", 0x101 },     // 7 the cotton alley
-        { "/Menus/dworldmenu.am", 0x103 },     // 8 the demo's
-        { "/Menus/i2worldmenu.am", -1 },       // 9 Super Meat World
-    };
-    static const WorldMenu kTehInternets = { "/Menus/iworldmenu.am", 0x102 };   // the 360's 9
     if (chapter >= 1 && chapter <= 9) {
-        const WorldMenu& menu =
-            chapter == 9 && m_worldOnline == WORLD_TEHINTERNETS ? kTehInternets : kWorldMenus[chapter - 1];
-        m_worldLibrary = LoadLibrary(menu.path);
+        const WorldMenu& menu = MenuOfWorld(chapter, m_worldOnline);
+        m_worldLibrary = FlashLibrary_Open(PlatformPath(menu.path).c_str());
         if (FlashTextField* name = m_worldLibrary->FindTextField("chaptername"))
             name->SetText(menu.nameRow >= 0 ? LocalizedText_Get(menu.nameRow) : L"Super Meat World");
     }
@@ -1126,6 +1145,7 @@ void GSMBMenu::ChangeChapter(int direction)
         desc.clip = direction == 1 ? m_worldRight1 : m_worldLeft1;
         desc.onFinished = OnChapterSlideOut;
         desc.arg = (void*)(intptr_t)direction;   // the original has one callback each way
+        LoadWorldMapAhead(chapter, world);
         g_cutSceneManager->Play(desc);
         return;
     }

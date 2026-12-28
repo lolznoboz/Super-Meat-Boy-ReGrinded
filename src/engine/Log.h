@@ -8,6 +8,8 @@
 
 #include "platform/PlatformThread.h"
 
+#include <atomic>
+
 class File;
 
 class Log
@@ -32,7 +34,7 @@ public:
 private:
     File*            m_file;     // +0x00
     int              m_enabled;  // +0x04
-    int              m_indent;   // +0x08
+    std::atomic<int>              m_indent;   // +0x08
     Platform::CriticalSection m_lock;   // +0x0c   (sizeof(Log) == 0x24)
 };
 

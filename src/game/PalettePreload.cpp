@@ -34,7 +34,7 @@ void PalettePreload_Start(const char* name, int async)
     PalettePreload_Drop();
     g_name = name;
     if (async == 1)
-        g_thread = Platform::Thread([] { g_preloaded = new SMBPalette(g_name.c_str()); });   // 0x00493fa0
+        g_thread = Platform::Thread_ForLoading([] { g_preloaded = new SMBPalette(g_name.c_str()); });   // 0x00493fa0
     else
         g_preloaded = new SMBPalette(name);
 }

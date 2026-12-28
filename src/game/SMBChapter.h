@@ -121,6 +121,9 @@ public:
     // and side (*character 0); 0 when it is fixed (*character set, or left
     // as it was for the warp zones).
     int CharacterForLevel(int* character) const;
+    // Not in the original: starts to load what PlayIntro shows
+    // (FlashLibrary_LoadAhead).
+    void LoadIntroAhead();
 
     // 0x00475a70: loads the chapter's intro (fintro.am ...) and plays its
     // first clip as a cutscene.

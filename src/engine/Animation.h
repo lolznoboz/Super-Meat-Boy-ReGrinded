@@ -359,6 +359,14 @@ private:
     int                 m_dot1Symbol = -1;       // +0x88 marker clip "dot1"
 };
 
+// Not in the original: a library that is needed soon starts to load on a
+// thread of its own, sounds and pictures too, while the animation before it
+// plays. FlashLibrary_Open then hands it over, or loads it if nobody asked
+// for it ahead. Only where the archives stay on the disk does this do
+// anything; elsewhere loading takes no time.
+void FlashLibrary_LoadAhead(const char* path);
+FlashLibrary* FlashLibrary_Open(const char* path);
+
 // Clip events (Src\Animation.cpp, the list at DAT_0070c074): a callback
 // run once a clip has stopped playing, or once `*timer` reaches `time`.
 // 0x14 bytes each.

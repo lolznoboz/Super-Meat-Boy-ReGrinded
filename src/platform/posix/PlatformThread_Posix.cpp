@@ -9,6 +9,7 @@
 #endif
 #include <time.h>
 #include <unistd.h>
+#include <atomic>
 
 namespace Platform {
 
@@ -138,21 +139,21 @@ void Thread_Release(ThreadHandle* thread) { Drop(thread); }
 
 void Thread_Sleep(uint32_t milliseconds) { usleep(milliseconds * 1000); }
 
-#if defined(SMB_PLATFORM_PS3)
-// Giving way only helps threads as urgent as this one, and those that load
-// are less so. The game's loops look again and again, so a moment is enough.
 // When the engine last had time to spare, for the log (see
-// ps3/PlatformGraphics_RSX.cpp).
-int64_t g_lastYield = 0;
+// ps3/PlatformGraphics_RSX.cpp and gl/PlatformGraphics_GLES2.cpp).
+std::atomic<int64_t> g_lastYield{ 0 };
 
 void Thread_Yield()
 {
+#if defined(SMB_PLATFORM_PS3)
+    // Giving way only helps threads as urgent as this one, and those that load
+    // are less so. The game's loops look again and again, so a moment is enough.
     sysUsleep(50);
+#else
+    sched_yield();
+#endif
     g_lastYield = Time_Ticks();
 }
-#else
-void Thread_Yield() { sched_yield(); }
-#endif
 
 Thread::Thread(std::function<void()> run)
 {
@@ -160,6 +161,16 @@ Thread::Thread(std::function<void()> run)
     m_handle = StartFunction(std::move(run));
     if (!m_handle)
         here();   // no thread to be had: the work still gets done
+}
+
+Thread Thread_ForLoading(std::function<void()> run)
+{
+    std::function<void()> here = run;
+    Thread thread;
+    thread.m_handle = StartFunction(std::move(run), THREAD_LOWEST);
+    if (!thread.m_handle)
+        here();
+    return thread;
 }
 
 void Thread::join()

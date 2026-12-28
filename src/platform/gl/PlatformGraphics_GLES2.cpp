@@ -35,6 +35,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <string>
 #include <utility>
@@ -92,6 +93,8 @@ struct GfxShader
     bool        texCoords[8] = {};    // the varyings it has or wants
     bool        color = false;
 };
+
+extern std::atomic<int64_t> g_lastYield;   // posix/PlatformThread_Posix.cpp
 
 namespace {
 
@@ -159,6 +162,7 @@ GLuint      g_presentQuad = 0;
 // What other threads leave for the drawing one.
 CriticalSection          g_lock;
 std::vector<GfxTexture*> g_pending;
+std::atomic<bool>        g_awaited{ false };   // the game waits for them
 std::vector<GLuint>      g_oldTextures, g_oldFrameBuffers, g_oldBuffers;
 
 // For the log: how long the last frames took.
@@ -167,6 +171,17 @@ struct Statistics
     int64_t  last = 0;                       // when the last frame was shown
     int64_t  sum = 0, longest = 0, shown = 0;   // `shown`: spent showing them
     uint32_t frames = 0, draws = 0, slow = 0;
+    int64_t  first = 0;
+    // Of this frame: the time textures and shaders took, and how much was sent.
+    int64_t  sending = 0, making = 0;
+    uint32_t sentKB = 0, drawsBefore = 0;
+    // What the first few slow ones took, in milliseconds.
+    enum { MAX_SLOW = 16 };
+    struct SlowFrame
+    {
+        float    seconds, took, worked, sending, making, shown;
+        uint32_t sentKB, draws;
+    } slowFrames[MAX_SLOW];
 } g_statistics;
 char g_framesName[64] = "start", g_nextName[64] = "";   // the second under g_lock
 uint32_t g_errors = 0;
@@ -181,9 +196,13 @@ void WriteStatistics()
                    (double)s.shown * ms / s.frames, (unsigned)(s.draws / s.frames), (unsigned)s.slow);
         Log_Printf(g_engineLog, "OpenGL: %u MB of textures", (unsigned)(g_textureKB >> 10));
     }
-    const int64_t last = s.last;
+    for (uint32_t i = 0; i < std::min(s.slow, (uint32_t)Statistics::MAX_SLOW); ++i) {
+        const Statistics::SlowFrame& f = s.slowFrames[i];
+        Log_Printf(g_engineLog, "OpenGL:   after %.1f s: %.1f ms, %.1f work, %.1f sending %u KB of textures, %.1f making shaders, %.1f showing, %u draws",
+                   f.seconds, f.took, f.worked, f.sending, (unsigned)f.sentKB, f.making, f.shown, (unsigned)f.draws);
+    }
     g_statistics = Statistics();
-    g_statistics.last = last;
+    g_statistics.last = Time_Ticks();   // the writing doesn't count
 }
 
 // What went wrong since the last look. Only the first few are written down.
@@ -363,6 +382,7 @@ void SendTexture(GfxTexture* texture)
         pixels.swap(texture->pixels);
         g_pending.erase(std::remove(g_pending.begin(), g_pending.end(), texture), g_pending.end());
     }
+    const int64_t start = Time_Ticks();
     GlContext_Step("sending a texture");
     glGenTextures(1, &texture->id);
     BindTexture(texture->id);
@@ -390,6 +410,8 @@ void SendTexture(GfxTexture* texture)
         ScopedLock lock(g_lock);
         g_textureKB += texture->bytes >> 10;
     }
+    g_statistics.sending += Time_Ticks() - start;
+    g_statistics.sentKB += texture->bytes >> 10;
     // No other levels: without this nothing would be drawn.
     texture->filterMin = texture->filterMag = GL_NEAREST;
     texture->wrapS = texture->wrapT = GL_CLAMP_TO_EDGE;
@@ -671,6 +693,7 @@ Program* MakeProgram(const std::string& parts)
         "gl_FragColor = final;\n}\n";
     const int64_t start = Time_Ticks();
     Program* program = &(g_made[parts] = Link(vertex, pixel));
+    g_statistics.making += Time_Ticks() - start;
     Log_Printf(g_engineLog, "OpenGL: shader %u made in %.1f ms", (unsigned)g_made.size(),
                (double)(Time_Ticks() - start) * 1000.0 / (double)Time_TicksPerSecond());
     CheckErrors("from a shader");
@@ -683,6 +706,7 @@ Program* MakeProgram(const std::string& parts)
 // that comes up later is remembered in this file for the next time.
 const char kShaderFile[] = "UserData/shaders.txt";
 std::string g_moreShaders;   // what is in it, a line of "~~" after each
+bool        g_knownMade = false;
 
 void MakeKnownPrograms()
 {
@@ -920,9 +944,6 @@ bool Gfx_Open(void* window, uint32_t width, uint32_t height, GfxInfo* info, char
     SetDefaults();
     MakeBackBuffer(width, height);
     CheckErrors("at the start");
-#if defined(SMB_GL_SHADER_LIST)
-    MakeKnownPrograms();
-#endif
     GlContext_Ready();
     return true;
 }
@@ -940,6 +961,9 @@ void Gfx_Close()
     ScopedLock lock(g_lock);
     g_programs.clear();
     g_made.clear();
+#if defined(SMB_GL_SHADER_LIST)
+    g_knownMade = false;
+#endif
     g_depthBuffers.clear();
     delete g_backBuffer;
     g_backBuffer = nullptr;
@@ -977,6 +1001,14 @@ bool Gfx_Present()
 {
     if (!Acquire())
         return false;
+#if defined(SMB_GL_SHADER_LIST)
+    // Now rather than when the device is opened: the first one the game opens
+    // is closed again without a frame.
+    if (!g_knownMade) {
+        g_knownMade = true;
+        MakeKnownPrograms();
+    }
+#endif
     int width = 0, height = 0;
     GlContext_Size(&width, &height);
     GfxTexture* picture = g_backBuffer;
@@ -1032,9 +1064,24 @@ bool Gfx_Present()
         s.sum += took;
         s.shown += now - before;
         s.longest = std::max(s.longest, took);
-        s.slow += took * 50 > Time_TicksPerSecond();   // over 20 ms
+        if (!s.first)
+            s.first = now;
+        if (took * 50 > Time_TicksPerSecond()) {   // over 20 ms
+            if (s.slow < Statistics::MAX_SLOW) {
+                const double ms = 1000.0 / (double)Time_TicksPerSecond();
+                // The engine first waits until it is time for the frame.
+                const int64_t yield = g_lastYield, idle = yield > s.last && yield < now ? yield - s.last : 0;
+                s.slowFrames[s.slow] = { (float)((now - s.first) * ms / 1000.0), (float)(took * ms), (float)((took - idle) * ms),
+                                         (float)(s.sending * ms), (float)(s.making * ms), (float)((now - before) * ms),
+                                         s.sentKB, s.draws - s.drawsBefore };
+            }
+            ++s.slow;
+        }
     }
     s.last = now;
+    s.sending = s.making = 0;
+    s.sentKB = 0;
+    s.drawsBefore = s.draws;
     {
         ScopedLock lock(g_lock);
         if (g_nextName[0] || s.frames >= 600)
@@ -1047,7 +1094,7 @@ bool Gfx_Present()
 
     // Send some of what was loaded, so that it doesn't all come at once
     // when it is first drawn.
-    const int64_t start = Time_Ticks(), most = Time_TicksPerSecond() / 250;
+    const int64_t start = Time_Ticks(), most = Time_TicksPerSecond() / (g_awaited.exchange(false) ? 80 : 250);
     while (Time_Ticks() - start < most) {
         ScopedLock lock(g_lock);
         if (g_pending.empty())
@@ -1095,6 +1142,13 @@ void Gfx_SetScissor(const GfxArea* area)
     g_scissorOn = area != nullptr;
     if (area)
         g_scissor = *area;
+}
+
+bool Gfx_TexturesWaiting()
+{
+    ScopedLock lock(g_lock);
+    g_awaited = !g_pending.empty();
+    return g_awaited;
 }
 
 void Gfx_NameFrames(const char* name)

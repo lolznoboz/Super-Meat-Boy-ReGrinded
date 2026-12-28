@@ -69,6 +69,7 @@ using Mutex = std::mutex;
 using RecursiveMutex = std::recursive_mutex;
 using ConditionVariable = std::condition_variable;
 using Thread = std::thread;
+inline Thread Thread_ForLoading(std::function<void()> run) { return Thread(std::move(run)); }
 
 #else
 
@@ -130,8 +131,13 @@ public:
     void detach();
 
 private:
+    friend Thread Thread_ForLoading(std::function<void()> run);
     ThreadHandle* m_handle = nullptr;
 };
+
+// A thread that gives way to the game (on the PS3, which has room for two at
+// a time), for what is loaded while it runs.
+Thread Thread_ForLoading(std::function<void()> run);
 
 #endif
 

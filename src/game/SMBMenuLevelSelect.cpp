@@ -150,6 +150,7 @@ void GSMBMenu::PickChapter()
     if (m_worldChapter == 9)
         g_onlineWorld = m_worldOnline;
     g_chapter->Load(m_worldChapter);
+    g_chapter->LoadIntroAhead();
     m_selectedLevel = 0;
     g_levelIndex = 0;
     m_side = 0;
@@ -1079,6 +1080,7 @@ void GSMBMenu::LeaveLevelMenu()
     desc.arg = this;
     desc.clearScreen = 0;
     g_cutSceneManager->Play(desc);
+    LoadWorldMapAhead();
     UnbindMenuKeys();
 }
 

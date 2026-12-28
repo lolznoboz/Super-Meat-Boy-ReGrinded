@@ -35,6 +35,7 @@
 #include <sys/systime.h>
 #include <sysutil/video.h>
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <string>
 #include <vector>
@@ -94,7 +95,7 @@ struct GfxShader
     bool textured = false;
 };
 
-extern int64_t g_lastYield;   // posix/PlatformThread_Posix.cpp
+extern std::atomic<int64_t> g_lastYield;   // posix/PlatformThread_Posix.cpp
 
 namespace {
 
@@ -834,7 +835,7 @@ void CountFrame()
     const int64_t now = Time_Ticks(), took = now - s.start;
     const double ms = 1000.0 / (double)Time_TicksPerSecond();
     // The engine first waits until it is time for the frame.
-    const int64_t idle = g_lastYield > s.start && g_lastYield < now ? g_lastYield - s.start : 0;
+    const int64_t yield = g_lastYield, idle = yield > s.start && yield < now ? yield - s.start : 0;
     const int64_t worked = took - idle - s.waited;
     char name[sizeof(g_nextName)] = "";
     {
@@ -1101,6 +1102,8 @@ bool Gfx_Present()
     SendAll();
     return false;
 }
+
+bool Gfx_TexturesWaiting() { return false; }
 
 void Gfx_NameFrames(const char* name)
 {

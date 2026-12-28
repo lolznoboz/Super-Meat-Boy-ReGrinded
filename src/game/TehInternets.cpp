@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <limits.h>
+#include <memory>
 #include <stdlib.h>
 #include <string.h>
 
@@ -76,8 +77,17 @@ static int FirstId(const InternetChapter& chapter)
     return first;
 }
 
+// Defined below.
+struct LevelArchive;
+static std::shared_ptr<LevelArchive> OpenLevels(const InternetChapter& chapter);
+
 void TehInternets_Scan()
 {
+#if defined(SMB_CONSOLE)
+    // Nobody puts files there while the game runs, and looking takes time.
+    if (!s_chapters.empty())
+        return;
+#endif
     std::string picked = s_picked >= 0 ? s_chapters[s_picked].path : std::string();
     s_chapters.clear();
     for (const char* folder : kFolders) {
@@ -167,6 +177,9 @@ bool TehInternets_Pick(int index)
         return false;
     }
     s_picked = index;
+#if defined(SMB_CONSOLE)
+    OpenLevels(s_chapters[index]);
+#endif
     // A save may hold 0 for levels never played.
     for (int id : s_chapters[index].ids) {
         if (id < INTERNET_FIRST_ID || id > INTERNET_LAST_ID)
@@ -190,17 +203,47 @@ const std::string& TehInternets_Text()
     return s_text;
 }
 
+// A chapter's archive of levels and what is in it.
+struct LevelArchive
+{
+    explicit LevelArchive(const std::string& path_) : path(path_), file(path_)
+    {
+        if (!file.IsOpen())
+            return;
+        const char* error = OverridePackages_ReadTable(file.Range(), files);
+        if (error)
+            Log_Printf(g_engineLog, "Teh Internets: %s: %s", path.c_str(), error);
+        fine = !error;
+    }
+
+    std::string path;
+    ChapterFile file;
+    std::unordered_map<std::string, OverrideFile> files;
+    bool        fine = false;
+};
+
+// On a console the last one stays open: looking all of it up again at the
+// press of a button would hold up the animation that starts there.
+static std::shared_ptr<LevelArchive> OpenLevels(const InternetChapter& chapter)
+{
+    const std::string path = chapter.path + ".dat";
+#if defined(SMB_CONSOLE)
+    static std::shared_ptr<LevelArchive> s_last;
+    if (!s_last || s_last->path != path)
+        s_last = std::make_shared<LevelArchive>(path);
+    return s_last;
+#else
+    return std::make_shared<LevelArchive>(path);
+#endif
+}
+
 static bool ReadFrom(const InternetChapter& chapter, const char* file, std::string* data)
 {
-    std::string path = chapter.path + ".dat";
-    ChapterFile archive(path);
-    if (!archive.IsOpen())
+    const std::shared_ptr<LevelArchive> archive = OpenLevels(chapter);
+    if (!archive->fine)
         return false;
-    std::unordered_map<std::string, OverrideFile> files;
-    if (const char* error = OverridePackages_ReadTable(archive.Range(), files)) {
-        Log_Printf(g_engineLog, "Teh Internets: %s: %s", path.c_str(), error);
-        return false;
-    }
+    const std::string& path = archive->path;
+    const std::unordered_map<std::string, OverrideFile>& files = archive->files;
     // The names in it have no folder.
     auto it = files.find(OverridePackages_PathKey((std::string(file) + ".smbl").c_str()));
     bool read = it != files.end() && ReadRange(it->second, data);

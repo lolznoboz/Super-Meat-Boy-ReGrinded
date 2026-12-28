@@ -541,6 +541,11 @@ static int IntroSkipPressed(void*)
     return PlayerPad()->m_anyPressed == 1 ? 1 : 0;
 }
 
+void SMBChapter::LoadIntroAhead()
+{
+    FlashLibrary_LoadAhead(m_introPath.c_str());
+}
+
 // 0x00475a70
 void SMBChapter::PlayIntro(CutSceneDone onFinished)
 {
@@ -548,7 +553,7 @@ void SMBChapter::PlayIntro(CutSceneDone onFinished)
     m_introLibrary = nullptr;
     delete m_introClip;
     m_introClip = nullptr;
-    m_introLibrary = new FlashLibrary(m_introPath.c_str());
+    m_introLibrary = FlashLibrary_Open(m_introPath.c_str());
     m_introClip = m_introLibrary->CreateInstance(0);
     CutSceneDesc desc;
     desc.clip = m_introClip;
@@ -839,7 +844,7 @@ void SMBChapter::PreloadBossIntro()
     if (m_chapter >= 7)
         return;
     DropBossIntro();
-    m_bossIntroThread = Platform::Thread([this] { LoadBossIntro(); });
+    m_bossIntroThread = Platform::Thread_ForLoading([this] { LoadBossIntro(); });
 }
 
 void SMBChapter::WaitBossIntro()

@@ -234,6 +234,8 @@ void Gfx_SetScissor(const GfxArea* area)
 
 void Gfx_NameFrames(const char*) {}
 
+bool Gfx_TexturesWaiting() { return false; }
+
 void Gfx_SetTexture(GfxTexture* texture)
 {
     g_device->SetTexture(0, texture ? texture->texture : nullptr);

@@ -235,6 +235,9 @@ public:
     void LoadWorldMap(int chapter);
     // 0x004cdba0
     void UnloadWorldMap();
+    // Not in the original: starts to load what LoadWorldMap will ask for
+    // (FlashLibrary_LoadAhead). 0: the chapter the map is at.
+    void LoadWorldMapAhead(int chapter = 0, int world = -1);
     void UnlockFullGame();
     // 0x004cb0d0: the chapter's "percent" and "bandaids" texts.
     void RefreshWorldMapText();
