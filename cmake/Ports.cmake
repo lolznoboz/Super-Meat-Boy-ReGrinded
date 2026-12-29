@@ -23,6 +23,10 @@ if(NOT SMB_PLATFORM STREQUAL "LINUX")
     # Shows what the Xbox 360 version does where the PC version differs.
     add_compile_definitions(SMB_CONSOLE)
 endif()
+if(SMB_PLATFORM STREQUAL "PS4")
+    # The engine's frames keep to the screen's.
+    add_compile_definitions(SMB_SCREEN_PACE)
+endif()
 # The game is written against Microsoft's C library.
 add_compile_options(-include ${CMAKE_SOURCE_DIR}/src/platform/compat/Msvc.h)
 include_directories(src)

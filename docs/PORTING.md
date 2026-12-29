@@ -245,9 +245,13 @@ as well.
   game never got that far, it starts in 1080p the next time. To try 2160p again,
   delete the file; to stay at 1080p, put one there.
 - **Uneven frames on a PS4.** The engine keeps the time of its frames itself
-  (swap interval 0). To try it with the screen's instead, put a file `vsync.txt`
-  in `/data/SuperMeatBoy/`; delete it if the picture stays black. The log's lines
-  about slow frames tell what took the time.
+  (swap interval 0), 16.666 ms each, while a television's are 16.683. So they ran
+  ahead of the screen until, for some ten seconds, every second one had to wait
+  for a picture to draw in. `SMB_SCREEN_PACE` begins a frame as much later as the
+  last one waited (`ScreenShift` in `engine/Engine.cpp`). The log tells by how
+  much, and what took the time in slow frames. To try the screen's own time
+  instead, put a file `vsync.txt` in `/data/SuperMeatBoy/`; delete it if the
+  picture stays black.
 - **Files on the consoles.** Their disks can take several frames to have
   something for certain. The log's lines, the times and the achievements are
   therefore written by a thread of their own (`Stream_WriteLater`,

@@ -53,6 +53,13 @@ void Gfx_ReleaseThread();
 // thread that draws then sends more of them with each frame, while the one
 // that asks has nothing else to do.
 bool Gfx_TexturesWaiting();
+#if defined(SMB_SCREEN_PACE)
+// How long the last frame waited until there was a picture to draw in, in
+// Time_Ticks. Asking sets it back.
+int64_t Gfx_TakeScreenWait();
+// For the log: the engine began a frame this much later because of that.
+void Gfx_CountScreenShift(int64_t ticks);
+#endif
 
 // ---- Drawing ----
 

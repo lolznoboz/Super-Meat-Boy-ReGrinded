@@ -173,7 +173,7 @@ struct Statistics
     uint32_t frames = 0, draws = 0, slow = 0;
     int64_t  first = 0;
     // Of this frame: the time textures and shaders took, and how much was sent.
-    int64_t  sending = 0, making = 0, clearing = 0;
+    int64_t  sending = 0, making = 0, clearing = 0, shifted = 0;
     uint32_t sentKB = 0, drawsBefore = 0;
     // What the first few slow ones took, in milliseconds.
     enum { MAX_SLOW = 16 };
@@ -183,6 +183,9 @@ struct Statistics
         uint32_t sentKB, draws;
     } slowFrames[MAX_SLOW];
 } g_statistics;
+#if defined(SMB_SCREEN_PACE)
+int64_t g_screenWait = 0;
+#endif
 char g_framesName[64] = "start", g_nextName[64] = "";   // the second under g_lock
 uint32_t g_errors = 0;
 
@@ -195,6 +198,9 @@ void WriteStatistics()
                    g_framesName, (unsigned)s.frames, (double)s.sum * ms / s.frames, (double)s.longest * ms,
                    (double)s.shown * ms / s.frames, (unsigned)(s.draws / s.frames), (unsigned)s.slow);
         Log_Printf(g_engineLog, "OpenGL: %u MB of textures", (unsigned)(g_textureKB >> 10));
+#if defined(SMB_SCREEN_PACE)
+        Log_Printf(g_engineLog, "OpenGL: the frames were moved by %.1f ms to fit the screen", (double)s.shifted * ms);
+#endif
     }
     for (uint32_t i = 0; i < std::min(s.slow, (uint32_t)Statistics::MAX_SLOW); ++i) {
         const Statistics::SlowFrame& f = s.slowFrames[i];
@@ -1136,7 +1142,11 @@ void Gfx_Clear(bool target, bool depth, uint32_t argb)
     // buffer to draw in.
     const int64_t start = Time_Ticks();
     glClear((target ? GL_COLOR_BUFFER_BIT : 0) | (depth ? GL_DEPTH_BUFFER_BIT : 0));
-    g_statistics.clearing += Time_Ticks() - start;
+    const int64_t took = Time_Ticks() - start;
+    g_statistics.clearing += took;
+#if defined(SMB_SCREEN_PACE)
+    g_screenWait = std::max(g_screenWait, took);
+#endif
     glDisable(GL_SCISSOR_TEST);
     g_statesDirty = true;
 }
@@ -1147,6 +1157,17 @@ void Gfx_SetScissor(const GfxArea* area)
     if (area)
         g_scissor = *area;
 }
+
+#if defined(SMB_SCREEN_PACE)
+int64_t Gfx_TakeScreenWait()
+{
+    const int64_t wait = g_screenWait;
+    g_screenWait = 0;
+    return wait;
+}
+
+void Gfx_CountScreenShift(int64_t ticks) { g_statistics.shifted += ticks; }
+#endif
 
 bool Gfx_TexturesWaiting()
 {

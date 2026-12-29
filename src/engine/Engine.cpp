@@ -33,6 +33,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
@@ -435,20 +436,50 @@ bool Engine::Run()
 static int64_t g_stepAccumulator = 0;
 static int64_t g_sinceLastStep = 0;
 
+#if defined(SMB_SCREEN_PACE)
+// The engine's frames are 16.666 ms, a television's 16.683. So the frames slowly
+// run ahead of the screen, until for seconds every second one has to wait for a
+// picture to draw in. This tells how much later, in microseconds, the next frame
+// has to begin so that it doesn't: by what the last one waited.
+static int64_t ScreenShift()
+{
+    // A clearing takes a little time without any waiting, too.
+    const int64_t kNothing = 1000, kLeft = 500;
+    // Frames that are simply too much for the graphics also wait. Being later
+    // doesn't help them, so there is only so much of it: a frame's length at
+    // once, back again after half a second.
+    const int64_t kMost = 17000, kEachFrame = 500;
+    static int64_t s_left = kMost;
+    s_left = std::min(kMost, s_left + kEachFrame);
+    const int64_t wait = Platform::Gfx_TakeScreenWait() * 1000000 / g_perfFrequency;
+    if (wait < kNothing)
+        return 0;
+    const int64_t shift = std::min(wait - kLeft, s_left);
+    s_left -= shift;
+    Platform::Gfx_CountScreenShift(shift * g_perfFrequency / 1000000);
+    return shift;
+}
+#endif
+
 // 0x004f8fe0: spins (yielding) until 16.666 ms have passed since the last
 // frame, then records the wait.
 void Engine::WaitForFrame()
 {
     int64_t now;
     int64_t micros;
+#if defined(SMB_SCREEN_PACE)
+    const int64_t shift = ScreenShift();
+#else
+    const int64_t shift = 0;
+#endif
     for (;;) {
         now = Platform::Time_Ticks();
         micros = (now - g_perfStart) * 1000000 / g_perfFrequency;
         if (micros > 0xffffffffLL)
             break;
-        if (micros < 0x4114)
+        if (micros < 0x4114 + shift)
             Platform::Thread_Yield();
-        if (micros >= 0x411a)
+        if (micros >= 0x411a + shift)
             break;
     }
     g_perfStart = now;
