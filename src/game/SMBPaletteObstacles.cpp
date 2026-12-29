@@ -1083,9 +1083,13 @@ bool SMBPalette::CheckHazards(SceneObject2D* mover, const Bounds2D& box)
                     }
                 }
                 if (!(flags & OBSTACLE_KEY)) {
-                    // A hazard drawn in frames moves on to its next frame.
-                    // TODO: not while a replay plays (0x0046b3a0(0) +0x9f4).
-                    if (!handled && (flags & OBSTACLE_DEADLY) && (flags & OBSTACLE_ALT2))
+                    // A hazard drawn in frames moves on to its next frame (a
+                    // saw gets bloodier), but only when the character played
+                    // is Meat Boy himself (0x0046b3a0(0) +0x9f4 == 0): not the
+                    // others, nor Meat Boy carrying Bandage Girl (type 0x1a).
+                    const MeatBoyCharactor* player = g_game->m_player;
+                    if (!handled && (flags & OBSTACLE_DEADLY) && (flags & OBSTACLE_ALT2) &&
+                        player && player->Type() == CHAR_MEATBOY)
                         obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (type.next & 0xff));
                 } else if (m_checkMask & PALCHECK_PICKUPS) {
                     obj->m_id = (uint16_t)((obj->m_id & 0xff00) | (type.next & 0xff));
