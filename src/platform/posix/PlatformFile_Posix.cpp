@@ -21,6 +21,10 @@
 #include <algorithm>
 #if defined(SMB_CONSOLE)
 #include "platform/PlatformThread.h"
+#include "platform/PlatformWindow.h"
+
+#include <string>
+#include <vector>
 #endif
 
 #ifndef O_BINARY
@@ -181,8 +185,97 @@ int Native(FileStream* stream)
 static CriticalSection  g_writtenLock;
 static std::vector<int> g_written;   // descriptors
 
+// Lines of the log that are still to be written, in order.
+struct LaterText
+{
+    int         fd;
+    std::string text;
+};
+static CriticalSection        g_writingLock;   // taken before g_writtenLock
+static std::vector<LaterText> g_later;         // under g_writtenLock
+static std::vector<int>       g_laterFiles;    // the same: the files that had any
+
+void Stream_WriteLater(FileStream* stream, const char* text, uint32_t size)
+{
+    ScopedLock lock(g_writtenLock);
+    if (g_later.empty() || g_later.back().fd != Native(stream))
+        g_later.push_back({ Native(stream), std::string() });
+    g_later.back().text.append(text, size);
+    if (std::find(g_laterFiles.begin(), g_laterFiles.end(), Native(stream)) == g_laterFiles.end())
+        g_laterFiles.push_back(Native(stream));
+}
+
+// Whole files that are still to be written.
+struct LaterFile
+{
+    std::string path, data;
+};
+static CriticalSection        g_replacingLock;   // while they are written
+static CriticalSection        g_replaceLock;     // for the list, never for long
+static std::vector<LaterFile> g_replace;
+
+void File_ReplaceLater(const char* path, const void* data, uint32_t size)
+{
+    ScopedLock lock(g_replaceLock);
+    for (LaterFile& file : g_replace) {
+        if (file.path == path) {   // only the newest counts
+            file.data.assign((const char*)data, size);
+            return;
+        }
+    }
+    g_replace.push_back({ path, std::string((const char*)data, size) });
+}
+
+static void ReplaceFiles()
+{
+    ScopedLock replacing(g_replacingLock);
+    std::vector<LaterFile> files;
+    {
+        ScopedLock lock(g_replaceLock);
+        files.swap(g_replace);
+    }
+    for (const LaterFile& f : files) {
+        const std::string temp = f.path + ".tmp";
+        FileStream* file = Stream_Open(temp.c_str(), FILE_OPEN_CREATE, nullptr, nullptr);
+        if (!file)
+            continue;
+        const bool good = Stream_Write(file, f.data.data(), (uint32_t)f.data.size()) == f.data.size();
+        Stream_Close(file);   // it is on the disk after this
+        if (good)
+            File_Replace(temp.c_str(), f.path.c_str());
+        else
+            File_Delete(temp.c_str());
+    }
+}
+
+void Files_WriteLines()
+{
+    ScopedLock writing(g_writingLock);
+    std::vector<LaterText> later;
+    {
+        ScopedLock lock(g_writtenLock);
+        later.swap(g_later);
+    }
+    for (LaterText& t : later) {
+        Stream_Write((FileStream*)(intptr_t)(t.fd + 1), t.text.data(), (uint32_t)t.text.size());
+        for (size_t from = 0, end; from < t.text.size(); from = end + 1) {
+            end = std::min(t.text.find('\n', from), t.text.size());
+            Debug_Print((t.text.substr(from, end - from) + "\n").c_str());
+        }
+    }
+}
+
+void Files_CrashLines()
+{
+    for (const LaterText& t : g_later)
+        if (write(t.fd, t.text.data(), t.text.size()) > 0)
+            fsync(t.fd);
+}
+
 void Files_Settle()
 {
+    Files_WriteLines();
+    ReplaceFiles();
     std::vector<int> written;
     {
         ScopedLock lock(g_writtenLock);
@@ -220,12 +313,28 @@ void Stream_Close(FileStream* stream)
     if (!stream)
         return;
 #if defined(SMB_CONSOLE)
-    ScopedLock lock(g_writtenLock);
-    const auto at = std::find(g_written.begin(), g_written.end(), Native(stream));
-    if (at != g_written.end()) {
-        g_written.erase(at);
-        fsync(Native(stream));
+    bool lines = false;
+    {
+        ScopedLock lock(g_writtenLock);
+        const auto file = std::find(g_laterFiles.begin(), g_laterFiles.end(), Native(stream));
+        lines = file != g_laterFiles.end();
+        if (lines)
+            g_laterFiles.erase(file);
     }
+    // This also waits for lines another thread is just writing.
+    if (lines)
+        Files_WriteLines();
+    bool written = false;
+    {
+        ScopedLock lock(g_writtenLock);
+        const auto at = std::find(g_written.begin(), g_written.end(), Native(stream));
+        written = at != g_written.end();
+        if (written)
+            g_written.erase(at);
+    }
+    // Not under the lock: another thread may want to write a line meanwhile.
+    if (written)
+        fsync(Native(stream));
 #endif
     close(Native(stream));
 }

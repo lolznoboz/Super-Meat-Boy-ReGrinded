@@ -31,6 +31,9 @@ struct Light2D
     int           type = LIGHT_OFF;   // +0x28 LightType
     VertexStream* shadows = nullptr;  // +0x2c the shadow triangles
     int           dirty = 1;          // +0x30 the shadows must be rebuilt
+#if defined(SMB_SMALL_SHADOWS)
+    float         shadowReach = 0.0f; // how far from the light they were made
+#endif
 };
 
 // 0x220 bytes, at the game object's +0x360.

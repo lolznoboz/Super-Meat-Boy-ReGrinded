@@ -173,13 +173,13 @@ struct Statistics
     uint32_t frames = 0, draws = 0, slow = 0;
     int64_t  first = 0;
     // Of this frame: the time textures and shaders took, and how much was sent.
-    int64_t  sending = 0, making = 0;
+    int64_t  sending = 0, making = 0, clearing = 0;
     uint32_t sentKB = 0, drawsBefore = 0;
     // What the first few slow ones took, in milliseconds.
     enum { MAX_SLOW = 16 };
     struct SlowFrame
     {
-        float    seconds, took, worked, sending, making, shown;
+        float    seconds, took, worked, sending, making, clearing, shown;
         uint32_t sentKB, draws;
     } slowFrames[MAX_SLOW];
 } g_statistics;
@@ -198,8 +198,8 @@ void WriteStatistics()
     }
     for (uint32_t i = 0; i < std::min(s.slow, (uint32_t)Statistics::MAX_SLOW); ++i) {
         const Statistics::SlowFrame& f = s.slowFrames[i];
-        Log_Printf(g_engineLog, "OpenGL:   after %.1f s: %.1f ms, %.1f work, %.1f sending %u KB of textures, %.1f making shaders, %.1f showing, %u draws",
-                   f.seconds, f.took, f.worked, f.sending, (unsigned)f.sentKB, f.making, f.shown, (unsigned)f.draws);
+        Log_Printf(g_engineLog, "OpenGL:   after %.1f s: %.1f ms, %.1f work, %.1f sending %u KB of textures, %.1f making shaders, %.1f clearing, %.1f showing, %u draws",
+                   f.seconds, f.took, f.worked, f.sending, (unsigned)f.sentKB, f.making, f.clearing, f.shown, (unsigned)f.draws);
     }
     g_statistics = Statistics();
     g_statistics.last = Time_Ticks();   // the writing doesn't count
@@ -1072,14 +1072,14 @@ bool Gfx_Present()
                 // The engine first waits until it is time for the frame.
                 const int64_t yield = g_lastYield, idle = yield > s.last && yield < now ? yield - s.last : 0;
                 s.slowFrames[s.slow] = { (float)((now - s.first) * ms / 1000.0), (float)(took * ms), (float)((took - idle) * ms),
-                                         (float)(s.sending * ms), (float)(s.making * ms), (float)((now - before) * ms),
+                                         (float)(s.sending * ms), (float)(s.making * ms), (float)(s.clearing * ms), (float)((now - before) * ms),
                                          s.sentKB, s.draws - s.drawsBefore };
             }
             ++s.slow;
         }
     }
     s.last = now;
-    s.sending = s.making = 0;
+    s.sending = s.making = s.clearing = 0;
     s.sentKB = 0;
     s.drawsBefore = s.draws;
     {
@@ -1132,7 +1132,11 @@ void Gfx_Clear(bool target, bool depth, uint32_t argb)
         glDepthMask(GL_TRUE);
         glClearDepthf(1.0f);
     }
+    // The first one of a frame may have to wait until the graphics have a
+    // buffer to draw in.
+    const int64_t start = Time_Ticks();
     glClear((target ? GL_COLOR_BUFFER_BIT : 0) | (depth ? GL_DEPTH_BUFFER_BIT : 0));
+    g_statistics.clearing += Time_Ticks() - start;
     glDisable(GL_SCISSOR_TEST);
     g_statesDirty = true;
 }

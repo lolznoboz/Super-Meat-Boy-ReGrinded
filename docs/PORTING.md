@@ -244,6 +244,15 @@ as well.
   `1080p.txt` in `/data/SuperMeatBoy/`, which goes away after 300 frames; if the
   game never got that far, it starts in 1080p the next time. To try 2160p again,
   delete the file; to stay at 1080p, put one there.
+- **Uneven frames on a PS4.** The engine keeps the time of its frames itself
+  (swap interval 0). To try it with the screen's instead, put a file `vsync.txt`
+  in `/data/SuperMeatBoy/`; delete it if the picture stays black. The log's lines
+  about slow frames tell what took the time.
+- **Files on the consoles.** Their disks can take several frames to have
+  something for certain. The log's lines, the times and the achievements are
+  therefore written by a thread of their own (`Stream_WriteLater`,
+  `File_ReplaceLater`); a whole file is still written beside the old one, put on
+  the disk, and only then put in its place.
 - **PS5.** The game shows the DualSense's buttons if the system's
   `sceKernelIsProspero` says 1 or the processor is of AMD's family 17h (a PS4 has
   16h). Not tried on a console yet. The log has a line with all it was told

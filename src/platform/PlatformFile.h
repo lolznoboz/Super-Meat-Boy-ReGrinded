@@ -51,6 +51,17 @@ uint32_t    Stream_Size(FileStream* stream);
 // Both return the number of bytes read or written.
 uint32_t    Stream_Read(FileStream* stream, void* dst, uint32_t size);
 uint32_t    Stream_Write(FileStream* stream, const void* src, uint32_t size);
+#if defined(SMB_CONSOLE)
+// For the log: kept in memory until the thread that settles the files writes
+// it. A console's disk can take longer than a frame.
+void        Stream_WriteLater(FileStream* stream, const char* text, uint32_t size);
+void        Files_WriteLines();   // writes what was kept
+void        Files_Settle();       // and has the system put it on the disk
+void        Files_CrashLines();   // the same after a crash, without any lock
+// Writes a whole file beside the old one and puts it in its place when it is on
+// the disk. The same thread does it, so the game doesn't wait.
+void        File_ReplaceLater(const char* path, const void* data, uint32_t size);
+#endif
 void        Stream_Seek(FileStream* stream, uint32_t position);
 uint32_t    Stream_Tell(FileStream* stream);
 

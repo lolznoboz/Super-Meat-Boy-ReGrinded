@@ -6,6 +6,7 @@
 // /data/SuperMeatBoy/. Game files put there are found before the package's.
 #include "engine/Log.h"
 #include "platform/PlatformDisplay.h"
+#include "platform/PlatformFile.h"
 #include "platform/PlatformServices.h"
 #include "platform/PlatformThread.h"
 #include "platform/PlatformTime.h"
@@ -84,6 +85,7 @@ bool App_HasOption(const char* option)
 void App_Restart(void*, const char* arguments)
 {
     const char* args[] = { arguments, nullptr };
+    Files_Settle();
     sceSystemServiceLoadExec("/app0/eboot.bin", args);
 }
 
@@ -134,8 +136,6 @@ const char* User_Name()
 
 // ---- The log ----
 
-void Files_Settle();   // PlatformFile_Posix.cpp
-
 static std::atomic<bool> g_settling(false);
 static ThreadHandle*     g_settler = nullptr;
 
@@ -155,8 +155,10 @@ static void Settle(void*)
             Log_Printf(g_engineLog, "ERROR: PS4: no picture for %u s after %u frames; it is at: %s", waits / 2, frames, g_glStep);
         }
         Files_Settle();
-        for (int i = 0; i < 10 && g_settling; ++i)
+        for (int i = 0; i < 10 && g_settling; ++i) {
             sceKernelUsleep(50000);
+            Files_WriteLines();
+        }
     }
 }
 
@@ -206,6 +208,7 @@ static void OnCrash(int signal, void* context)
         fsync(file);
         close(file);
     }
+    Files_CrashLines();
     _exit(1);
 }
 

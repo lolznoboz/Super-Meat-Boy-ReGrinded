@@ -276,6 +276,14 @@ void File::Write(const void* src, uint32_t size)
         Platform::Stream_Write(m_handle, src, size);
 }
 
+#if defined(SMB_CONSOLE)
+void File::WriteLater(const char* text, uint32_t size)
+{
+    if (m_handle)
+        Platform::Stream_WriteLater(m_handle, text, size);
+}
+#endif
+
 // 0x00454140
 void File::Seek(uint32_t pos)
 {

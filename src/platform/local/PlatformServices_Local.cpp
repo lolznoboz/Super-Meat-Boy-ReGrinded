@@ -87,6 +87,10 @@ bool ReadFile(const char* path, Reader* out)
 // Written beside the old file and put in its place when complete.
 void WriteFile(const char* path, const Writer& writer)
 {
+#if defined(SMB_CONSOLE)
+    // This is where a level is won, and a console's disk takes several frames.
+    File_ReplaceLater(path, writer.data.data(), (uint32_t)writer.data.size());
+#else
     std::string temp = std::string(path) + ".tmp";
     FileStream* file = Stream_Open(temp.c_str(), FILE_OPEN_CREATE, nullptr, nullptr);
     if (!file)
@@ -98,6 +102,7 @@ void WriteFile(const char* path, const Writer& writer)
         File_Replace(temp.c_str(), path);
     else
         File_Delete(temp.c_str());
+#endif
 }
 
 // A file that cannot be read is put aside, not written over.

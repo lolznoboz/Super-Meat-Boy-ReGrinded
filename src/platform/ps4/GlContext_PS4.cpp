@@ -21,6 +21,7 @@
 #include <orbis/libkernel.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 #include <string>
 
 namespace Platform {
@@ -167,8 +168,12 @@ const char* OpenWindow()
     if (!eglBindAPI(EGL_OPENGL_ES_API))
         return "eglBindAPI";
     // Not 1, though Piglet takes it: every program known to draw with it on a
-    // console has 0. The engine keeps the time of its frames itself.
-    if (!eglSwapInterval(g_display, 0))
+    // console has 0. The engine keeps the time of its frames itself. To try the
+    // other, there can be a file: vsync.txt in /data/SuperMeatBoy/.
+    const bool wait = access((std::string(WriteFolder()) + "vsync.txt").c_str(), F_OK) == 0;
+    if (wait)
+        Log_Printf(g_engineLog, "PS4: there is a vsync.txt, so each frame waits for the screen");
+    if (!eglSwapInterval(g_display, wait ? 1 : 0))
         return "eglSwapInterval";
     if (!eglChooseConfig(g_display, kConfig, &config, 1, &count) || count < 1)
         return "eglChooseConfig";

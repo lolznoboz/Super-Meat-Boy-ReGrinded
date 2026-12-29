@@ -274,6 +274,16 @@ void Lighting2D::SetLevel(TileLevel* level)
 #endif
 }
 
+#if defined(SMB_LIGHT_AREAS) || defined(SMB_SMALL_SHADOWS)
+// How far from its position a light can shine: the circle's rim is up to 1.2
+// out, the cone's corners sqrt(5).
+static float LightReach(const Light2D& light)
+{
+    const bool cone = light.type == LIGHT_CONE || light.type == LIGHT_CONE_MOVING;
+    return fabsf(light.radius) * (cone ? 2.25f : 1.25f);
+}
+#endif
+
 // Makes the light's shadows.
 void Lighting2D::FillShadows(Light2D& light)
 {
@@ -281,6 +291,7 @@ void Lighting2D::FillShadows(Light2D& light)
 #if defined(SMB_SMALL_SHADOWS)
     // The original has room for every tile's shadow for each light, up to 6 MB
     // each. That much is made room for once, and each light gets what it needs.
+    light.shadowReach = LightReach(light);
     static std::unique_ptr<float[]> s_room;
     static uint32_t s_size = 0;
     if (!s_room || s_size < m_bufferSize) {
@@ -309,9 +320,7 @@ void Lighting2D::FillShadows(Light2D& light)
 // but only what is under the light's own shape is ever looked at.
 static bool LightArea(const Light2D& light, uint32_t width, uint32_t height, Platform::GfxArea* area)
 {
-    // The circle's rim is up to 1.2 out, the cone's corners sqrt(5).
-    const bool cone = light.type == LIGHT_CONE || light.type == LIGHT_CONE_MOVING;
-    const float reach = fabsf(light.radius) * (cone ? 2.25f : 1.25f);
+    const float reach = LightReach(light);
     Matrix44 m;
     Matrix44::Multiply(m, GameCamera().m_view, GameCamera().m_projection);
     float low[2] = { 1.0f, 1.0f }, high[2] = { -1.0f, -1.0f };
@@ -386,6 +395,10 @@ void Lighting2D::Render()
         if (!seen)
             area = Platform::GfxArea{ 0, 0, 1, 1 };
         Platform::Gfx_SetScissor(&area);
+#endif
+#if defined(SMB_SMALL_SHADOWS)
+        if (light.shadowReach < LightReach(light))   // the editor made it larger
+            light.dirty = 1;
 #endif
         // Depth only: far away everywhere, then near where the shadows are.
         g->SetRenderState(RS_COLORWRITEENABLE, 0);
@@ -517,14 +530,56 @@ int Lighting2D::BuildShadows(const Light2D& light, float* out)
     const float h = kTileSize * 0.5f;
     static const float s = 1.0f / sqrtf(2.0f);   // DAT_0070a2d4 / DAT_0070a2d8
     int count = 0;
-    for (int column = 0; column < level->m_width; ++column) {
-        for (int row = 0; row < level->m_height; ++row) {
+    int firstColumn = 0, lastColumn = level->m_width - 1, firstRow = 0, lastRow = level->m_height - 1;
+#if defined(SMB_SMALL_SHADOWS)
+    // Shadows point away from the light, so a tile the light doesn't reach
+    // darkens nothing that is lit. The original takes the whole level.
+    const float reach = LightReach(light) + 1.0f;
+    auto cellOf = [](float distance, int last) {
+        const float cell = floorf(distance / kTileSize);
+        return !(cell > 0.0f) ? 0 : cell < (float)last ? (int)cell : last;
+    };
+    // (Beyond the edge of the level this keeps one row or column too many.)
+    firstColumn = cellOf(at[0] - reach - level->m_origin[0], lastColumn);
+    lastColumn = cellOf(at[0] + reach - level->m_origin[0], lastColumn);
+    firstRow = cellOf(at[1] - reach - level->m_origin[1], lastRow);
+    lastRow = cellOf(at[1] + reach - level->m_origin[1], lastRow);
+    // Whole tiles above each other with no open face are drawn as one.
+    int solidRow = -1;   // the lowest of them
+#endif
+    for (int column = firstColumn; column <= lastColumn; ++column) {
+        for (int row = firstRow; row <= lastRow; ++row) {
             const LevelTile* tile = level->TileAtCell(column, row);   // 0x0050c370
             const uint16_t flags = TileWord(tile, 1);
             const uint32_t faces = flags >> 6;
+            const int shape = (flags >> 2) & 3;
+#if defined(SMB_SMALL_SHADOWS)
+            if ((*tile & 0xff) == 0)
+                continue;
+            if (shape == TILESHAPE_FULL && (faces & 0xf) == 0 && palette->BlocksLight(tile)) {
+                if (solidRow < 0)
+                    solidRow = row;
+                if (row < lastRow) {
+                    const LevelTile* next = level->TileAtCell(column, row + 1);
+                    const uint16_t nextFlags = TileWord(next, 1);
+                    if (((nextFlags >> 2) & 3) == TILESHAPE_FULL && ((nextFlags >> 6) & 0xf) == 0 && palette->BlocksLight(next))
+                        continue;
+                }
+                const float x = level->m_origin[0] + (float)column * kTileSize + h;
+                const float low = level->m_origin[1] + (float)solidRow * kTileSize + h - h;
+                const float high = level->m_origin[1] + (float)row * kTileSize + h + h;
+                EmitVertex(out, count, x - h, high);
+                EmitVertex(out, count, x + h, high);
+                EmitVertex(out, count, x - h, low);
+                EmitVertex(out, count, x - h, low);
+                EmitVertex(out, count, x + h, low);
+                EmitVertex(out, count, x + h, high);
+                solidRow = -1;
+                continue;
+            }
+#endif
             if (!palette->BlocksLight(tile))   // 0x0048cd40
                 continue;
-            const int shape = (flags >> 2) & 3;
             const int corner = flags >> 14;
             float c[2] = { level->m_origin[0] + (float)column * kTileSize + h,   // 0x0050c6a0
                            level->m_origin[1] + (float)row * kTileSize + h };

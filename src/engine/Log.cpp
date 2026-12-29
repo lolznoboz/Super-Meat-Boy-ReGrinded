@@ -49,7 +49,11 @@ void Log::WriteText(const char* text)
         std::string line((size_t)(indent > 0 ? indent : 0), '\t');
         line += text;
         line += '\n';
+#if defined(SMB_CONSOLE)
+        m_file->WriteLater(line.data(), (uint32_t)line.size());
+#else
         m_file->Write(line.data(), (uint32_t)line.size());
+#endif
     }
     m_lock.Leave();
 }
@@ -74,8 +78,10 @@ void Log_Printf(Log* log, const char* fmt, ...)
         va_end(ap);
         log->WriteText(text);
 
+#if !defined(SMB_CONSOLE)   // there Files_WriteLines does it
         Platform::Debug_Print(text);
         Platform::Debug_Print("\n");
+#endif
     }
 }
 
@@ -83,6 +89,9 @@ void Log_Printf(Log* log, const char* fmt, ...)
 void FatalError(const char* msg)
 {
     Log_Printf(g_engineLog, "ERROR: %s", msg);
+#if defined(SMB_CONSOLE)
+    Platform::Files_Settle();
+#endif
     Platform::Window_ShowError(g_window ? g_window->Handle() : nullptr, "Fatal Error", msg);
     _Exit(1);
 }

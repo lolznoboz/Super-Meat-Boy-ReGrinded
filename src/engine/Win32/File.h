@@ -75,6 +75,10 @@ public:
     uint32_t Read(void* dst, uint32_t size);
     // 0x00454460: writes to a handle file.
     void     Write(const void* src, uint32_t size);
+#if defined(SMB_CONSOLE)
+    // For the log: a thread writes it soon (Stream_WriteLater).
+    void WriteLater(const char* text, uint32_t size);
+#endif
     // A number or enum, little-endian as in all of the game's files.
     template <class T> bool ReadValue(T& v)
     {

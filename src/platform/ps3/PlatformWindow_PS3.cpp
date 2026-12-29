@@ -5,6 +5,7 @@
 // The game's files, and UserData/, are in the folder the program is in:
 // /dev_hdd0/game/<id>/USRDIR/ if it is installed.
 #include "platform/PlatformDisplay.h"
+#include "platform/PlatformFile.h"
 #include "platform/PlatformServices.h"
 #include "platform/PlatformThread.h"
 #include "platform/PlatformTime.h"
@@ -29,7 +30,6 @@ SYS_PROCESS_PARAM(1001, 0x100000)
 
 namespace Platform {
 
-void Files_Settle();   // PlatformFile_Posix.cpp
 
 static bool        g_quit = false;
 static int         g_argc = 0;
