@@ -74,7 +74,7 @@ sfo CONTENT_ID Utf8 48 $content
 sfo DOWNLOAD_DATA_SIZE Integer 4 0
 sfo FORMAT Utf8 4 obs
 sfo SYSTEM_VER Integer 4 1020
-sfo TITLE Utf8 128 "Super Meat Boy"
+sfo TITLE Utf8 128 "Super Meat Boy: ReGrinded!"
 sfo TITLE_ID Utf8 12 $id
 sfo VERSION Utf8 8 01.00
 

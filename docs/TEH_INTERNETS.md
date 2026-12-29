@@ -12,8 +12,7 @@ Preserving the levels in a playable state for as long as it can.
 
 The chapters go in `Levels/TehInternets` (or `Levels/TehInternets/TehInternets`)
 next to the game, or in the same folder inside `new_gamedata.dat` or a mod's
-archive; a loose chapter wins over a packed one of the same name. They are Team
-Meat's: never commit them. Each is two files:
+archive; a loose chapter wins over a packed one of the same name. Each is two files:
 
 * `Butcher_Boy.chapter`: text, like the game's own `Levels/*.chapter`. The
   list shows the file's name with spaces for `_`; the level select shows
@@ -40,6 +39,7 @@ gets no record.
 ## Differences from the 360
 
 * No server, so no loading wheel or connection messages. They're completely offline!
+Though I will miss that funny little animation of Dr Fetus using the computer
 * The list's last column has the levels beaten, not the date the chapter was
   put online.
 * Levels keep the best time, the A+ and the bandage. They do not count for

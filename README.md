@@ -1,12 +1,16 @@
 # Super Meat Boy: ReGrinded!: A source reconstructed update to the original Super Meat Boy game!
 
+**Ai disclaimer: This project is heavily Ai-assisted. If you do not like Ai, you may want to step away.**
+
 Welcome to Super Meat Boy: ReGrinded!
+
+This project is not in any way affiliated or endorsed by Team Meat.
 
 This is an open source reconstructed from the original PC executable of Super Meat Boy by Team Meat!
 
 This project aims to be a multi-platform definitive all-in-one version of Super Meat Boy that combines features from every version of the game.
 
-Feature List against the regular PC version:
+## Feature List against the regular PC version:
 
 • PC and Console character rosters together at last. The console and PC characters unlock with eachother (ex: Gish and Headcrab both unlock at 10 bandages)
 The character roster can be modified in SETTINGS > GAME SETTINGS > CHARACTERS to include only the console characters, PC characters or both.
@@ -17,9 +21,9 @@ The character roster can be modified in SETTINGS > GAME SETTINGS > CHARACTERS to
 The original PC version only supported Xinput controllers.
 
 • Mod folder support: A modded archive .dat in the mods folder next to the EXE overrides the default dats and the ReGrinded dat next to the EXE.
-There are a few example mods included in this repo
+There are a few example mods that are included in the Releases separate from the main download
 
-• Animation editor for anyone who wants to make their own things
+• Animation editor for anyone who wants to make their own things. The source isn't in this repo, but it is included in this repo's release.
 
 • Multi-platform support (some are not available right now but are planned for the future, the ones that are included as of now are marked with X):
 Windows                X
@@ -34,23 +38,29 @@ Nintendo Wii
 Nintendo Wii U
 Nintendo Switch
 
-Here's a quick feature comparison list of every version of the game.
+• Built-in achievements accessible through STATISTICS > ACHIEVEMENTS
+
+## Here's a quick feature comparison list of every version of the game.
 
 PC:
 PC Character Roster
 Race Mode
 Super Meat World
+2010 + 2015 Soundtrack
 
 Xbox 360:
 Console Character Roster
 Teh Internets
+2010 Soundtrack
 
 Nintendo Switch:
 Console Character Roster
 Race Mode
+2015 Soundtrack
 
 PS4, PS Vita and Wii U:
 Console Character Roster
+2015 Soundtrack
 
 **No game code or data is included!!.** The build reads the data
 (`gamedata.dat`, `gameaudio.dat`, `resources/`, `locdb.txt`) from your
@@ -197,7 +207,7 @@ put in an archive in `mods` (see above).
 - Upload and Create Chapter need Steam, which this version does not use: they
   only say so.
  
- I did not test the level editor so use with your own caution
+ I did not test the level editor so use with your own caution.
 
 ## Status
 
@@ -209,3 +219,16 @@ put in an archive in `mods` (see above).
 - [ ] D3D9 graphics, textures and shaders to the title screen
 - [ ] Level loading and rendering, Meat Boy physics
 - [ ] Menus, audio (XAudio2, MS-ADPCM), input, saves; Steam replaced by local achievements and leaderboards
+
+
+## Credits
+
+Claude by Anthropic: Reverse engineered the entire game and added many of the new features needed.
+
+AwkwardGames: Made the original gamedata.dat unpacker that was immensely helpful for the projects.
+
+The National Security Agency of the United States: Making Ghidra which made the project even possible in the first place.
+
+Team Meat: Making probably one of my most favorite games of all time, which is Super Meat Boy! Thank you Edmund McMillen and Tommmy Refenes!
+
+The rest of the credits are listed in THIRD_PARTY_LICENSES.txt
