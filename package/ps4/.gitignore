@@ -1,0 +1,4 @@
+# Your own pictures and sounds stay out of git.
+*
+!.gitignore
+!README.md

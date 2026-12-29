@@ -3,7 +3,8 @@
 # version's files (gamedata.dat, gameaudio.dat, locdb.txt, buttonmap.cfg,
 # resources/) into a package for the PS4. Without the game's files the
 # package has none, and they go to /data/SuperMeatBoy/ on the console.
-#   SMB_PS4_ICON   a 512x512 PNG for the icon (else the toolchain's)
+# Pictures and music for the home screen come from package/ps4; see the
+# README.md there.
 #   SMB_PKGTOOL    another PkgTool.Core for the last step. The Linux one
 #                  wants OpenSSL 1.1; under WSL the toolchain's Windows one
 #                  (bin/windows/PkgTool.Core.exe) does it too, with
@@ -17,13 +18,39 @@ id=SMBP00001
 content=IV0000-${id}_00-SUPERMEATBOYPORT
 export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 
+# What the player put into package/ps4, whatever the case of its name.
+art=$(cd "$(dirname "$0")/../package/ps4" && pwd)
+own() { find "$art" -maxdepth 1 -type f -iname "$1" | head -n 1; }
+# picture <file> <width> <height>: says so if it isn't what the console wants.
+picture() {
+    set -- "$1" "$2" "$3" $(od -An -tu1 -N24 "$1")
+    if [ "$5 $6 $7" != "80 78 71" ]; then echo "$1 is not a PNG" >&2; exit 1; fi
+    width=$(((${20} << 24) + (${21} << 16) + (${22} << 8) + ${23}))
+    height=$(((${24} << 24) + (${25} << 16) + (${26} << 8) + ${27}))
+    if [ "$width $height" != "$2 $3" ]; then
+        echo "warning: $1 is $width x $height, it should be $2 x $3" >&2
+    fi
+}
+# add <name in the package> [<width> <height>]
+add() {
+    file=$(own "$(basename "$1")")
+    if [ -z "$file" ]; then return 0; fi
+    if [ -n "$2" ]; then picture "$file" "$2" "$3"; fi
+    cp "$file" "$1"
+    echo "Added $file"
+}
+
 rm -rf "$build/package"
 mkdir -p "$build/package/sce_sys/about" "$build/package/sce_module"
 cd "$build/package"
 cp ../eboot.bin .
 cp "$sample"/sce_module/*.prx sce_module/
 cp "$sample/sce_sys/about/right.sprx" sce_sys/about/
-cp "${SMB_PS4_ICON:-$sample/sce_sys/icon0.png}" sce_sys/icon0.png
+cp "$sample/sce_sys/icon0.png" sce_sys/icon0.png
+add sce_sys/icon0.png 512 512
+add sce_sys/pic0.png 1920 1080
+add sce_sys/pic1.png 1920 1080
+add sce_sys/snd0.at9
 if [ -n "$game" ]; then
     for file in gamedata.dat gameaudio.dat locdb.txt buttonmap.cfg; do
         cp "$game/$file" .

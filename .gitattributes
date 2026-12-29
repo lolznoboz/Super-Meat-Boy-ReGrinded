@@ -1,0 +1,2 @@
+# A shell can't read scripts with the line ends of Windows.
+*.sh text eol=lf

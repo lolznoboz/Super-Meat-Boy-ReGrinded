@@ -57,6 +57,12 @@ To build the tool:
 
     cmake --build build --config Release --target ps3textures
 
+## Your own pictures in a console's package
+
+Put them into `package/ps4` or `package/ps3` before you make the package. The
+`README.md` in each says which files it takes: the icon, backgrounds, music and,
+for the PS3, a `PARAM.SFO`. Git ignores them.
+
 ## Linux
 
 Needs CMake, Ninja, a C++17 compiler and SDL 3 (the system's, or its source).
