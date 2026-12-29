@@ -1723,6 +1723,14 @@ void MrMinecraft::Reset()
     MeatBoyCharactor::Reset();
 }
 
+// The original keeps the changed tiles, and puts them back into memory that is
+// no longer the level's.
+void MrMinecraft::LevelGoes()
+{
+    m_changed.clear();
+    MeatBoyCharactor::LevelGoes();
+}
+
 void MrMinecraft::OnSpecialKey(const KeyState* key)
 {
     if (key->state == KEYSTATE_PRESSED)

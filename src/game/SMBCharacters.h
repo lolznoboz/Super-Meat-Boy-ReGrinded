@@ -514,6 +514,7 @@ public:
     void Update() override;                            // 0x004e6c40
     void Render() override;                            // 0x004e6900
     void Reset() override;                             // 0x004e6a40
+    void LevelGoes() override;
     void OnSpecialKey(const KeyState* key) override;   // 0x004e6c20
 
 private:

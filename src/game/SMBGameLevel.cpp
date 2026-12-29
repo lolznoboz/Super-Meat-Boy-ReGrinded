@@ -1064,6 +1064,8 @@ void GSuperMeatBoy::SetLevel(TileLevel* level)
         // TODO: 0x004f3bf0 (the device callback).
         ClipEvents_Clear();   // 0x00502d80
         m_level->RemoveLayers();
+        if (m_player)
+            m_player->LevelGoes();
         delete m_level;   // 0x0050abe0
     }
     m_level = level;

@@ -192,6 +192,8 @@ public:
     virtual void Appear();
     // vtable +0x30, 0x004e2420: back to the level start, standing still.
     virtual void Reset();
+    // Not in the original: the level's tiles are about to be deleted.
+    virtual void LevelGoes();
     // vtable +0x38 .. +0x44 (0x004e2d50, 0x004e1720, 0x004e1770,
     // 0x004e2b80): the key callbacks.
     virtual void OnSpecialKey(const KeyState* key);

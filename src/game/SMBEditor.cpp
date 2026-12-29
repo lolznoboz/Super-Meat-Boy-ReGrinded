@@ -6,6 +6,7 @@
 #include "SMBBoss.h"
 #include "SMBEditorForms.h"
 #include "SMBGameCamera.h"
+#include "MeatBoyCharactor.h"
 #include "SMBPalette.h"
 #include "SuperMeatBoy.h"
 #include "engine/Animation.h"
@@ -377,6 +378,8 @@ void SMBEditor::Resize(int width, int height)
         width = level->m_width;
     if (height < level->m_height)
         height = level->m_height;
+    if (g_game->m_player)
+        g_game->m_player->LevelGoes();
     level->Resize(width, height);
     m_tilesSelected.assign(level->m_width * level->m_height, 0);
     m_tilesHovered = m_tilesSelected;

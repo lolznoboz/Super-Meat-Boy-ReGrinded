@@ -58,7 +58,9 @@ int BloodyTiles::SetSide(const LevelTile* tile, const float* centre, int side, i
     int column, row;
     int cell = g_game->m_level->TileAt(centre, &column, &row);   // 0x0050c560
     *record = m_cells[cell];
-    if (cell == -1)
+    // No record: a block that wasn't there when the level began, one of Steve's.
+    // The original looks at `cell` here and writes in front of its records.
+    if (*record == -1)
         return 0;
     uint32_t bits = 0;
     if (side == 4)

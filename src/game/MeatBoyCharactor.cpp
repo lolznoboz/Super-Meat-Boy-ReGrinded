@@ -357,6 +357,13 @@ void MeatBoyCharactor::CreateClones()
         m_clones[i] = CloneCharacter(*this, i);
 }
 
+void MeatBoyCharactor::LevelGoes()
+{
+    for (MeatBoyCharactor* clone : m_clones)
+        if (clone)
+            clone->LevelGoes();
+}
+
 // The base class's part of 0x004e9460 (the classes without abilities).
 MeatBoyCharactor* MeatBoyCharactor::MakeClone(int cloneIndex) const
 {
