@@ -263,7 +263,8 @@ set_target_properties(SuperMeatBoy PROPERTIES OUTPUT_NAME "SuperMeatBoy_recon")
 add_executable(loctest tools/loctest.cpp
     src/engine/GameLocalizedText.cpp src/engine/Log.cpp src/engine/Window.cpp
     src/engine/FilePackage.cpp src/engine/OverridePackages.cpp src/engine/Win32/File.cpp
-    src/platform/win32/PlatformFile_Win32.cpp)
+    src/platform/win32/PlatformFile_Win32.cpp src/platform/win32/PlatformThread_Win32.cpp
+    src/platform/win32/PlatformWindow_Win32.cpp)
 target_include_directories(loctest PRIVATE src)
 
 # Checks the DualShock 4 and DualSense report decoder with made-up reports.

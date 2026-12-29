@@ -7,6 +7,10 @@
 #include <stdio.h>
 #include <windows.h>
 
+// The window code the loader's log needs wants these two from the game.
+int Game_Main(void*, const char*) { return 0; }
+namespace Platform { void Mouse_AddWheel(float) {} }
+
 int main(int argc, char** argv)
 {
     if (argc < 3) { printf("usage: loctest <locdb.txt> <out.txt>\n"); return 2; }

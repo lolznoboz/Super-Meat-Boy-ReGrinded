@@ -231,4 +231,4 @@ The National Security Agency of the United States: Making Ghidra which made the 
 
 Team Meat: Making probably one of my most favorite games of all time, which is Super Meat Boy! Thank you Edmund McMillen and Tommmy Refenes!
 
-The rest of the credits are listed in THIRD_PARTY_LICENSES.txt
+The rest of the credits are listed in THIRD_PARTY_LICENSES.md
