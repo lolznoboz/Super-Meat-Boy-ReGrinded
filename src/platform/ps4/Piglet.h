@@ -33,6 +33,7 @@ namespace Piglet {
 #define PIGLET_DECLARE(name) extern decltype(&::name) p_##name;
 PIGLET_CALLS(PIGLET_DECLARE)
 #undef PIGLET_DECLARE
+extern decltype(&::glDepthRangef) p_glDepthRangef;   // may be missing
 } // namespace Piglet
 } // namespace Platform
 
@@ -77,6 +78,7 @@ PIGLET_CALLS(PIGLET_DECLARE)
 #define glDeleteTextures ::Platform::Piglet::p_glDeleteTextures
 #define glDepthFunc ::Platform::Piglet::p_glDepthFunc
 #define glDepthMask ::Platform::Piglet::p_glDepthMask
+#define glDepthRangef ::Platform::Piglet::p_glDepthRangef
 #define glDisable ::Platform::Piglet::p_glDisable
 #define glDisableVertexAttribArray ::Platform::Piglet::p_glDisableVertexAttribArray
 #define glDrawArrays ::Platform::Piglet::p_glDrawArrays

@@ -18,7 +18,9 @@
 #include "platform/ps4/Piglet.h"
 
 #include <orbis/SystemService.h>
+#include <orbis/VideoOut.h>
 #include <orbis/libkernel.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -29,6 +31,7 @@ namespace Platform {
 namespace Piglet {
 #define PIGLET_DEFINE(name) decltype(p_##name) p_##name = nullptr;
 PIGLET_CALLS(PIGLET_DEFINE)
+decltype(p_glDepthRangef) p_glDepthRangef = nullptr;
 } // namespace Piglet
 
 const char* volatile g_glStep = "nothing yet";
@@ -110,6 +113,9 @@ bool FindCalls(int32_t piglet)
     }
     PIGLET_CALLS(PIGLET_FIND)
 #undef PIGLET_FIND
+    // The game has another way without this one.
+    if (sceKernelDlsym(piglet, "glDepthRangef", (void**)&Piglet::p_glDepthRangef) != 0)
+        Piglet::p_glDepthRangef = nullptr;
     return all;
 }
 
@@ -272,6 +278,87 @@ void GlContext_Size(int* width, int* height)
     *height = (int)g_height;
 }
 
+// Piglet shows the frames by itself and doesn't tell when. The system knows:
+// how many pictures it has put on the screen, and when the last one.
+static struct
+{
+    int32_t  handle = -1;       // of Piglet's screen
+    uint64_t shown = 0, at = 0;   // so far, and when (microseconds)
+    unsigned frames = 0, pictures = 0, held = 0, offBeat = 0, waiting = 0;
+    uint64_t began = 0;
+    char     when[120] = {};      // the first few that were held
+} g_screen;
+
+static bool ScreenStatus(int32_t handle, OrbisVideoOutFlipStatus* status)
+{
+    // With room to spare, should the system write more than is known of it.
+    static uint64_t s_room[64];
+    memset(s_room, 0, sizeof(s_room));
+    if (sceVideoOutGetFlipStatus(handle, (OrbisVideoOutFlipStatus*)s_room) != 0)
+        return false;
+    memcpy(status, s_room, sizeof(*status));
+    return true;
+}
+
+static void WatchScreen(unsigned frame)
+{
+    OrbisVideoOutFlipStatus status;
+    if (frame == 60) {
+        // The handle is one of the low numbers. The screen that has shown
+        // the most is this one.
+        uint64_t most = 0;
+        for (int32_t handle = 0; handle < 256; ++handle) {
+            if (!ScreenStatus(handle, &status))
+                continue;
+            Log_Printf(g_engineLog, "PS4: screen %d has shown %u pictures", (int)handle, (unsigned)status.num);
+            if (status.num > most) {
+                most = status.num;
+                g_screen.handle = handle;
+            }
+        }
+        if (g_screen.handle < 0)
+            Log_Printf(g_engineLog, "PS4: the screen can't be watched");
+    }
+    if (g_screen.handle < 0 || !ScreenStatus(g_screen.handle, &status))
+        return;
+    ++g_screen.frames;
+    g_screen.waiting += (unsigned)(status.numFlipPending + status.numGpuFlipPending);
+    const uint64_t more = status.num - g_screen.shown, time = status.ptime - g_screen.at;
+    if (more == 0)
+        return;
+    const bool first = g_screen.shown == 0 || time > 1000000;
+    g_screen.shown = status.num;
+    g_screen.at = status.ptime;
+    if (!g_screen.began)
+        g_screen.began = status.ptime;
+    if (first)
+        return;
+    const double kEach = 1000000.0 * 1001.0 / 60000.0;   // 59.94 times a second
+    const double screens = floor((double)time / kEach + 0.5);
+    g_screen.pictures += (unsigned)more;
+    if (fabs((double)time - screens * kEach) > 2000.0)
+        ++g_screen.offBeat;
+    if (screens > (double)more) {
+        g_screen.held += (unsigned)(screens - (double)more);
+        const size_t used = strlen(g_screen.when);
+        if (used < sizeof(g_screen.when) - 12)
+            snprintf(g_screen.when + used, sizeof(g_screen.when) - used, " %.1f", (double)(status.ptime - g_screen.began) / 1e6);
+    }
+}
+
+bool GlContext_ScreenReport(char* text, size_t size)
+{
+    if (!g_screen.frames)
+        return false;
+    snprintf(text, size, "the screen showed %u of them, %u times one stayed too long (after%s s), %u not on its beat, %.2f waiting",
+             g_screen.pictures, g_screen.held, g_screen.held ? g_screen.when : " 0", g_screen.offBeat,
+             (double)g_screen.waiting / g_screen.frames);
+    g_screen.frames = g_screen.pictures = g_screen.held = g_screen.offBeat = g_screen.waiting = 0;
+    g_screen.began = 0;
+    g_screen.when[0] = 0;
+    return true;
+}
+
 void GlContext_Swap()
 {
     static unsigned s_frame = 0, s_failed = 0;
@@ -284,6 +371,7 @@ void GlContext_Swap()
     if (s_frame < 5)
         Log_Printf(g_engineLog, "PS4: frame %u was shown", s_frame);
     g_glFrames = s_frame + 1;
+    WatchScreen(s_frame);
     if (s_frame == 300 && g_width > 1920)
         Console_LargeScreenWorks();
     GlContext_Step("the game's own work");

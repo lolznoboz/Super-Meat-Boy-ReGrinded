@@ -391,10 +391,9 @@ VertexStream* SMBPalette::SetUpTile(const LevelTile* tile, const float* pos)
 }
 
 #if defined(SMB_TILE_BATCHES)
-void SMBPalette::AddTile(const LevelTile* tile, const float* pos)
+const SMBPalette::TileShape& SMBPalette::ShapeOf(LevelTile of)
 {
-    if ((TileWord(tile, 0) & 0xff) == 0)
-        return;
+    const LevelTile* tile = &of;
     if (m_tileShapes.empty())
         m_tileShapes.resize(KNOWN_TILES);
     TileShape& shape = m_tileShapes[(*tile * 2654435761u) >> 24];
@@ -428,7 +427,37 @@ void SMBPalette::AddTile(const LevelTile* tile, const float* pos)
             v[2] = uv[kOrder[i] * 2];
             v[3] = uv[kOrder[i] * 2 + 1];
         }
+        shape.solid = false;
+#if defined(SMB_HIDE_COVERED)
+        shape.solid = kind == 0 && ::Platform::Gfx_IsOpaque(m_tiles->GetTexture()->m_d3d->texture,
+                                                            std::min({ uv[0], uv[2], uv[4], uv[6] }), std::min({ uv[1], uv[3], uv[5], uv[7] }),
+                                                            std::max({ uv[0], uv[2], uv[4], uv[6] }), std::max({ uv[1], uv[3], uv[5], uv[7] }));
+#endif
     }
+    return shape;
+}
+
+#if defined(SMB_HIDE_COVERED)
+bool SMBPalette::IsSolid(const LevelTile* tile)
+{
+    return (TileWord(tile, 0) & 0xff) != 0 && ShapeOf(*tile).solid;
+}
+
+void SMBPalette::AddHiddenTile(const LevelTile* tile, const float* pos)
+{
+    if ((TileWord(tile, 0) & 0xff) == 0)
+        return;
+    m_batchLast = *tile;
+    m_batchLastPos[0] = pos[0];
+    m_batchLastPos[1] = pos[1];
+}
+#endif
+
+void SMBPalette::AddTile(const LevelTile* tile, const float* pos)
+{
+    if ((TileWord(tile, 0) & 0xff) == 0)
+        return;
+    const TileShape& shape = ShapeOf(*tile);
     for (int i = 0; i < shape.numVertices; ++i) {
         const float* v = &shape.vertices[i * 4];
         const float moved[4] = { v[0] + pos[0], v[1] + pos[1], v[2], v[3] };

@@ -80,6 +80,10 @@ public:
     void AddTile(const LevelTile* tile, const float* pos) override;
     void FlushTiles() override;
 #endif
+#if defined(SMB_HIDE_COVERED)
+    void AddHiddenTile(const LevelTile* tile, const float* pos) override;
+    bool IsSolid(const LevelTile* tile) override;
+#endif
 #if defined(SMB_SKIP_UNSEEN)
     void FindCovers(const LevelRenderLayer* layer) override;
 #endif
@@ -284,7 +288,8 @@ private:
     // 7.5 KB of vertices, which a PS3 takes along with its commands.
     enum { BATCH_TILES = 80, TILE_FLOATS = 6 * 4, KNOWN_TILES = 256 };
     // The vertices of a tile around its centre, by its number.
-    struct TileShape { LevelTile tile; int numVertices; float vertices[TILE_FLOATS]; };
+    struct TileShape { LevelTile tile; int numVertices; bool solid; float vertices[TILE_FLOATS]; };
+    const TileShape& ShapeOf(LevelTile tile);
     std::vector<TileShape> m_tileShapes;
     std::vector<float>     m_batch;
     VertexStream*          m_batchStream = nullptr;

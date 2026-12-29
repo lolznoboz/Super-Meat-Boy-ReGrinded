@@ -120,6 +120,19 @@ GfxTexture* Gfx_CreateImageTexture(const void* data, uint32_t size, uint32_t* wi
 // nothing at all (`opaque`); 1 if there is no such part or it isn't known. The
 // ports use it to draw less.
 float Gfx_SolidFrom(const GfxTexture* texture, bool* opaque);
+#if defined(SMB_HIDE_COVERED)
+// Whether an image texture has no pixel that anything shines through between
+// these texture coordinates and right beside them. False if it isn't known.
+bool Gfx_IsOpaque(const GfxTexture* texture, float left, float top, float right, float bottom);
+
+// To leave out what later draws will cover. With GFX_COVERS_MARK a draw into
+// the back buffer changes no colour but marks its pixels in the depth buffer;
+// from GFX_COVERS_KEEP on the draws, unless they write depth, leave marked
+// pixels alone and are as ever elsewhere; GFX_COVERS_OFF ends it. False if
+// the graphics can't do that.
+enum GfxCovers { GFX_COVERS_OFF, GFX_COVERS_MARK, GFX_COVERS_KEEP };
+bool Gfx_SetCovers(GfxCovers covers);
+#endif
 void Gfx_DestroyTexture(GfxTexture* texture);
 
 // ---- Vertices ----

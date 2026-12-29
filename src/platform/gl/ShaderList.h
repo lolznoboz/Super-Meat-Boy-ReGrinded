@@ -288,4 +288,13 @@ static const char* const kKnownShaders[] = {
     "~\n"
     "one = uP[0];\n"
     "final = one;\n",
+    // What marks the pixels of a level's solid tiles.
+    "attribute vec2 aTex0;\n"
+    "~\n"
+    "varying vec2 vTex0;\n"
+    "~\n"
+    "pos = vec4(dot(aPos, uV[0]), dot(aPos, uV[1]), dot(aPos, uV[2]), dot(aPos, uV[3]));\n"
+    "vTex0 = aTex0;\n"
+    "~\n"
+    "final = vec4(1.0);\n",
 };

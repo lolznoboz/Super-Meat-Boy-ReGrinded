@@ -229,4 +229,25 @@ uint32_t Rgba_SolidFrom(const uint8_t* rgba, uint32_t width, uint32_t height, bo
     return 0;
 }
 
+void Dxt_OpaqueBlocks(const uint8_t* blocks, uint32_t width, uint32_t height, bool alpha, std::vector<bool>* opaque)
+{
+    const size_t count = (size_t)((width + 3) / 4) * ((height + 3) / 4);
+    opaque->assign(count, true);
+    for (size_t i = 0; alpha && i < count; ++i, blocks += 16) {
+        uint8_t alphas[16];
+        BlockAlphas(blocks, alphas);
+        (*opaque)[i] = *std::min_element(alphas, alphas + 16) == 255;
+    }
+}
+
+void Rgba_OpaqueBlocks(const uint8_t* rgba, uint32_t width, uint32_t height, std::vector<bool>* opaque)
+{
+    const uint32_t across = (width + 3) / 4;
+    opaque->assign((size_t)across * ((height + 3) / 4), true);
+    for (uint32_t y = 0; y < height; ++y)
+        for (uint32_t x = 0; x < width; ++x)
+            if (rgba[((size_t)y * width + x) * 4 + 3] != 255)
+                (*opaque)[(size_t)(y / 4) * across + x / 4] = false;
+}
+
 } // namespace Platform

@@ -252,6 +252,15 @@ as well.
   much, and what took the time in slow frames. To try the screen's own time
   instead, put a file `vsync.txt` in `/data/SuperMeatBoy/`; delete it if the
   picture stays black.
+- **Too much to draw at 2160p.** Some levels fill the screen many times over.
+  `SMB_HIDE_COVERED` (Linux and PS4) marks in the depth buffer what the solid
+  tiles of layers 0 and 2 will cover, before anything of the level is drawn, and
+  leaves it out until then (`TileLevel::BeginCovers`, `Gfx_SetCovers`); the
+  picture is the same. If frames still have to wait for the graphics,
+  `SMB_FEWER_PIXELS` (PS4) goes on with that level in 1800 rows, then 1440, made
+  larger for the screen (`ChooseShare`). The log says when. Its line "the screen
+  showed ..." is what the system knows of the pictures that got there, which the
+  engine's own times can't tell.
 - **Files on the consoles.** Their disks can take several frames to have
   something for certain. The log's lines, the times and the achievements are
   therefore written by a thread of their own (`Stream_WriteLater`,

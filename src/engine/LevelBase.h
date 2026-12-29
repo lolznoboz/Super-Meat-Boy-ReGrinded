@@ -64,6 +64,12 @@ public:
     virtual void AddTile(const LevelTile* tile, const float* pos) = 0;
     virtual void FlushTiles() = 0;
 #endif
+#if defined(SMB_HIDE_COVERED)
+    // Takes a tile that isn't to be seen: only what it leaves set counts.
+    virtual void AddHiddenTile(const LevelTile* tile, const float* pos) = 0;
+    // Whether a tile covers all of its square.
+    virtual bool IsSolid(const LevelTile* tile) = 0;
+#endif
 #if defined(SMB_SKIP_UNSEEN)
     // Nor this: before a layer's objects are drawn, finds out what later
     // objects will cover; null after them.
@@ -187,6 +193,11 @@ public:
     // objects (0x0050d570).
     void Render() override;
 
+#if defined(SMB_HIDE_COVERED)
+    // Marks what this layer's solid tiles and `other`'s will cover.
+    void MarkCovered(const TileLevelLayer* other);
+#endif
+
     LevelTile* m_tiles = nullptr;   // +0x390 width x height, row 0 at the bottom
     void*      m_cache = nullptr;   // +0x394 TODO: the cached tile vertices
 };
@@ -239,6 +250,13 @@ public:
 
     // 0x0050fb80: the layer with index `index` (0..7).
     LevelRenderLayer* Layer(int index);
+#if defined(SMB_HIDE_COVERED)
+    // Not in the original: before layer 5, the first one, is drawn, marks
+    // what the solid tiles of layers 2 and 0 will cover, so that nothing is
+    // drawn there until they are.
+    void BeginCovers();
+    bool m_covers = false;   // until layer 0's tiles
+#endif
 
     // 0x0050b3c0: puts the layers around the game layer `gameLayer`: 5, 4,
     // 2, 3 and 0 before it, 7, 1 and 6 after it.

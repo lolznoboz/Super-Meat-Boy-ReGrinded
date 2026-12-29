@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <atomic>
 #include <map>
+#include <math.h>
 #include <string>
 #include <utility>
 #include <vector>
@@ -67,6 +68,9 @@ struct GfxTexture
     GLenum   compressed = 0;          // what blocks they are
     uint32_t solidFrom = 0xffffffff;  // Gfx_SolidFrom, in rows
     bool     opaque = false;
+#if defined(SMB_HIDE_COVERED)
+    std::vector<bool> opaqueBlocks;   // of 4 x 4 pixels; empty if it isn't known
+#endif
     uint32_t bytes = 0;               // what the GL has of it
     GLint    filterMin = 0, filterMag = 0, wrapS = 0, wrapT = 0;   // what it is set to
 };
@@ -133,6 +137,14 @@ Stream      g_streams[NUM_STREAMS];
 bool        g_scissorOn = false;
 GfxArea     g_scissor;
 Rect        g_viewport;
+#if defined(SMB_HIDE_COVERED)
+GfxCovers   g_covers = GFX_COVERS_OFF;
+float       g_nearest = 0.0f, g_farthest = 1.0f;   // what the GL has
+#endif
+#if defined(SMB_FEWER_PIXELS)
+float       g_share = 1.0f;       // of the back buffer's width and height, what is drawn in
+bool        g_heldUp = false;     // this frame had to wait for the graphics
+#endif
 uint32_t    g_samplerStates[GFX_SAMP_COUNT];
 uint32_t    g_renderStates[GFX_RS_COUNT];
 float       g_vertexConstants[NUM_VERTEX_CONSTANTS][4];
@@ -154,9 +166,13 @@ GLuint      g_boundTexture = 0;
 GLuint      g_boundProgram = 0;
 bool        g_attribsOn[NUM_ATTRIBS] = {};
 std::map<std::pair<uint32_t, uint32_t>, GLuint>       g_depthBuffers;   // by size
-std::map<std::pair<GfxShader*, GfxShader*>, Program*> g_programs;
+std::map<std::pair<const GfxShader*, const GfxShader*>, Program*> g_programs;
 std::map<std::string, Program> g_made;   // by their two texts; they stay
 Program     g_presentProgram;
+#if defined(SMB_FEWER_PIXELS)
+Program     g_sharePresent;   // shows a part of the back buffer
+GLint       g_shareAt = -1, g_shareLast = -1;
+#endif
 GLuint      g_presentQuad = 0;
 
 // What other threads leave for the drawing one.
@@ -201,6 +217,9 @@ void WriteStatistics()
 #if defined(SMB_SCREEN_PACE)
         Log_Printf(g_engineLog, "OpenGL: the frames were moved by %.1f ms to fit the screen", (double)s.shifted * ms);
 #endif
+        char screen[300];
+        if (GlContext_ScreenReport(screen, sizeof(screen)))
+            Log_Printf(g_engineLog, "OpenGL: %s", screen);
     }
     for (uint32_t i = 0; i < std::min(s.slow, (uint32_t)Statistics::MAX_SLOW); ++i) {
         const Statistics::SlowFrame& f = s.slowFrames[i];
@@ -447,6 +466,24 @@ GLuint DepthBuffer(uint32_t width, uint32_t height)
 }
 
 GfxTexture* Target() { return g_target ? g_target : g_backBuffer; }
+
+#if defined(SMB_HIDE_COVERED)
+bool Marking() { return g_covers == GFX_COVERS_MARK && Target() == g_backBuffer; }
+#endif
+
+// Where in the target a part of it is drawn.
+Rect Shared(const Rect& of)
+{
+#if defined(SMB_FEWER_PIXELS)
+    if (g_share < 1.0f && Target() == g_backBuffer) {
+        const uint32_t x = (uint32_t)((float)of.x * g_share), y = (uint32_t)((float)of.y * g_share);
+        const uint32_t right = (uint32_t)((float)(of.x + of.width) * g_share + 0.01f);
+        const uint32_t bottom = (uint32_t)((float)(of.y + of.height) * g_share + 0.01f);
+        return Rect{ x, y, std::max(right, x + 1) - x, std::max(bottom, y + 1) - y };
+    }
+#endif
+    return of;
+}
 
 void BindTarget()
 {
@@ -749,7 +786,19 @@ void RememberProgram(const std::string& parts)
 Program* CurrentProgram()
 {
     ScopedLock lock(g_lock);
-    const std::pair<GfxShader*, GfxShader*> key(g_vertexShader, g_pixelShader);
+    const GfxShader* pixel = g_pixelShader;
+#if defined(SMB_HIDE_COVERED)
+    // A mark has no colour. Its vertices are worked out in the same words, so
+    // that it is of just the pixels that will be drawn.
+    static const GfxShader kNoColour = [] {
+        GfxShader shader;
+        shader.body = "final = vec4(1.0);\n";
+        return shader;
+    }();
+    if (Marking())
+        pixel = &kNoColour;
+#endif
+    const std::pair<const GfxShader*, const GfxShader*> key(g_vertexShader, pixel);
     auto found = g_programs.find(key);
     if (found != g_programs.end())
         return found->second;
@@ -758,18 +807,18 @@ Program* CurrentProgram()
         const char n = (char)('0' + i);
         if (g_vertexShader->texCoords[i])
             attributes += std::string("attribute vec2 aTex") + n + ";\n";
-        if (g_vertexShader->texCoords[i] || g_pixelShader->texCoords[i])
+        if (g_vertexShader->texCoords[i] || pixel->texCoords[i])
             varyings += std::string("varying vec2 vTex") + n + ";\n";
-        if (!g_vertexShader->texCoords[i] && g_pixelShader->texCoords[i])
+        if (!g_vertexShader->texCoords[i] && pixel->texCoords[i])
             unset += std::string("vTex") + n + " = vec2(0.0);\n";
     }
     if (g_vertexShader->color)
         attributes += "attribute vec4 aColor;\n";
-    if (g_vertexShader->color || g_pixelShader->color)
+    if (g_vertexShader->color || pixel->color)
         varyings += "varying vec4 vColor;\n";
-    if (!g_vertexShader->color && g_pixelShader->color)
+    if (!g_vertexShader->color && pixel->color)
         unset += "vColor = vec4(1.0);\n";
-    const std::string parts = attributes + "~\n" + varyings + "~\n" + unset + g_vertexShader->body + "~\n" + g_pixelShader->body;
+    const std::string parts = attributes + "~\n" + varyings + "~\n" + unset + g_vertexShader->body + "~\n" + pixel->body;
 #if defined(SMB_GL_SHADER_LIST)
     if (g_made.count(parts) == 0)
         RememberProgram(parts);
@@ -818,6 +867,29 @@ void SendStates()
     }
     const uint32_t write = s[GFX_RS_COLORWRITEENABLE];
     glColorMask((write & 1) != 0, (write & 2) != 0, (write & 4) != 0, (write & 8) != 0);
+#if defined(SMB_HIDE_COVERED)
+    // A mark is the nearest depth there is. Nothing the game draws has it, so
+    // what is tested against the depth already leaves marked pixels alone, and
+    // what isn't is drawn right behind the mark, before all else.
+    const float kBehindMark = 1.0f / 1024.0f;
+    const GfxCovers covers = Target() == g_backBuffer ? g_covers : GFX_COVERS_OFF;
+    float nearest = 0.0f, farthest = 1.0f;
+    if (covers == GFX_COVERS_MARK) {
+        farthest = 0.0f;
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_ALWAYS);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    } else if (covers == GFX_COVERS_KEEP && (!s[GFX_RS_ZENABLE] || (s[GFX_RS_ZFUNC] == 8 && !s[GFX_RS_ZWRITEENABLE]))) {
+        nearest = farthest = kBehindMark;
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LESS);
+        glDepthMask(GL_FALSE);
+    }
+    if (nearest != g_nearest || farthest != g_farthest)
+        glDepthRangef(g_nearest = nearest, g_farthest = farthest);
+#endif
 }
 
 GLint Wrap(uint32_t address)
@@ -959,8 +1031,13 @@ void Gfx_Close()
     if (!g_open)
         return;
     // The context takes everything along.
-    if (Acquire())
+    if (Acquire()) {
+#if defined(SMB_HIDE_COVERED)
+        if (g_nearest != 0.0f || g_farthest != 1.0f)   // but the PS4's stays
+            glDepthRangef(g_nearest = 0.0f, g_farthest = 1.0f);
+#endif
         GlContext_MakeCurrent(false);
+    }
     g_open = false;
     g_owned = false;
     GlContext_Close();
@@ -1003,6 +1080,50 @@ bool Gfx_Reset(uint32_t width, uint32_t height)
 void Gfx_BeginScene() {}
 void Gfx_EndScene() {}
 
+#if defined(SMB_FEWER_PIXELS)
+// A level can be more than the graphics can draw 60 times a second with all
+// of 2160p's pixels. A frame that has to wait for them to be done with those
+// before it says that it's close. Then the level is drawn with fewer, in the
+// upper left of the back buffer, and Gfx_Present makes that as large as the
+// screen. It stays so when the level is played again.
+static void ChooseShare(uint32_t width, uint32_t height, const char* name)
+{
+    static const float kShares[] = { 1.0f, 5.0f / 6.0f, 2.0f / 3.0f };   // 2160, 1800 and 1440 rows
+    enum { SHARES = 3, AT_FIRST = 60, AGAIN = 60, LOOK_BACK = 300, TOO_MANY = 2 };
+    static std::map<std::string, int> s_shares;   // by the level
+    static std::string s_name;
+    static int s_frames = 0, s_waits = 0, s_since = 0;
+    // The menus' letters are to stay sharp; they come before any level's name.
+    if (height <= 1080 || strcmp(name, "start") == 0)
+        return;
+    const bool heldUp = g_heldUp;
+    g_heldUp = false;
+    if (s_name != name) {
+        s_name = name;
+        s_frames = s_waits = s_since = 0;
+        g_share = kShares[s_shares[s_name]];   // 0, the first, for a new one
+        if (g_share < 1.0f)
+            Log_Printf(g_engineLog, "OpenGL: %s is drawn with %u rows again", name, (unsigned)((float)height * g_share + 0.5f));
+        return;
+    }
+    // The first frames also have the pictures to take in.
+    if (++s_frames <= AT_FIRST)
+        return;
+    s_waits += heldUp;
+    if (++s_since > LOOK_BACK)
+        s_since = s_waits = 0;
+    int& share = s_shares[s_name];
+    if (s_waits < TOO_MANY || share == SHARES - 1)
+        return;
+    g_share = kShares[++share];
+    s_waits = 0;
+    s_frames = AT_FIRST - AGAIN;
+    s_since = 0;
+    Log_Printf(g_engineLog, "OpenGL: %s is too much for the graphics: from now on %u x %u", name,
+               (unsigned)((float)width * g_share + 0.5f), (unsigned)((float)height * g_share + 0.5f));
+}
+#endif
+
 bool Gfx_Present()
 {
     if (!Acquire())
@@ -1014,6 +1135,9 @@ bool Gfx_Present()
         g_knownMade = true;
         MakeKnownPrograms();
     }
+#endif
+#if defined(SMB_HIDE_COVERED)
+    g_covers = GFX_COVERS_OFF;
 #endif
     int width = 0, height = 0;
     GlContext_Size(&width, &height);
@@ -1035,15 +1159,40 @@ bool Gfx_Present()
                                 "void main() { vTex = vec2(aPos.x, 1.0 - aPos.y); gl_Position = vec4(aPos.xy * 2.0 - 1.0, 0.0, 1.0); }\n",
                                 "precision mediump float;\nuniform sampler2D uTexture;\nvarying vec2 vTex;\n"
                                 "void main() { gl_FragColor = vec4(texture2D(uTexture, vTex).rgb, 1.0); }\n");
+#if defined(SMB_FEWER_PIXELS)
+        // For a part of it, made larger. What is beside the part, left over
+        // from before, must not get into its edge.
+        g_sharePresent = Link("attribute vec4 aPos;\nvarying highp vec2 vTex;\nuniform vec2 uShare;\n"
+                              "void main() { vTex = vec2(aPos.x, 1.0 - aPos.y) * uShare; gl_Position = vec4(aPos.xy * 2.0 - 1.0, 0.0, 1.0); }\n",
+                              "precision highp float;\nuniform sampler2D uTexture;\nuniform vec2 uLast;\nvarying highp vec2 vTex;\n"
+                              "void main() { gl_FragColor = vec4(texture2D(uTexture, min(vTex, uLast)).rgb, 1.0); }\n");
+        g_shareAt = glGetUniformLocation(g_sharePresent.id, "uShare");
+        g_shareLast = glGetUniformLocation(g_sharePresent.id, "uLast");
+#endif
         static const float kQuad[8] = { 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f };
         glGenBuffers(1, &g_presentQuad);
         glBindBuffer(GL_ARRAY_BUFFER, g_presentQuad);
         glBufferData(GL_ARRAY_BUFFER, sizeof(kQuad), kQuad, GL_STATIC_DRAW);
     }
-    glUseProgram(g_presentProgram.id);
     g_boundProgram = g_presentProgram.id;
+#if defined(SMB_FEWER_PIXELS)
+    if (g_share < 1.0f)
+        g_boundProgram = g_sharePresent.id;
+#endif
+    glUseProgram(g_boundProgram);
+#if defined(SMB_FEWER_PIXELS)
+    if (g_share < 1.0f) {
+        const Rect all = Shared(Rect{ 0, 0, picture->width, picture->height });
+        const float w = (float)picture->width, h = (float)picture->height;
+        glUniform2f(g_shareAt, (float)all.width / w, (float)all.height / h);
+        glUniform2f(g_shareLast, ((float)all.width - 0.5f) / w, ((float)all.height - 0.5f) / h);
+    }
+#endif
     BindTexture(picture->id);
-    const bool same = (uint32_t)width == picture->width && (uint32_t)height == picture->height;
+    bool same = (uint32_t)width == picture->width && (uint32_t)height == picture->height;
+#if defined(SMB_FEWER_PIXELS)
+    same = same && g_share == 1.0f;
+#endif
     const GLint filter = same ? GL_NEAREST : GL_LINEAR;
     if (picture->filterMin != filter) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, picture->filterMin = filter);
@@ -1098,6 +1247,10 @@ bool Gfx_Present()
         }
     }
 
+#if defined(SMB_FEWER_PIXELS)
+    ChooseShare(picture->width, picture->height, g_framesName);
+#endif
+
     // Send some of what was loaded, so that it doesn't all come at once
     // when it is first drawn.
     const int64_t start = Time_Ticks(), most = Time_TicksPerSecond() / (g_awaited.exchange(false) ? 80 : 250);
@@ -1128,7 +1281,8 @@ void Gfx_Clear(bool target, bool depth, uint32_t argb)
     BindTarget();
     // Direct3D clears the viewport, whatever the write states are.
     glEnable(GL_SCISSOR_TEST);
-    glScissor((GLint)g_viewport.x, (GLint)g_viewport.y, (GLsizei)g_viewport.width, (GLsizei)g_viewport.height);
+    const Rect area = Shared(g_viewport);
+    glScissor((GLint)area.x, (GLint)area.y, (GLsizei)area.width, (GLsizei)area.height);
     if (target) {
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glClearColor((float)(argb >> 16 & 255) / 255.0f, (float)(argb >> 8 & 255) / 255.0f, (float)(argb & 255) / 255.0f,
@@ -1146,6 +1300,9 @@ void Gfx_Clear(bool target, bool depth, uint32_t argb)
     g_statistics.clearing += took;
 #if defined(SMB_SCREEN_PACE)
     g_screenWait = std::max(g_screenWait, took);
+#endif
+#if defined(SMB_FEWER_PIXELS)
+    g_heldUp = g_heldUp || took * 1000 > Time_TicksPerSecond();   // over 1 ms
 #endif
     glDisable(GL_SCISSOR_TEST);
     g_statesDirty = true;
@@ -1185,6 +1342,9 @@ void Gfx_NameFrames(const char* name)
 void Gfx_SetTarget(GfxTexture* texture)
 {
     g_target = texture;
+#if defined(SMB_HIDE_COVERED)
+    g_statesDirty = g_statesDirty || g_covers != GFX_COVERS_OFF;
+#endif
     const GfxTexture* target = Target();
     if (target)
         g_viewport = Rect{ 0, 0, target->width, target->height };   // as Direct3D does
@@ -1233,7 +1393,8 @@ void Gfx_Draw(GfxPrimitive primitive, uint32_t primitiveCount)
     GlContext_Step("a draw: its target");
     BindTarget();
     GlContext_Step("a draw: its states");
-    glViewport((GLint)g_viewport.x, (GLint)g_viewport.y, (GLsizei)g_viewport.width, (GLsizei)g_viewport.height);
+    const Rect viewport = Shared(g_viewport);
+    glViewport((GLint)viewport.x, (GLint)viewport.y, (GLsizei)viewport.width, (GLsizei)viewport.height);
     SendStates();
 
     Program* program = CurrentProgram();
@@ -1249,7 +1410,7 @@ void Gfx_Draw(GfxPrimitive primitive, uint32_t primitiveCount)
         glUniform4fv(program->pixelConstants, NUM_PIXEL_CONSTANTS, g_pixelConstants[0]);
         program->pixelVersion = g_pixelVersion;
     }
-    const float half[2] = { 1.0f / (float)std::max(1u, g_viewport.width), 1.0f / (float)std::max(1u, g_viewport.height) };
+    const float half[2] = { 1.0f / (float)std::max(1u, viewport.width), 1.0f / (float)std::max(1u, viewport.height) };
     if (memcmp(program->half, half, sizeof(half)) != 0) {
         glUniform2f(program->halfPixel, half[0], half[1]);
         memcpy(program->half, half, sizeof(half));
@@ -1272,7 +1433,8 @@ void Gfx_Draw(GfxPrimitive primitive, uint32_t primitiveCount)
     const uint32_t counts[] = { n * 3, n + 2, n + 2, n * 3, n, n * 2 };
     if (g_scissorOn) {
         glEnable(GL_SCISSOR_TEST);
-        glScissor((GLint)g_scissor.x, (GLint)g_scissor.y, (GLsizei)g_scissor.width, (GLsizei)g_scissor.height);
+        const Rect part = Shared(Rect{ g_scissor.x, g_scissor.y, g_scissor.width, g_scissor.height });
+        glScissor((GLint)part.x, (GLint)part.y, (GLsizei)part.width, (GLsizei)part.height + (part.height != g_scissor.height));
     }
     glDrawArrays(kModes[primitive], 0, (GLsizei)counts[primitive]);
     ++g_statistics.draws;
@@ -1306,9 +1468,15 @@ static GfxTexture* FromPack(const uint8_t* png, uint32_t size)
         for (size_t i = 0; i < pixels.size(); i += 4)   // to R, G, B, A
             std::rotate(&pixels[i], &pixels[i] + 1, &pixels[i] + 4);
         texture->solidFrom = Rgba_SolidFrom(pixels.data(), w, h, &texture->opaque);
+#if defined(SMB_HIDE_COVERED)
+        Rgba_OpaqueBlocks(pixels.data(), w, h, &texture->opaqueBlocks);
+#endif
     } else {
         texture->compressed = format == TEXPACK_DXT5 ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
         texture->solidFrom = Dxt_SolidFrom(pixels.data(), w, h, format == TEXPACK_DXT5, &texture->opaque);
+#if defined(SMB_HIDE_COVERED)
+        Dxt_OpaqueBlocks(pixels.data(), w, h, format == TEXPACK_DXT5, &texture->opaqueBlocks);
+#endif
     }
     texture->pixels.swap(pixels);
     return texture;
@@ -1321,6 +1489,37 @@ float Gfx_SolidFrom(const GfxTexture* texture, bool* opaque)
     *opaque = texture->opaque;
     return (float)texture->solidFrom / (float)texture->height;
 }
+
+#if defined(SMB_HIDE_COVERED)
+bool Gfx_IsOpaque(const GfxTexture* texture, float left, float top, float right, float bottom)
+{
+    if (!texture || texture->opaqueBlocks.empty())
+        return false;
+    // With the pixels beside them, which the filter takes in.
+    const int width = (int)texture->width, height = (int)texture->height, across = (width + 3) / 4;
+    const int x0 = (int)floorf(left * (float)width) - 1, x1 = (int)ceilf(right * (float)width) + 1;
+    const int y0 = (int)floorf(top * (float)height) - 1, y1 = (int)ceilf(bottom * (float)height) + 1;
+    if (x0 < 0 || y0 < 0 || x1 >= width || y1 >= height)
+        return false;
+    for (int y = y0 / 4; y <= y1 / 4; ++y)
+        for (int x = x0 / 4; x <= x1 / 4; ++x)
+            if (!texture->opaqueBlocks[(size_t)(y * across + x)])
+                return false;
+    return true;
+}
+
+bool Gfx_SetCovers(GfxCovers covers)
+{
+#if defined(SMB_PLATFORM_PS4)
+    if (!glDepthRangef)
+        return false;
+#endif
+    if (g_covers != covers)
+        g_statesDirty = true;
+    g_covers = covers;
+    return true;
+}
+#endif
 
 GfxTexture* Gfx_CreateImageTexture(const void* data, uint32_t size, uint32_t* width, uint32_t* height)
 {
@@ -1339,6 +1538,13 @@ GfxTexture* Gfx_CreateImageTexture(const void* data, uint32_t size, uint32_t* wi
     texture->solidFrom = Rgba_SolidFrom(pixels.data(), w, h, &texture->opaque);
     texture->pixels.swap(pixels);
     Compress(texture);
+#if defined(SMB_HIDE_COVERED)
+    // Of what the GL gets, which isn't the same when it was compressed just now.
+    if (texture->compressed)
+        Dxt_OpaqueBlocks(texture->pixels.data(), w, h, texture->compressed == GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, &texture->opaqueBlocks);
+    else
+        Rgba_OpaqueBlocks(texture->pixels.data(), w, h, &texture->opaqueBlocks);
+#endif
     *width = w;
     *height = h;
     ScopedLock lock(g_lock);

@@ -17,5 +17,8 @@ void Dxt_Decode(const uint8_t* blocks, uint32_t width, uint32_t height, bool alp
 enum { SOLID_ALPHA = 220 };
 uint32_t Dxt_SolidFrom(const uint8_t* blocks, uint32_t width, uint32_t height, bool alpha, bool* opaque);
 uint32_t Rgba_SolidFrom(const uint8_t* rgba, uint32_t width, uint32_t height, bool* opaque);
+// Which squares of 4 x 4 pixels have an alpha of 255 all over, row by row.
+void Dxt_OpaqueBlocks(const uint8_t* blocks, uint32_t width, uint32_t height, bool alpha, std::vector<bool>* opaque);
+void Rgba_OpaqueBlocks(const uint8_t* rgba, uint32_t width, uint32_t height, std::vector<bool>* opaque);
 
 } // namespace Platform

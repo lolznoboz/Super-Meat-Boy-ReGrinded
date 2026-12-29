@@ -19,6 +19,10 @@ add_compile_definitions(SMB_SKIP_UNSEEN)
 add_compile_definitions(SMB_LIGHT_AREAS)
 # A light's shadows take the memory they need, not the most a level could.
 add_compile_definitions(SMB_SMALL_SHADOWS)
+if(NOT SMB_PLATFORM STREQUAL "PS3")
+    # What a level's solid tiles will cover is not drawn (OpenGL only).
+    add_compile_definitions(SMB_HIDE_COVERED)
+endif()
 if(NOT SMB_PLATFORM STREQUAL "LINUX")
     # Shows what the Xbox 360 version does where the PC version differs.
     add_compile_definitions(SMB_CONSOLE)
@@ -26,6 +30,8 @@ endif()
 if(SMB_PLATFORM STREQUAL "PS4")
     # The engine's frames keep to the screen's.
     add_compile_definitions(SMB_SCREEN_PACE)
+    # A level that is too much for 2160p is drawn with fewer pixels.
+    add_compile_definitions(SMB_FEWER_PIXELS)
 endif()
 # The game is written against Microsoft's C library.
 add_compile_options(-include ${CMAKE_SOURCE_DIR}/src/platform/compat/Msvc.h)
@@ -145,7 +151,7 @@ function(smb_port_finish target)
             DEPENDS ${target} USES_TERMINAL VERBATIM)
     elseif(SMB_PLATFORM STREQUAL "PS4")
         target_link_libraries(${target} -lc -lkernel -lc++ -lSceSysmodule -lSceSystemService -lSceUserService
-            -lScePad -lSceAudioOut -lSceNet)
+            -lScePad -lSceAudioOut -lSceNet -lSceVideoOut)
         set_target_properties(${target} PROPERTIES OUTPUT_NAME "SuperMeatBoy.elf")
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E env OO_PS4_TOOLCHAIN=${OO} ${OO}/bin/linux/create-fself

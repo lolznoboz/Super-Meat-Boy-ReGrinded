@@ -5,6 +5,7 @@
 #include "Camera.h"
 #include "Engine.h"
 #include "Graphics.h"
+#include "D3DGraphics.h"
 #include "Log.h"
 #include "Win32/File.h"
 
@@ -36,6 +37,10 @@ static void SetLayerTint(RenderLayer* layer)
 // 0x0050d570
 void LevelRenderLayer::Render()
 {
+#if defined(SMB_HIDE_COVERED)
+    if (m_index == 5)
+        m_level->BeginCovers();
+#endif
     SetLayerTint(this);
     RenderLayerObject* obj = m_first;
     if (m_index == 0 && obj) {
@@ -56,6 +61,107 @@ void LevelRenderLayer::Render()
     g_graphics->DisableFog();
 }
 
+// Part of 0x0050d630: the tiles under the screen's corners and between them.
+static void TilesInView(const TileLevel* level, int* firstColumn, int* lastColumn, int* firstRow, int* lastRow)
+{
+    if (level->m_camera == nullptr) {
+        *firstColumn = 0;
+        *lastColumn = level->m_width - 1;
+        *firstRow = 0;
+        *lastRow = level->m_height - 1;
+        return;
+    }
+    float corner[3], world[3];
+    corner[0] = -1.0f; corner[1] = -1.0f;
+    level->m_camera->ScreenToWorld(world, corner, 0.0f);   // 0x005046c0
+    int topRow;
+    level->TileAt(world, firstColumn, &topRow);
+    corner[0] = 1.0f; corner[1] = 1.0f;
+    level->m_camera->ScreenToWorld(world, corner, 0.0f);
+    int bottomRow;
+    level->TileAt(world, lastColumn, &bottomRow);
+    *firstRow = (uint16_t)bottomRow;
+    *lastRow = (uint16_t)topRow;
+    *firstColumn = (uint16_t)*firstColumn;
+    *lastColumn = (uint16_t)*lastColumn;
+}
+
+// Part of 0x0050d630: what the tiles are drawn with.
+static void SetTileStates()
+{
+    g_graphics->SetRenderState(RS_ZWRITEENABLE, 1);
+    g_graphics->SetRenderState(RS_ZFUNC, 7);
+    g_graphics->SetRenderState(RS_CULLMODE, 0);
+    g_graphics->SetRenderState(RS_ALPHABLENDENABLE, 1);
+    g_graphics->SetSamplerState(0, SS_MINFILTER, 2);
+    g_graphics->SetSamplerState(0, SS_MAGFILTER, 2);
+    g_graphics->SetRenderState(RS_SRCBLEND, 4);
+    g_graphics->SetRenderState(RS_DESTBLEND, 5);
+}
+
+#if defined(SMB_HIDE_COVERED)
+void TileLevelLayer::MarkCovered(const TileLevelLayer* other)
+{
+    TileLevel* level = m_level;
+    const bool clear = g_d3dGraphics->DepthIsClear();
+    SetLayerTint(this);   // the same as in Render, so that it is the same shader
+    GameCamera().Apply(1);
+    SetTileStates();
+    level->m_palette->BeginTiles();
+    ::Platform::Gfx_SetCovers(::Platform::GFX_COVERS_MARK);
+    int firstColumn, lastColumn, firstRow, lastRow;
+    TilesInView(level, &firstColumn, &lastColumn, &firstRow, &lastRow);
+    for (int column = firstColumn; column <= lastColumn; ++column) {
+        for (int row = firstRow; row <= lastRow; ++row) {
+            const int at = level->m_width * row + column;
+            const LevelTile* tile = &m_tiles[at];
+            if (!level->m_palette->IsSolid(tile)) {
+                if (!other || !level->m_palette->IsSolid(&other->m_tiles[at]))
+                    continue;
+                tile = &other->m_tiles[at];
+            }
+            float pos[2] = { level->m_origin[0] + (float)column * kTileSize + kTileSize * 0.5f,
+                             level->m_origin[1] + (float)row * kTileSize + kTileSize * 0.5f };
+            level->m_palette->AddTile(tile, pos);
+        }
+    }
+    level->m_palette->FlushTiles();
+    ::Platform::Gfx_SetCovers(::Platform::GFX_COVERS_KEEP);
+    if (clear)
+        g_d3dGraphics->DepthCleared();   // a mark is nothing that was drawn
+}
+
+void TileLevel::BeginCovers()
+{
+    m_covers = false;
+    if (m_renderMode != 0 || !m_palette || !g_d3dGraphics->DepthIsClear() ||
+        !::Platform::Gfx_SetCovers(::Platform::GFX_COVERS_OFF))
+        return;
+    // Layer 0 has to come later in the frame, and layer 2, if it is there,
+    // before it.
+    const TileLevelLayer* back = nullptr;
+    const RenderLayer* next = &m_layer5;
+    for (; next && next != &m_layer0; next = next->m_nextLayer)
+        if (next == &m_layer2 && next->m_enabled == 1)
+            back = &m_layer2;
+    if (!next || next->m_enabled != 1)
+        return;
+    // Layer 5 has to find everything as it would without this: some of what
+    // it draws counts on states that were set long before.
+    const GPUState before = g_graphics->Desired();
+    Matrix44 matrices[Graphics::NUM_MATRICES];
+    for (int i = 0; i < Graphics::NUM_MATRICES; ++i)
+        matrices[i] = g_graphics->Matrix(i);
+    m_layer0.MarkCovered(back);
+    m_palette->EndTiles();
+    g_graphics->Desired() = before;
+    g_graphics->Desired().dirty |= DIRTY_STREAMS | DIRTY_DECLARATION | DIRTY_TEXTURE | DIRTY_SAMPLERS | DIRTY_RENDERSTATES;
+    for (int i = 0; i < Graphics::NUM_MATRICES; ++i)
+        g_graphics->SetMatrix(i, &matrices[i]);
+    m_covers = true;
+}
+#endif
+
 // 0x0050d630
 void TileLevelLayer::Render()
 {
@@ -66,39 +172,19 @@ void TileLevelLayer::Render()
     }
     SetLayerTint(this);
     GameCamera().Apply(1);
-    g_graphics->SetRenderState(RS_ZWRITEENABLE, 1);
-    g_graphics->SetRenderState(RS_ZFUNC, 7);
-    g_graphics->SetRenderState(RS_CULLMODE, 0);
-    g_graphics->SetRenderState(RS_ALPHABLENDENABLE, 1);
-    g_graphics->SetSamplerState(0, SS_MINFILTER, 2);
-    g_graphics->SetSamplerState(0, SS_MAGFILTER, 2);
-    g_graphics->SetRenderState(RS_SRCBLEND, 4);
-    g_graphics->SetRenderState(RS_DESTBLEND, 5);
+    SetTileStates();
+#if defined(SMB_HIDE_COVERED)
+    if (level->m_covers) {
+        // These tiles go over the marks. Layer 2 leaves those of layer 0.
+        ::Platform::Gfx_SetCovers(::Platform::GFX_COVERS_OFF);
+        level->m_covers = m_index == 2;
+    }
+#endif
     level->m_palette->BeginTiles();
 
     if (level->m_renderMode == 0) {
         int firstColumn, lastColumn, firstRow, lastRow;
-        if (level->m_camera == nullptr) {
-            firstColumn = 0;
-            lastColumn = level->m_width - 1;
-            firstRow = 0;
-            lastRow = level->m_height - 1;
-        } else {
-            // Only the tiles under the screen's corners and between them.
-            float corner[3], world[3];
-            corner[0] = -1.0f; corner[1] = -1.0f;
-            level->m_camera->ScreenToWorld(world, corner, 0.0f);   // 0x005046c0
-            int topRow;
-            level->TileAt(world, &firstColumn, &topRow);
-            corner[0] = 1.0f; corner[1] = 1.0f;
-            level->m_camera->ScreenToWorld(world, corner, 0.0f);
-            int bottomRow;
-            level->TileAt(world, &lastColumn, &bottomRow);
-            firstRow = (uint16_t)bottomRow;
-            lastRow = (uint16_t)topRow;
-            firstColumn = (uint16_t)firstColumn;
-            lastColumn = (uint16_t)lastColumn;
-        }
+        TilesInView(level, &firstColumn, &lastColumn, &firstRow, &lastRow);
         for (int column = firstColumn; column <= lastColumn; ++column) {
             for (int row = firstRow; row <= lastRow; ++row) {
                 const LevelTile* tile = &m_tiles[level->m_width * row + column];
@@ -106,6 +192,12 @@ void TileLevelLayer::Render()
                     continue;
                 float pos[2] = { level->m_origin[0] + (float)column * kTileSize + kTileSize * 0.5f,
                                  level->m_origin[1] + (float)row * kTileSize + kTileSize * 0.5f };
+#if defined(SMB_HIDE_COVERED)
+                if (level->m_covers && level->m_palette->IsSolid(&level->m_layer0.m_tiles[level->m_width * row + column])) {
+                    level->m_palette->AddHiddenTile(tile, pos);
+                    continue;
+                }
+#endif
 #if defined(SMB_TILE_BATCHES)
                 level->m_palette->AddTile(tile, pos);
 #else
@@ -115,6 +207,10 @@ void TileLevelLayer::Render()
         }
 #if defined(SMB_TILE_BATCHES)
         level->m_palette->FlushTiles();
+#endif
+#if defined(SMB_HIDE_COVERED)
+        if (level->m_covers)
+            ::Platform::Gfx_SetCovers(::Platform::GFX_COVERS_KEEP);
 #endif
     } else if (level->m_renderMode == 1) {
         level->m_palette->DrawCachedTiles(m_cache);
