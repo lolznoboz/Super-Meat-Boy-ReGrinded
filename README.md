@@ -32,11 +32,13 @@ Linux                  X
 PlayStation 3          X
 PlayStation 4          X
 PlayStation Vita
-Xbox 360
-Xbox One
-Nintendo Wii
-Nintendo Wii U
-Nintendo Switch
+Xbox 360 (planned)
+Xbox One (planned) 
+Nintendo Wii (planned)
+Nintendo Wii U (planned)
+Nintendo Switch (planned)
+
+I do not own any of those consoles aswell, so if anyone who does own those consoles wants to help out, feel free to do so.
 
 • Built-in achievements accessible through STATISTICS > ACHIEVEMENTS
 
