@@ -22,10 +22,7 @@ extern const char* volatile g_glStep;
 inline void GlContext_Step(const char* step) { g_glStep = step; }
 // All is set up: the system's own picture can go.
 void GlContext_Ready();
-// What the screen did with the frames since the last time, for the log.
-bool GlContext_ScreenReport(char* text, size_t size);
 #else
-inline bool GlContext_ScreenReport(char*, size_t) { return false; }
 inline void GlContext_Ready() {}
 inline void GlContext_Step(const char*) {}
 #endif

@@ -217,9 +217,6 @@ void WriteStatistics()
 #if defined(SMB_SCREEN_PACE)
         Log_Printf(g_engineLog, "OpenGL: the frames were moved by %.1f ms to fit the screen", (double)s.shifted * ms);
 #endif
-        char screen[300];
-        if (GlContext_ScreenReport(screen, sizeof(screen)))
-            Log_Printf(g_engineLog, "OpenGL: %s", screen);
     }
     for (uint32_t i = 0; i < std::min(s.slow, (uint32_t)Statistics::MAX_SLOW); ++i) {
         const Statistics::SlowFrame& f = s.slowFrames[i];
