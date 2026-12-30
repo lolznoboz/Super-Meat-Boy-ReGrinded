@@ -23,8 +23,8 @@ packages made with them, online.
 | | Builds | Tried | Not tried, or missing |
 |---|---|---|---|
 | Linux | yes | menus and level 1-1, sound, saving | a real gamepad, a computer other than the one it was made on, the rest of the levels |
-| PS3 | yes, with a `.pkg` | a real PS3: a long session of 60 levels and boss scenes, sound, text, quick loading, quitting to the XMB. RPCS3: the same, and a level of Super Meat World | the whole game from start to end |
-| PS4 | yes, with a `.pkg` | a real PS4 Pro: texts, pictures and sound, Super Meat World, 60 frames a second at 1080p and, in Neo mode, at 2160p. shadPS4: the rest of the game's work, with drawing left out | the whole game from start to end, a PS4 that is not a Pro with this version, a PS5 |
+| PS3 | yes, with a `.pkg` | a real PS3: a long session of 60 levels and boss scenes, sound, text, quick loading, quitting to the XMB. RPCS3: the same, and a level of Super Meat World | the whole game from start to end, 1080p |
+| PS4 | yes, with a `.pkg` | a real PS4 Pro: texts, pictures and sound, Super Meat World, 1080p. At 2160p some levels slow down. shadPS4: the rest of the game's work, with drawing left out | the whole game from start to end, a PS4 that is not a Pro with this version, a PS5 |
 
 ## Ready-made pictures: `textures.dat`
 
@@ -106,6 +106,9 @@ rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
 - **`textures.dat`** (see above) spares the PS3 the slowest part of loading. Put
   it beside `EBOOT.BIN`. Without it, or for a picture not in it, the PS3 does
   the work itself.
+- **1080p, to try.** The game shows 720p. With an empty file `1080p.txt` beside
+  `EBOOT.BIN` it shows 1080p, if the television and the console's display settings
+  have that. It is more than twice the drawing, and some 50 MB less for pictures.
 - **The log.** `UserData/TommunismEngine.log` says whether the archives are
   complete, which reads failed and, every 600 frames and for each level
   (`PS3: 1-4: ...`), how long the frames took, how much of that was work of the
@@ -237,13 +240,14 @@ as well.
   screen from 300 MB to under 90. Should one still not fit, it is sent at half
   its size, and the log says so.
 - **PS4 Pro.** `ATTRIBUTE` in the package has the bit for its Neo mode, without
-  which it gives a program no more than a PS4 has. There the window and the
-  game's back buffer are 3840 x 2160, the lights' picture half of that
-  (`ps4/Console_PS4.cpp`). A real PS4 Pro runs it at 60 frames a second. If Piglet refuses the
-  window, the game goes on in 1080p. While 2160p is tried there is a file
-  `1080p.txt` in `/data/SuperMeatBoy/`, which goes away after 300 frames; if the
-  game never got that far, it starts in 1080p the next time. To try 2160p again,
-  delete the file; to stay at 1080p, put one there.
+  which it gives a program no more than a PS4 has. The game shows 1080p there
+  too: at 2160p a real PS4 Pro slows down in some levels (2-1, 2-6). To have
+  2160p all the same, put an empty file `2160p.txt` into `/data/SuperMeatBoy/`.
+  Then the window and the game's back buffer are 3840 x 2160, the lights'
+  picture half of that (`ps4/Console_PS4.cpp`). If Piglet refuses the window, the
+  game goes on in 1080p. For the first 300 frames the file is called
+  `2160p_failed.txt`; if the game never gets further, that name stays, and it
+  starts in 1080p the next time. Give the file its old name to try again.
 - **Uneven frames on a PS4.** The engine keeps the time of its frames itself
   (swap interval 0), 16.666 ms each, while a television's are 16.683. So they ran
   ahead of the screen until, for some ten seconds, every second one had to wait

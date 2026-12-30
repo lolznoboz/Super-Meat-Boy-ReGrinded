@@ -43,15 +43,22 @@ const Ps3Video& Ps3Video_Mode()
     static Ps3Video s_mode;
     if (s_mode.id)
         return s_mode;
-    // 720p is the largest: 1080p would take twice the memory and drawing.
-    static const int kModes[] = { VIDEO_RESOLUTION_720, VIDEO_RESOLUTION_480, VIDEO_RESOLUTION_576 };
+    // 720p, as 1080p takes twice the memory and drawing. To try it, there is a
+    // switch: a file 1080p.txt beside the program.
+    const bool wanted = File_Exists((g_folder + "1080p.txt").c_str());
+    static const int kModes[] = { VIDEO_RESOLUTION_1080, VIDEO_RESOLUTION_720, VIDEO_RESOLUTION_480, VIDEO_RESOLUTION_576 };
     for (int id : kModes) {
+        if (id == VIDEO_RESOLUTION_1080 && !wanted)
+            continue;
         videoResolution size;
         if (videoGetResolutionAvailability(0, (u32)id, 0, 0) != 1 || videoGetResolution(id, &size) != 0)
             continue;
         s_mode.id = id;
         s_mode.width = size.width;
         s_mode.height = size.height;
+        Log_Printf(g_engineLog, "PS3: the screen is %u x %u%s", (unsigned)s_mode.width, (unsigned)s_mode.height,
+                   !wanted ? "" : id == VIDEO_RESOLUTION_1080 ? ", there is a 1080p.txt"
+                                                              : ", there is a 1080p.txt but the console's settings don't have 1080p");
         return s_mode;
     }
     s_mode.id = VIDEO_RESOLUTION_720;

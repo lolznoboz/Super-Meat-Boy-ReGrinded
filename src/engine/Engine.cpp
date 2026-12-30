@@ -299,13 +299,19 @@ Engine::Engine(const EngineParams& params)
     } else {
         res = Res((uint16_t)regWidth->value.i, (uint16_t)regHeight->value.i);
     }
-#if defined(SMB_PLATFORM_PS4)
-    // A PS4 Pro shows 2160p, whatever the save says. After that the player's
-    // choice in the options counts.
+#if defined(SMB_CONSOLE)
+    // A larger screen than the last time (a 2160p.txt on a PS4 Pro, a 1080p.txt
+    // on a PS3) is used, whatever the save says. After that the player's choice
+    // in the options counts.
+#if defined(SMB_PLATFORM_PS3)
+    const int usualWidth = 1280;
+#else
+    const int usualWidth = 1920;
+#endif
     Registry::Entry* regLargest = nullptr;
     if (!g_registry->Get("largestwidth", &regLargest)) {
         regLargest->type = Registry::TYPE_INT;
-        regLargest->value.i = 1920;
+        regLargest->value.i = usualWidth;
     }
     if ((int)mode.width > regLargest->value.i)
         res = Res((uint16_t)mode.width, (uint16_t)mode.height);

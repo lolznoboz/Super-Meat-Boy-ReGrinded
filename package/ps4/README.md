@@ -14,7 +14,7 @@ Save the pictures as PNG without transparency. Without an `icon0.png` the
 package gets the one of the OpenOrbis toolchain.
 
 The title and the rest of `param.sfo` are the lines that start with `sfo` in
-`cmake/ps4_package.sh`. Leave `ATTRIBUTE` as it is: it turns the PS4 Pro's mode
-on.
+`cmake/ps4_package.sh`. Leave `ATTRIBUTE` as it is: it gives the game
+all of a PS4 Pro, which `2160p.txt` needs (see `docs/PORTING.md`).
 
 Git ignores what you put here. Only share pictures and music you may share.

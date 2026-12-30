@@ -22,7 +22,8 @@ struct Console
     Console();
 };
 
-std::string NoLargeFile() { return std::string(WriteFolder()) + "1080p.txt"; }
+std::string LargeFile() { return std::string(WriteFolder()) + "2160p.txt"; }
+std::string TriedFile() { return std::string(WriteFolder()) + "2160p_failed.txt"; }
 
 Console::Console()
 {
@@ -48,10 +49,11 @@ Console::Console()
     ps5 = prospero == 1 || (strcmp(maker, "AuthenticAMD") == 0 && family == 0x17);
     const int32_t hasNeo = sceKernelHasNeoMode(), isNeo = sceKernelIsNeoMode();
     pro = isNeo == 1;
-    const bool no = access(NoLargeFile().c_str(), F_OK) == 0;
-    large = pro && !no;
+    const bool wanted = access(LargeFile().c_str(), F_OK) == 0;
+    const bool failed = !wanted && access(TriedFile().c_str(), F_OK) == 0;
+    large = pro && wanted;
     Log_Printf(g_engineLog, "PS4: %s family %x model %x, PS5 says %i, can be a Pro %i, is one %i%s: %s, %s", maker, family, model,
-               (int)prospero, (int)hasNeo, (int)isNeo, no ? ", there is a 1080p.txt" : "", ps5 ? "a PS5" : "a PS4",
+               (int)prospero, (int)hasNeo, (int)isNeo, wanted ? ", there is a 2160p.txt" : failed ? ", there is a 2160p_failed.txt" : "", ps5 ? "a PS5" : "a PS4",
                large ? "2160p" : "1080p");
 }
 
@@ -76,14 +78,9 @@ void Console_NoLargeScreen() { TheConsole().large = false; }
 
 void Console_TryLargeScreen()
 {
-    if (FILE* file = fopen(NoLargeFile().c_str(), "wb")) {
-        fputs("While this file is here, the game shows 1080p on a PS4 Pro.\r\n", file);
-        fflush(file);
-        fsync(fileno(file));
-        fclose(file);
-    }
+    rename(LargeFile().c_str(), TriedFile().c_str());
 }
 
-void Console_LargeScreenWorks() { unlink(NoLargeFile().c_str()); }
+void Console_LargeScreenWorks() { rename(TriedFile().c_str(), LargeFile().c_str()); }
 
 } // namespace Platform
