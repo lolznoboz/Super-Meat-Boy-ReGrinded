@@ -24,4 +24,7 @@ bool     Ps3Graphics_Behind();     // the RSX still has something to do
 uint32_t Ps3Graphics_Error();      // what the RSX reported last, or 0
 void     Ps3Graphics_Report();     // writes how far it is into the log
 
+// From AudioOutput_PS3.cpp: how long the sound was mixed since the last call.
+uint32_t Ps3Sound_TakeTicks();
+
 } // namespace Platform

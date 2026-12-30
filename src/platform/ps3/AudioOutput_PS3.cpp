@@ -1,10 +1,13 @@
 // Plays the mix of common/AudioMixer.cpp: PS3 (libaudio of PSL1GHT).
 #include "platform/common/AudioMixer.h"
 #include "platform/PlatformThread.h"
+#include "platform/PlatformTime.h"
+#include "platform/ps3/Ps3Video.h"
 
 #include <audio/audio.h>
 #include <string.h>
 #include <sys/event_queue.h>
+#include <atomic>
 
 namespace Platform {
 
@@ -15,6 +18,9 @@ static sys_event_queue_t g_queue;
 static sys_ipc_key_t     g_key;
 static volatile bool     g_running = false;
 static ThreadHandle*     g_thread = nullptr;
+static std::atomic<uint32_t> g_mixed(0);   // ticks the mixing took
+
+uint32_t Ps3Sound_TakeTicks() { return g_mixed.exchange(0); }
 
 static void Play(void*)
 {
@@ -31,7 +37,9 @@ static void Play(void*)
         const uint32_t end = ((uint32_t)*reading + 4) % count;
         while (next != end) {
             float* block = blocks + next * AUDIO_BLOCK_SAMPLES * 2;
+            const int64_t start = Time_Ticks();
             Mixer_Mix(block, AUDIO_BLOCK_SAMPLES);
+            g_mixed += (uint32_t)(Time_Ticks() - start);
             for (int i = 0; i < AUDIO_BLOCK_SAMPLES * 2; ++i)
                 block[i] = block[i] < -1.0f ? -1.0f : block[i] > 1.0f ? 1.0f : block[i];
             next = (next + 1) % count;

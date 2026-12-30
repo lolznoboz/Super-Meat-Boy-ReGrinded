@@ -189,7 +189,7 @@ Sent g_sent;
 // For the log.
 struct SlowFrame
 {
-    float seconds, took, worked, waited, rsx;   // the others in milliseconds
+    float seconds, took, worked, waited, rsx, sound;   // the others in milliseconds
     uint32_t draws;
 };
 struct Statistics
@@ -197,7 +197,7 @@ struct Statistics
     enum { MAX_SLOW = 16 };
     SlowFrame slow[MAX_SLOW];
     uint32_t numSlow = 0;
-    int64_t  sumWorked = 0, first = 0;
+    int64_t  sumWorked = 0, sumSound = 0, first = 0;
     uint32_t drawsBefore = 0;
     int64_t  start = 0;           // of this frame
     int64_t  waited = 0;          // ticks in this frame
@@ -843,6 +843,7 @@ void CountFrame()
         memcpy(name, g_nextName, sizeof(name));
         g_nextName[0] = 0;
     }
+    const uint32_t sound = Ps3Sound_TakeTicks();
     s.start = now;
     if (!s.first)
         s.first = now;
@@ -850,6 +851,7 @@ void CountFrame()
         s.sumFrame += took;
         s.sumWaited += s.waited;
         s.sumWorked += worked;
+        s.sumSound += sound;
         s.longest = std::max(s.longest, took);
         ++s.frames;
         // The frame before this one is finished (see Gfx_Present).
@@ -864,7 +866,7 @@ void CountFrame()
         if (took * ms > 20.0) {
             if (s.numSlow < Statistics::MAX_SLOW)
                 s.slow[s.numSlow] = SlowFrame{ (float)((now - s.first) * ms / 1000.0), (float)(took * ms), (float)(worked * ms),
-                                               (float)(s.waited * ms), (float)((double)rsx / 1e6), s.draws - s.drawsBefore };
+                                               (float)(s.waited * ms), (float)((double)rsx / 1e6), (float)(sound * ms), s.draws - s.drawsBefore };
             ++s.numSlow;
         }
     }
@@ -872,16 +874,16 @@ void CountFrame()
     s.drawsBefore = s.draws;
     if (s.frames < EVERY && !(name[0] && s.frames))
         return;
-    char text[256];
-    snprintf(text, sizeof(text), "PS3: %s: %u frames, %.1f ms each (longest %.1f), %.1f ms of it work, %.1f ms waiting for the RSX, RSX %.1f ms, %u draws, %u slow",
+    char text[320];
+    snprintf(text, sizeof(text), "PS3: %s: %u frames, %.1f ms each (longest %.1f), %.1f ms of it work, %.1f ms waiting for the RSX, RSX %.1f ms, sound %.1f ms, %u draws, %u slow",
              g_framesName, (unsigned)s.frames, (double)s.sumFrame * ms / s.frames, (double)s.longest * ms,
              (double)s.sumWorked * ms / s.frames, (double)s.sumWaited * ms / s.frames,
-             s.rsxFrames ? (double)s.sumRsx / 1e6 / s.rsxFrames : 0.0, (unsigned)(s.draws / s.frames), (unsigned)s.numSlow);
+             s.rsxFrames ? (double)s.sumRsx / 1e6 / s.rsxFrames : 0.0, (double)s.sumSound * ms / s.frames, (unsigned)(s.draws / s.frames), (unsigned)s.numSlow);
     Log_Printf(g_engineLog, "%s", text);
     for (uint32_t i = 0; i < std::min(s.numSlow, (uint32_t)Statistics::MAX_SLOW); ++i) {
         const SlowFrame& f = s.slow[i];
-        snprintf(text, sizeof(text), "PS3:   after %.1f s: %.1f ms, %.1f work, %.1f waiting, RSX %.1f for the one before, %u draws",
-                 f.seconds, f.took, f.worked, f.waited, f.rsx, (unsigned)f.draws);
+        snprintf(text, sizeof(text), "PS3:   after %.1f s: %.1f ms, %.1f work, %.1f waiting, RSX %.1f for the one before, sound %.1f, %u draws",
+                 f.seconds, f.took, f.worked, f.waited, f.rsx, f.sound, (unsigned)f.draws);
         Log_Printf(g_engineLog, "%s", text);
     }
     if (name[0])

@@ -6,6 +6,12 @@
 #include <algorithm>
 #include <deque>
 #include <vector>
+#if defined(__ALTIVEC__)
+#include <altivec.h>
+#undef bool
+#undef vector
+#undef pixel
+#endif
 
 namespace Platform {
 
@@ -22,16 +28,139 @@ struct Block
 
 int16_t S16(const uint8_t* p) { return (int16_t)(p[0] | p[1] << 8); }
 
-int16_t Expand(int nibble, int& delta, int& sample1, int& sample2, int coef1, int coef2)
+// One channel of a block while it is decoded. (Kept in local variables: a PS3
+// also waits long for what it has only just written to memory.)
+struct Channel
 {
-    static const int kAdapt[16] = { 230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230 };
-    const int value = nibble >= 8 ? nibble - 16 : nibble;
-    int sample = (sample1 * coef1 + sample2 * coef2) / 256 + value * delta;
-    sample = std::min(32767, std::max(-32768, sample));
-    delta = std::max(16, kAdapt[nibble] * delta / 256);
-    sample2 = sample1;
-    sample1 = sample;
-    return (int16_t)sample;
+    int coef1, coef2, delta, sample1, sample2;
+
+    int16_t Expand(int nibble)
+    {
+        static const int kAdapt[16] = { 230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230 };
+        const int value = nibble >= 8 ? nibble - 16 : nibble;
+        int sample = (sample1 * coef1 + sample2 * coef2) / 256 + value * delta;
+        sample = std::min(32767, std::max(-32768, sample));
+        delta = std::max(16, kAdapt[nibble] * delta / 256);
+        sample2 = sample1;
+        sample1 = sample;
+        return (int16_t)sample;
+    }
+};
+
+// ---- What is done for every sample ----
+//
+// A level can have more than 70 sounds at once (5-12, where each of the 50
+// blocks that come and go has its own), and a PS3 mixes them beside the game.
+// Its processor waits long whenever a number goes from its integers to its
+// floats or back, so there this is done four at a time, where it doesn't.
+
+#if defined(__ALTIVEC__)
+typedef __vector float        Float4;
+typedef __vector unsigned int Uint4;
+
+// Four numbers from any address.
+inline Float4 Load(const float* p)
+{
+    return vec_perm(vec_ld(0, p), vec_ld(15, p), vec_lvsl(0, p));
+}
+#endif
+
+void ToFloat(const int16_t* from, float* to, int count)
+{
+    int i = 0;
+#if defined(__ALTIVEC__)
+    for (; i < count && ((uintptr_t)(to + i) & 15); ++i)
+        to[i] = (float)from[i] / 32768.0f;
+    for (; i + 8 <= count; i += 8) {
+        const __vector signed short s = vec_perm(vec_ld(0, from + i), vec_ld(15, from + i), vec_lvsl(0, from + i));
+        vec_st(vec_ctf(vec_unpackh(s), 15), 0, to + i);
+        vec_st(vec_ctf(vec_unpackl(s), 15), 16, to + i);
+    }
+#endif
+    for (; i < count; ++i)
+        to[i] = (float)from[i] / 32768.0f;
+}
+
+void ToFloat2(const int16_t* from, float* left, float* right, int count)
+{
+    while (count > 0) {
+        alignas(16) float both[128];
+        const int n = std::min(count, 64);
+        ToFloat(from, both, n * 2);
+        for (int i = 0; i < n; ++i) {
+            left[i] = both[i * 2];
+            right[i] = both[i * 2 + 1];
+        }
+        from += n * 2;
+        left += n;
+        right += n;
+        count -= n;
+    }
+}
+
+// `count` points of the curve (Catmull-Rom) through the samples of `line`,
+// `step` apart; the first is `at` from its second sample. 1 = 2^32. `out` is
+// aligned to 16 bytes and has room for a multiple of four.
+void Curve(const float* line, uint64_t at, uint64_t step, float* out, int count)
+{
+    int i = 0;
+#if defined(__ALTIVEC__)
+    alignas(16) const uint32_t first[4] = { (uint32_t)at, (uint32_t)(at + step), (uint32_t)(at + step * 2), (uint32_t)(at + step * 3) };
+    alignas(16) const uint32_t steps[4] = { (uint32_t)(step * 4), (uint32_t)(step * 4), (uint32_t)(step * 4), (uint32_t)(step * 4) };
+    Uint4 fraction = vec_ld(0, first);
+    const Uint4 further = vec_ld(0, steps);
+    const Float4 none = (Float4)vec_splat_u32(0);
+    const Float4 half = vec_ctf(vec_splat_u32(1), 1), two = vec_ctf(vec_splat_u32(2), 0), three = vec_ctf(vec_splat_u32(3), 0),
+                 four = vec_ctf(vec_splat_u32(4), 0), five = vec_ctf(vec_splat_u32(5), 0);
+    for (; i < count; i += 4) {
+        const Float4 p0 = Load(line + (at >> 32)), p1 = Load(line + ((at + step) >> 32)),
+                     p2 = Load(line + ((at + step * 2) >> 32)), p3 = Load(line + ((at + step * 3) >> 32));
+        at += step * 4;
+        const Float4 h0 = vec_mergeh(p0, p2), h1 = vec_mergeh(p1, p3), l0 = vec_mergel(p0, p2), l1 = vec_mergel(p1, p3);
+        const Float4 a = vec_mergeh(h0, h1), b = vec_mergel(h0, h1), d = vec_mergeh(l0, l1), e = vec_mergel(l0, l1);
+        const Float4 t = vec_madd(vec_ctf(fraction, 31), half, none);
+        fraction = vec_add(fraction, further);
+        Float4 v = vec_add(vec_madd(three, vec_sub(b, d), e), none);
+        v = vec_sub(v, a);
+        const Float4 middle = vec_sub(vec_madd(four, d, vec_nmsub(five, b, vec_madd(two, a, none))), e);
+        v = vec_madd(t, v, middle);
+        v = vec_madd(t, v, vec_sub(d, a));
+        vec_st(vec_madd(vec_madd(half, t, none), v, b), 0, out + i);
+    }
+#endif
+    for (; i < count; ++i, at += step) {
+        const float* p = line + (at >> 32);
+        const float a = p[0], b = p[1], d = p[2], e = p[3];
+        const float t = (float)(uint32_t)at * (1.0f / 4294967296.0f);
+        out[i] = b + 0.5f * t * (d - a + t * (2.0f * a - 5.0f * b + 4.0f * d - e + t * (3.0f * (b - d) + e - a)));
+    }
+}
+
+// Adds both sides to `stereo`, louder by `step` with each sample.
+void Add(float* stereo, const float* left, const float* right, float volume, float step, int count)
+{
+    int i = 0;
+#if defined(__ALTIVEC__)
+    if (((uintptr_t)stereo & 15) == 0) {
+        alignas(16) const float volumes[4] = { volume, volume + step, volume + step * 2, volume + step * 3 };
+        alignas(16) const float steps[4] = { step * 4, step * 4, step * 4, step * 4 };
+        Float4 loud = vec_ld(0, volumes);
+        const Float4 louder = vec_ld(0, steps), none = (Float4)vec_splat_u32(0);
+        for (; i + 4 <= count; i += 4) {
+            const Float4 l = vec_madd(vec_ld(0, left + i), loud, none), r = vec_madd(vec_ld(0, right + i), loud, none);
+            float* to = stereo + i * 2;
+            vec_st(vec_add(vec_ld(0, to), vec_mergeh(l, r)), 0, to);
+            vec_st(vec_add(vec_ld(16, to), vec_mergel(l, r)), 16, to);
+            loud = vec_add(loud, louder);
+        }
+        volume += step * (float)i;
+    }
+#endif
+    for (; i < count; ++i) {
+        stereo[i * 2] += left[i] * volume;
+        stereo[i * 2 + 1] += right[i] * volume;
+        volume += step;
+    }
 }
 
 } // namespace
@@ -53,9 +182,9 @@ struct AudioVoice
     uint32_t loopsLeft = 0;
     Block    block;
 
-    // The last four source samples of both sides, and how far the output is
+    // The last four source samples of each channel, and how far the output is
     // from the second to the third (1 = 2^32).
-    float    history[4][2] = {};
+    float    history[2][4] = {};
     uint32_t fraction = 0;
     uint32_t pull = 2;    // source samples still to take before the next output
     int      tail = 0;    // samples of silence taken after the end
@@ -95,33 +224,44 @@ struct AudioVoice
         block.count = format.samplesPerBlock;
         if (bytes < 7u * channels)
             return;
-        int coef1[2], coef2[2], delta[2], sample1[2], sample2[2];
+        Channel start[2];
         for (int c = 0; c < channels; ++c) {
             const int predictor = std::min<int>(source[c], 6);
-            coef1[c] = format.coef[predictor][0];
-            coef2[c] = format.coef[predictor][1];
-            delta[c] = S16(source + channels + c * 2);
-            sample1[c] = S16(source + channels * 3 + c * 2);
-            sample2[c] = S16(source + channels * 5 + c * 2);
-            block.samples[c] = (int16_t)sample2[c];
-            block.samples[channels + c] = (int16_t)sample1[c];
+            start[c] = { format.coef[predictor][0], format.coef[predictor][1], S16(source + channels + c * 2),
+                         S16(source + channels * 3 + c * 2), S16(source + channels * 5 + c * 2) };
+            block.samples[c] = (int16_t)start[c].sample2;
+            block.samples[channels + c] = (int16_t)start[c].sample1;
         }
-        size_t at = (size_t)channels * 2;
-        int channel = 0;
-        for (uint32_t i = 7u * channels; i < bytes; ++i) {
-            for (int nibble : { source[i] >> 4, source[i] & 15 }) {
-                if (at >= block.samples.size())
-                    return;
-                block.samples[at++] = Expand(nibble, delta[channel], sample1[channel], sample2[channel],
-                                             coef1[channel], coef2[channel]);
-                channel = channels == 2 ? channel ^ 1 : 0;
+        // Two samples in each byte.
+        const uint8_t* from = source + 7 * channels;
+        int16_t* to = block.samples.data() + channels * 2;
+        const size_t room = block.samples.size() - (size_t)channels * 2;
+        const size_t pairs = std::min<size_t>(bytes - 7u * channels, (room + 1) / 2);
+        const bool odd = pairs * 2 > room;   // the last byte's second is one too many
+        const size_t whole = odd ? pairs - 1 : pairs;
+        Channel first = start[0];
+        if (channels == 1) {
+            for (size_t i = 0; i < whole; ++i) {
+                const int both = from[i];
+                to[i * 2] = first.Expand(both >> 4);
+                to[i * 2 + 1] = first.Expand(both & 15);
+            }
+        } else {
+            Channel second = start[1];
+            for (size_t i = 0; i < whole; ++i) {
+                const int both = from[i];
+                to[i * 2] = first.Expand(both >> 4);
+                to[i * 2 + 1] = second.Expand(both & 15);
             }
         }
+        if (odd)
+            to[whole * 2] = first.Expand(from[whole] >> 4);
     }
 
-    // The next source sample. False at the end of the first buffer: it is
-    // done, and nothing was taken.
-    bool Next(float out[2])
+    // Takes up to `wanted` of the next source samples, each channel to its own
+    // place. 0 at the end of the first buffer: it is done. If `silent`, only
+    // the time goes by.
+    int Take(float* const to[2], int wanted, bool silent)
     {
         AudioBuffer& buffer = queue.front();
         if (!begun)
@@ -132,13 +272,23 @@ struct AudioVoice
                 --loopsLeft;
         }
         if (position >= end)
-            return false;
-        Decode(buffer, position / format.samplesPerBlock);
-        const int16_t* s = &block.samples[(size_t)(position % format.samplesPerBlock) * format.channels];
-        out[0] = (float)s[0] / 32768.0f;
-        out[1] = format.channels == 2 ? (float)s[1] / 32768.0f : out[0];
-        ++position;
-        return true;
+            return 0;
+        int count = (int)std::min<uint32_t>((uint32_t)wanted, (loopsLeft ? loopEnd : end) - position);
+        if (silent) {
+            for (int c = 0; c < format.channels; ++c)
+                std::fill(to[c], to[c] + count, 0.0f);
+        } else {
+            const uint32_t at = position % format.samplesPerBlock;
+            Decode(buffer, position / format.samplesPerBlock);
+            count = std::min(count, (int)(format.samplesPerBlock - at));
+            const int16_t* from = &block.samples[(size_t)at * format.channels];
+            if (format.channels == 1)
+                ToFloat(from, to[0], count);
+            else
+                ToFloat2(from, to[0], to[1], count);
+        }
+        position += count;
+        return count;
     }
 };
 
@@ -165,52 +315,76 @@ void MixVoice(std::unique_lock<Mutex>& lock, AudioVoice* voice, float* out, int 
         voice->volumeNow = voice->volume;
     voice->volumeFresh = false;
     const float volumeStep = (voice->volume - voice->volumeNow) / (float)frames;
-    float volume = voice->volumeNow;
+    const float volume = voice->volumeNow;
     voice->volumeNow = voice->volume;
-    for (int i = 0; i < frames; ++i) {
-        while (voice->pull > 0) {
-            float next[2] = { 0.0f, 0.0f };
-            if (voice->queue.empty()) {
-                if (++voice->tail > 4)
-                    return;   // nothing left, not even an echo in the history
-            } else if (!voice->Next(next)) {
-                AudioVoiceListener* listener = voice->listener;
-                void* context = voice->queue.front().context;
-                voice->queue.pop_front();
-                voice->begun = false;
-                voice->block.source = nullptr;
-                if (listener) {
-                    g_calling = voice;
-                    lock.unlock();
-                    listener->OnBufferEnd(context);
-                    lock.lock();
-                    g_calling = nullptr;
-                    g_callDone.notify_all();
-                    if (!Alive(voice) || !voice->playing)
-                        return;
-                }
-                continue;
-            } else {
-                voice->tail = 0;
-            }
-            memmove(voice->history[0], voice->history[1], sizeof(float) * 6);
-            voice->history[3][0] = next[0];
-            voice->history[3][1] = next[1];
-            --voice->pull;
-        }
-        const float t = (float)voice->fraction * (1.0f / 4294967296.0f);
-        for (int c = 0; c < 2; ++c) {
-            // A curve through the four samples (Catmull-Rom).
-            const float a = voice->history[0][c], b = voice->history[1][c];
-            const float d = voice->history[2][c], e = voice->history[3][c];
-            const float v = b + 0.5f * t * (d - a + t * (2.0f * a - 5.0f * b + 4.0f * d - e + t * (3.0f * (b - d) + e - a)));
-            out[i * 2 + c] += v * volume;
-        }
-        volume += volumeStep;
-        const uint64_t next = voice->fraction + step;
-        voice->fraction = (uint32_t)next;
-        voice->pull = (uint32_t)(next >> 32);
+    // One that can't be heard is neither decoded nor drawn. When it gets louder,
+    // it begins from nothing.
+    const bool silent = volume == 0.0f && voice->volume == 0.0f;
+
+    // The samples for this pass, behind the last four of the one before.
+    const int channels = voice->format.channels;
+    const uint32_t pull = voice->pull, fraction = voice->fraction;
+    const int wanted = (int)(pull + (uint32_t)((fraction + step * (uint64_t)(frames - 1)) >> 32));
+    static std::vector<float> s_lines[2];
+    for (int c = 0; c < channels; ++c) {
+        // (With some room behind them: Curve looks at more than it needs.)
+        if (s_lines[c].size() < (size_t)wanted + 32)
+            s_lines[c].resize((size_t)wanted + 32);
+        memcpy(s_lines[c].data(), voice->history[c], sizeof(voice->history[c]));
     }
+    bool alive = true;
+    int taken = 0;
+    while (taken < wanted) {
+        float* const to[2] = { s_lines[0].data() + 4 + taken, channels == 2 ? s_lines[1].data() + 4 + taken : nullptr };
+        if (voice->queue.empty()) {
+            if (++voice->tail > 4)
+                break;   // nothing left, not even an echo in the last four
+            for (int c = 0; c < channels; ++c)
+                to[c][0] = 0.0f;
+            ++taken;
+        } else if (const int count = voice->Take(to, wanted - taken, silent)) {
+            voice->tail = 0;
+            taken += count;
+        } else {
+            AudioVoiceListener* listener = voice->listener;
+            void* context = voice->queue.front().context;
+            voice->queue.pop_front();
+            voice->begun = false;
+            voice->block.source = nullptr;
+            if (listener) {
+                g_calling = voice;
+                lock.unlock();
+                listener->OnBufferEnd(context);
+                lock.lock();
+                g_calling = nullptr;
+                g_callDone.notify_all();
+                alive = Alive(voice);
+                if (!alive || !voice->playing)
+                    break;
+            }
+        }
+    }
+
+    int made = frames;
+    if (taken < wanted) {   // as many as there are samples for
+        made = 0;
+        while (pull + ((fraction + step * (uint64_t)made) >> 32) <= (uint64_t)taken)
+            ++made;
+    }
+    if (!silent && made > 0) {
+        alignas(16) static float s_curves[2][kPassFrames + 4];
+        const uint64_t at = ((uint64_t)pull << 32) + fraction;
+        for (int c = 0; c < channels; ++c)
+            Curve(s_lines[c].data(), at, step, s_curves[c], made);
+        Add(out, s_curves[0], s_curves[channels - 1], volume, volumeStep, made);
+    }
+    if (!alive)
+        return;
+    const uint64_t next = fraction + step * (uint64_t)made;
+    voice->fraction = (uint32_t)next;
+    voice->pull = pull + (uint32_t)(next >> 32) - (uint32_t)taken;
+    for (int c = 0; c < channels; ++c)
+        memcpy(voice->history[c], s_lines[c].data() + taken, sizeof(voice->history[c]));
 }
 
 } // namespace

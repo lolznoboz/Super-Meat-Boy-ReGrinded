@@ -138,6 +138,11 @@ rename the `.self` to `EBOOT.BIN` and put it next to the game's files.
   file does it (`WaveFile::BackgroundThread`); music that is asked for before its
   file is ready starts a moment later (`XAudioCue::StartWaiting`), and a file goes
   back to its start as soon as its music stops.
+- **Many sounds.** The 50 blocks that come and go in 5-12 have a sound each, and
+  up to 72 sounds play at once. The mixer (`common/AudioMixer.cpp`) handles a
+  stretch of samples at a time, on the PS3 with AltiVec, whose processor waits
+  long to turn each integer into a float. Sounds with no volume only move on. The
+  log says how long the mixing took ("sound", part of the work).
 - **Loading ahead.** On a console, reading a file in the middle of a frame shows
   as a stutter. With `SMB_ARCHIVES_ON_DISK` the menu of the next world is read
   while the one before slides away, and a chapter's intro once the chapter is
